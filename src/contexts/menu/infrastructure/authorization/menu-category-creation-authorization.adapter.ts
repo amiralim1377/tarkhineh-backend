@@ -18,12 +18,27 @@ export class MenuCategoryCreationAuthorizationAdapter implements MenuCategoryCre
     readonly organizationId: string;
     readonly ownerBranchId: string | null;
   }): Promise<boolean> {
-    const result = await this.authorization.checkPermission({
+    const organizationPermission = await this.authorization.checkPermission({
       userId: input.actorUserId,
       organizationId: input.organizationId,
       permissionCode: PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_CREATE,
     });
 
-    return result.allowed;
+    if (organizationPermission.allowed) {
+      return true;
+    }
+
+    if (!input.ownerBranchId) {
+      return false;
+    }
+
+    const branchPermission = await this.authorization.checkPermission({
+      userId: input.actorUserId,
+      organizationId: input.organizationId,
+      permissionCode: PERMISSION_CODE.BRANCH_MENU_CATEGORIES_CREATE,
+      branchId: input.ownerBranchId,
+    });
+
+    return branchPermission.allowed;
   }
 }
