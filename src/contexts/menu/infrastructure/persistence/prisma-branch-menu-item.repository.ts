@@ -112,7 +112,6 @@ export class PrismaBranchMenuItemRepository implements BranchMenuItemPort {
         },
         data: {
           priceOverride: data.priceOverride,
-          displayOrder: data.displayOrder,
           status: data.status,
           availability: data.availability,
           updatedAt: data.updatedAt,

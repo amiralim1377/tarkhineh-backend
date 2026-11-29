@@ -33,7 +33,6 @@ function createBranchMenuItem(): BranchMenuItem {
     branchId: 'branch-1',
     menuItemId: 'menu-item-1',
     priceOverrideInToman: 450000,
-    displayOrder: 2,
   });
 }
 
@@ -46,7 +45,7 @@ function createPrismaRecord(
     branchId: 'branch-1',
     menuItemId: 'menu-item-1',
     priceOverride: 450000n,
-    displayOrder: 2,
+
     status: BRANCH_MENU_ITEM_STATUS.ACTIVE,
     availability: BRANCH_MENU_ITEM_AVAILABILITY.AVAILABLE,
     createdAt: new Date('2026-01-01T10:00:00.000Z'),
@@ -317,7 +316,6 @@ describe('PrismaBranchMenuItemRepository', () => {
       const branchMenuItem = createBranchMenuItem();
 
       branchMenuItem.changePriceOverride(500000);
-      branchMenuItem.updateDisplayOrder(5);
       branchMenuItem.deactivate();
       branchMenuItem.markAsUnavailable();
 
