@@ -5,10 +5,16 @@ import {
   type MenuCategoryPort,
 } from '../../ports/menu-category.port.js';
 import {
+  MENU_CATEGORY_CREATION_AUTHORIZATION_PORT,
+  type MenuCategoryCreationAuthorizationPort,
+} from '../../ports/menu-category-creation-authorization.port.js';
+import { MenuCategoryActorRequiredError } from '../../errors/menu-category-actor-required.error.js';
+import { MenuCategoryForbiddenError } from '../../errors/menu-category-forbidden.error.js';
+import {
   CreateMenuCategoryCommand,
   type CreateMenuCategoryResult,
 } from './create-menu-category.command.js';
-import { MenuCategoryActorRequiredError } from '../../errors/menu-category-actor-required.error.js';
+import { MenuCategory } from '../../../domain/entities/menu-category.js';
 
 @CommandHandler(CreateMenuCategoryCommand)
 export class CreateMenuCategoryHandler implements ICommandHandler<
@@ -18,36 +24,49 @@ export class CreateMenuCategoryHandler implements ICommandHandler<
   constructor(
     @Inject(MENU_CATEGORY_PORT)
     private readonly menuCategoryPort: MenuCategoryPort,
-
-    // TODO: Inject MenuCategoryCreationAuthorizationPort.
+    @Inject(MENU_CATEGORY_CREATION_AUTHORIZATION_PORT)
+    private readonly menuCategoryCreationAuthorizationPort: MenuCategoryCreationAuthorizationPort,
   ) {}
 
   async execute(
     command: CreateMenuCategoryCommand,
   ): Promise<CreateMenuCategoryResult> {
-    // 1. Validate the actor identity.
-    // The actorUserId must be provided by the trusted authentication context.
+    // Actor validation
     const actorUserId = command.actorUserId;
 
     if (!actorUserId?.trim()) {
       throw new MenuCategoryActorRequiredError();
     }
 
-    // 2. Authorize the actor to create a menu category
-    // within the requested organization and ownership scope.
-    // If ownerBranchId is provided, verify the actor's permission
-    // to create categories for that branch.
+    // Authorization check
+    const isAuthorized =
+      await this.menuCategoryCreationAuthorizationPort.canCreateMenuCategory({
+        actorUserId,
+        organizationId: command.input.organizationId,
+        ownerBranchId: command.input.ownerBranchId ?? null,
+      });
 
-    // 3. Create the domain entity.
-    // Pass the requested ownership information to MenuCategory.create().
-    // Let the domain entity enforce its own business invariants.
+    if (!isAuthorized) {
+      throw new MenuCategoryForbiddenError();
+    }
 
-    // 4. Persist the entity.
-    // Save the newly created category using menuCategoryPort.save().
+    // Entity creation
+    const category = MenuCategory.create({
+      organizationId: command.input.organizationId,
+      ownerBranchId: command.input.ownerBranchId ?? null,
+      nameFa: command.input.nameFa,
+      nameEn: command.input.nameEn,
+      descriptionFa: command.input.descriptionFa,
+      descriptionEn: command.input.descriptionEn,
+      imageId: command.input.imageId,
+    });
 
-    // 5. Return the result.
-    // Return the newly created category ID as menuCategoryId.
+    // Entity persistence
+    await this.menuCategoryPort.save(category);
 
-    throw new Error('Not implemented yet');
+    // Result return
+    return {
+      menuCategoryId: category.id,
+    };
   }
 }
