@@ -6,6 +6,7 @@ import { MenuCategoryActorRequiredError } from '../../errors/menu-category-actor
 import { MenuCategoryForbiddenError } from '../../errors/menu-category-forbidden.error.js';
 import type { MenuCategoryPort } from '../../ports/menu-category.port.js';
 import type { MenuCategoryCreationAuthorizationPort } from '../../ports/menu-category-creation-authorization.port.js';
+import type { LoggerPort } from '../../../../../shared/application/ports/logger.port.js';
 
 type CreateMenuCategoryInput = ConstructorParameters<
   typeof CreateMenuCategoryCommand
@@ -36,6 +37,13 @@ describe('CreateMenuCategoryHandler', () => {
   const saveMock = vi.fn().mockResolvedValue(undefined);
   const authorizationMock = vi.fn().mockResolvedValue(true);
 
+  const loggerMock = {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  };
+
   const menuCategoryPort = {
     save: saveMock,
   } as unknown as MenuCategoryPort;
@@ -43,6 +51,8 @@ describe('CreateMenuCategoryHandler', () => {
   const authorizationPort = {
     canCreateMenuCategory: authorizationMock,
   } as unknown as MenuCategoryCreationAuthorizationPort;
+
+  const loggerPort = loggerMock as unknown as LoggerPort;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -52,6 +62,7 @@ describe('CreateMenuCategoryHandler', () => {
     handler = new CreateMenuCategoryHandler(
       menuCategoryPort,
       authorizationPort,
+      loggerPort,
     );
   });
 
@@ -63,6 +74,7 @@ describe('CreateMenuCategoryHandler', () => {
 
       expect(authorizationMock).not.toHaveBeenCalled();
       expect(saveMock).not.toHaveBeenCalled();
+      expect(loggerMock.info).not.toHaveBeenCalled();
     });
 
     it('should throw an error when actor ID contains only whitespace', async () => {
@@ -72,6 +84,7 @@ describe('CreateMenuCategoryHandler', () => {
 
       expect(authorizationMock).not.toHaveBeenCalled();
       expect(saveMock).not.toHaveBeenCalled();
+      expect(loggerMock.info).not.toHaveBeenCalled();
     });
   });
 
@@ -112,6 +125,7 @@ describe('CreateMenuCategoryHandler', () => {
       );
 
       expect(saveMock).not.toHaveBeenCalled();
+      expect(loggerMock.info).not.toHaveBeenCalled();
     });
   });
 
@@ -143,6 +157,47 @@ describe('CreateMenuCategoryHandler', () => {
 
       expect(authorizationMock).toHaveBeenCalledTimes(1);
       expect(saveMock).not.toHaveBeenCalled();
+    });
+
+    it('should not log success when persistence fails', async () => {
+      saveMock.mockRejectedValueOnce(new Error('Database unavailable'));
+
+      await expect(handler.execute(createCommand())).rejects.toThrow(
+        'Database unavailable',
+      );
+
+      expect(loggerMock.info).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Logging', () => {
+    it('should log the successful category creation', async () => {
+      await handler.execute(
+        createCommand('user-1', {
+          ownerBranchId: 'branch-1',
+        }),
+      );
+
+      expect(loggerMock.info).toHaveBeenCalledTimes(1);
+      expect(loggerMock.info).toHaveBeenCalledWith(
+        'Menu category created',
+        expect.objectContaining({
+          event: 'menu.category.created',
+          context: 'menu',
+          organizationId: 'organization-1',
+          ownerBranchId: 'branch-1',
+          actorUserId: 'user-1',
+        }),
+      );
+
+      const savedCategory = saveMock.mock.calls[0]?.[0];
+
+      expect(loggerMock.info).toHaveBeenCalledWith(
+        'Menu category created',
+        expect.objectContaining({
+          menuCategoryId: savedCategory.id,
+        }),
+      );
     });
   });
 

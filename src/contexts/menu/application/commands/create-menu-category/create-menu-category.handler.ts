@@ -1,6 +1,10 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 import {
+  LOGGER_PORT,
+  type LoggerPort,
+} from '../../../../../shared/application/ports/logger.port.js';
+import {
   MENU_CATEGORY_PORT,
   type MenuCategoryPort,
 } from '../../ports/menu-category.port.js';
@@ -26,19 +30,19 @@ export class CreateMenuCategoryHandler implements ICommandHandler<
     private readonly menuCategoryPort: MenuCategoryPort,
     @Inject(MENU_CATEGORY_CREATION_AUTHORIZATION_PORT)
     private readonly menuCategoryCreationAuthorizationPort: MenuCategoryCreationAuthorizationPort,
+    @Inject(LOGGER_PORT)
+    private readonly logger: LoggerPort,
   ) {}
 
   async execute(
     command: CreateMenuCategoryCommand,
   ): Promise<CreateMenuCategoryResult> {
-    // Actor validation
     const actorUserId = command.actorUserId;
 
     if (!actorUserId?.trim()) {
       throw new MenuCategoryActorRequiredError();
     }
 
-    // Authorization check
     const isAuthorized =
       await this.menuCategoryCreationAuthorizationPort.canCreateMenuCategory({
         actorUserId,
@@ -50,7 +54,6 @@ export class CreateMenuCategoryHandler implements ICommandHandler<
       throw new MenuCategoryForbiddenError();
     }
 
-    // Entity creation
     const category = MenuCategory.create({
       organizationId: command.input.organizationId,
       ownerBranchId: command.input.ownerBranchId ?? null,
@@ -61,10 +64,17 @@ export class CreateMenuCategoryHandler implements ICommandHandler<
       imageId: command.input.imageId,
     });
 
-    // Entity persistence
     await this.menuCategoryPort.save(category);
 
-    // Result return
+    this.logger.info('Menu category created', {
+      event: 'menu.category.created',
+      context: 'menu',
+      menuCategoryId: category.id,
+      organizationId: category.organizationId,
+      ownerBranchId: category.ownerBranchId,
+      actorUserId,
+    });
+
     return {
       menuCategoryId: category.id,
     };
