@@ -10,6 +10,7 @@ import {
   CreateMenuCategoryCommand,
   type CreateMenuCategoryResult,
 } from './create-menu-category.command.js';
+import { MenuCategoryActorRequiredError } from '../../errors/menu-category-actor-required.error.js';
 
 @CommandHandler(CreateMenuCategoryCommand)
 export class CreateMenuCategoryHandler implements ICommandHandler<
@@ -28,10 +29,15 @@ export class CreateMenuCategoryHandler implements ICommandHandler<
   ): Promise<CreateMenuCategoryResult> {
     // 1. Validate the actor.
     // Ensure actorUserId is present and comes from the trusted authentication context.
+    const actorUserId = command.actorUserId;
 
+    if (!actorUserId) {
+      throw new MenuCategoryActorRequiredError();
+    }
     // 2. Check authorization.
     // Verify that the actor has permission to create menu categories
     // within the specified organization.
+    let authorize;
 
     // 3. Create the domain entity.
     // Use MenuCategory.create() with the data provided in command.input.
