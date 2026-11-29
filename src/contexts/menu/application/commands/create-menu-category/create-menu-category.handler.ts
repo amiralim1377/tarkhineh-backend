@@ -1,11 +1,9 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-
 import {
   MENU_CATEGORY_PORT,
   type MenuCategoryPort,
 } from '../../ports/menu-category.port.js';
-
 import {
   CreateMenuCategoryCommand,
   type CreateMenuCategoryResult,
@@ -21,26 +19,27 @@ export class CreateMenuCategoryHandler implements ICommandHandler<
     @Inject(MENU_CATEGORY_PORT)
     private readonly menuCategoryPort: MenuCategoryPort,
 
-    // TODO: Inject the appropriate authorization application service or port.
+    // TODO: Inject MenuCategoryCreationAuthorizationPort.
   ) {}
 
   async execute(
     command: CreateMenuCategoryCommand,
   ): Promise<CreateMenuCategoryResult> {
-    // 1. Validate the actor.
-    // Ensure actorUserId is present and comes from the trusted authentication context.
+    // 1. Validate the actor identity.
+    // The actorUserId must be provided by the trusted authentication context.
     const actorUserId = command.actorUserId;
 
-    if (!actorUserId) {
+    if (!actorUserId?.trim()) {
       throw new MenuCategoryActorRequiredError();
     }
-    // 2. Check authorization.
-    // Verify that the actor has permission to create menu categories
-    // within the specified organization.
-    let authorize;
+
+    // 2. Authorize the actor to create a menu category
+    // within the requested organization and ownership scope.
+    // If ownerBranchId is provided, verify the actor's permission
+    // to create categories for that branch.
 
     // 3. Create the domain entity.
-    // Use MenuCategory.create() with the data provided in command.input.
+    // Pass the requested ownership information to MenuCategory.create().
     // Let the domain entity enforce its own business invariants.
 
     // 4. Persist the entity.
