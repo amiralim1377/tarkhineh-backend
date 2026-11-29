@@ -31,6 +31,9 @@ export const PERMISSION_CODE = {
   ORGANIZATION_MEMBERS_PERMISSIONS_MANAGE:
     'organization.members.permissions.manage',
 
+  // Organization - Menu Categories
+  ORGANIZATION_MENU_CATEGORIES_CREATE: 'organization.menu.categories.create',
+
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
 
@@ -93,6 +96,7 @@ export const PERMISSION_RESOURCE = {
   ORGANIZATION_MEMBERS: 'organization.members',
   ORGANIZATION_ROLES: 'organization.roles',
   ORGANIZATION_MEMBERS_PERMISSIONS: 'organization.members.permissions',
+  ORGANIZATION_MENU_CATEGORIES: 'organization.menu.categories',
 
   BRANCH_DASHBOARD: 'branch.dashboard',
   BRANCH_STAFF: 'branch.staff',
@@ -408,6 +412,24 @@ export const PERMISSION_CATALOG = {
     resource: PERMISSION_RESOURCE.ORGANIZATION_MEMBERS_PERMISSIONS,
     action: PERMISSION_ACTION.MANAGE,
     delegable: false,
+  },
+  // ----------------------------------------------------------
+  // ORGANIZATION - MENU CATEGORIES
+  // ----------------------------------------------------------
+
+  [PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_CREATE]: {
+    name: {
+      en: 'Create Menu Category',
+      fa: 'ایجاد دسته‌بندی منو',
+    },
+    description: {
+      en: 'Allows creating menu categories within the organization.',
+      fa: 'امکان ایجاد دسته‌بندی منو در سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.CREATE,
+    delegable: true,
   },
 
   // ----------------------------------------------------------
