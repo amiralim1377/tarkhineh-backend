@@ -7,7 +7,6 @@ interface CreateBranchMenuItemInput {
   branchId: string;
   menuItemId: string;
   priceOverride?: bigint | null;
-  displayOrder?: number;
   status?: 'ACTIVE' | 'INACTIVE';
   availability?: 'AVAILABLE' | 'UNAVAILABLE';
 }
@@ -26,15 +25,17 @@ export class BranchMenuItemFactory {
         branchId: input.branchId,
         menuItemId: input.menuItemId,
         priceOverride: input.priceOverride ?? null,
-        displayOrder: input.displayOrder ?? 0,
         status: input.status ?? 'ACTIVE',
         availability: input.availability ?? 'AVAILABLE',
       },
     });
-
     this.cleanup.add(async () => {
       await this.prisma.branchMenuItem.deleteMany({
-        where: { id: branchMenuItem.id },
+        where: {
+          id: branchMenuItem.id,
+          organizationId: branchMenuItem.organizationId,
+          branchId: branchMenuItem.branchId,
+        },
       });
     });
 

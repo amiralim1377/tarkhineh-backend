@@ -4,6 +4,7 @@ import type { IntegrationTestCleanup } from '../../infrastructure/testing/cleanu
 
 interface CreateMenuItemInput {
   organizationId: string;
+  ownerBranchId?: string | null;
   nameFa?: string;
   nameEn?: string | null;
   descriptionFa?: string | null;
@@ -24,6 +25,7 @@ export class MenuItemFactory {
       data: {
         id: randomUUID(),
         organizationId: input.organizationId,
+        ownerBranchId: input.ownerBranchId ?? null,
         nameFa: input.nameFa ?? 'آیتم تست',
         nameEn: input.nameEn === undefined ? 'Test Item' : input.nameEn,
         descriptionFa: input.descriptionFa ?? null,
