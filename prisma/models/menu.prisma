@@ -21,80 +21,117 @@ enum BranchMenuItemAvailability {
 }
 
 model MenuCategory {
-  id             String             @id
+  id             String  @id
   organizationId String
-  nameFa         String
-  nameEn         String?
-  descriptionFa  String?
-  descriptionEn  String?
-  imageId        String?
-  displayOrder   Int                @default(0)
-  status         MenuCategoryStatus @default(ACTIVE)
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
+  ownerBranchId  String?
 
-  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  menuItemCategories MenuItemCategory[]
+  nameFa        String
+  nameEn        String?
+  descriptionFa String?
+  descriptionEn String?
+  imageId       String?
 
-  @@unique([id, organizationId])
-  @@index([organizationId, status, displayOrder])
-  @@index([organizationId, nameFa])
-}
+  status    MenuCategoryStatus @default(ACTIVE)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
 
-model MenuItem {
-  id             String         @id
-  organizationId String
-  nameFa         String
-  nameEn         String?
-  descriptionFa  String?
-  descriptionEn  String?
-  imageId        String?
-  basePrice      BigInt
-  status         MenuItemStatus @default(DRAFT)
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ownerBranch  Branch?      @relation("MenuCategoryOwnerBranch", fields: [ownerBranchId, organizationId], references: [id, organizationId], onDelete: Cascade)
 
-  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  menuItemCategories MenuItemCategory[]
-  branchOffers       BranchMenuItem[]
+  branchAssignments BranchMenuCategory[]
 
   @@unique([id, organizationId])
   @@index([organizationId, status])
   @@index([organizationId, nameFa])
+  @@index([ownerBranchId, organizationId])
 }
 
-model MenuItemCategory {
+model MenuItem {
+  id             String  @id
   organizationId String
-  menuItemId     String
-  categoryId     String
-  displayOrder   Int      @default(0)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  ownerBranchId  String?
 
-  menuItem MenuItem     @relation(fields: [menuItemId, organizationId], references: [id, organizationId], onDelete: Cascade)
-  category MenuCategory @relation(fields: [categoryId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  nameFa        String
+  nameEn        String?
+  descriptionFa String?
+  descriptionEn String?
+  imageId       String?
+  basePrice     BigInt
 
-  @@id([menuItemId, categoryId])
-  @@index([menuItemId, organizationId])
-  @@index([categoryId, organizationId, displayOrder])
+  status    MenuItemStatus @default(DRAFT)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  ownerBranch  Branch?      @relation("MenuItemOwnerBranch", fields: [ownerBranchId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  branchOffers BranchMenuItem[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, nameFa])
+  @@index([ownerBranchId, organizationId])
+}
+
+model BranchMenuCategory {
+  id             String @id
+  organizationId String
+  branchId       String
+  menuCategoryId String
+
+  isVisible    Boolean  @default(true)
+  displayOrder Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  branch       Branch       @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  menuCategory MenuCategory @relation(fields: [menuCategoryId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  itemAssignments BranchMenuItemCategory[]
+
+  @@unique([branchId, menuCategoryId])
+  @@unique([id, branchId, organizationId])
+  @@index([branchId, organizationId, isVisible, displayOrder])
+  @@index([menuCategoryId, organizationId])
 }
 
 model BranchMenuItem {
-  id             String                     @id
+  id             String @id
   organizationId String
   branchId       String
   menuItemId     String
-  priceOverride  BigInt?
-  displayOrder   Int                        @default(0)
-  status         BranchMenuItemStatus       @default(ACTIVE)
-  availability   BranchMenuItemAvailability @default(AVAILABLE)
-  createdAt      DateTime                   @default(now())
-  updatedAt      DateTime                   @updatedAt
+
+  priceOverride BigInt?
+  status        BranchMenuItemStatus       @default(ACTIVE)
+  availability  BranchMenuItemAvailability @default(AVAILABLE)
+  createdAt     DateTime                   @default(now())
+  updatedAt     DateTime                   @updatedAt
 
   branch   Branch   @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Cascade)
   menuItem MenuItem @relation(fields: [menuItemId, organizationId], references: [id, organizationId], onDelete: Cascade)
 
+  categoryAssignments BranchMenuItemCategory[]
+
   @@unique([branchId, menuItemId])
-  @@index([branchId, organizationId, status, availability, displayOrder])
+  @@unique([id, branchId, organizationId])
+  @@index([branchId, organizationId, status, availability])
   @@index([menuItemId, organizationId])
+}
+
+model BranchMenuItemCategory {
+  id                   String   @id
+  organizationId       String
+  branchId             String
+  branchMenuItemId     String
+  branchMenuCategoryId String
+  displayOrder         Int
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  branchMenuItem     BranchMenuItem     @relation(fields: [branchMenuItemId, branchId, organizationId], references: [id, branchId, organizationId], onDelete: Cascade)
+  branchMenuCategory BranchMenuCategory @relation(fields: [branchMenuCategoryId, branchId, organizationId], references: [id, branchId, organizationId], onDelete: Cascade)
+
+  @@unique([branchMenuItemId, branchMenuCategoryId])
+  @@index([branchMenuCategoryId, displayOrder])
+  @@index([branchMenuItemId])
 }
