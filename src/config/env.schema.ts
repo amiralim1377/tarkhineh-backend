@@ -74,7 +74,7 @@ export const envSchema = z
 
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
-      .default('debug'),
+      .optional(),
 
     DATABASE_URL: z.string().refine((value) => {
       try {

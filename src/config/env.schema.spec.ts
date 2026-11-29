@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-
 import { envSchema } from './env.schema.js';
 
 const validLogoUrl = 'https://assets.example.test/tarkhineh-logo-white.png';
@@ -25,8 +24,31 @@ describe('envSchema', () => {
       expect(result.data.REDIS_HOST).toBe('127.0.0.1');
       expect(result.data.REDIS_PORT).toBe(6379);
       expect(result.data.RATE_LIMIT_KEY_PREFIX).toBe('tarkhineh:rate-limit:v1');
+      expect(result.data.LOG_LEVEL).toBeUndefined();
       expect(result.data.OUTBOUND_EMAIL_LOGO_URL).toBeUndefined();
     }
+  });
+
+  it('accepts a valid custom log level', () => {
+    const result = envSchema.safeParse({
+      ...validBaseEnv,
+      LOG_LEVEL: 'warn',
+    });
+
+    expect(result.success).toBe(true);
+
+    if (result.success) {
+      expect(result.data.LOG_LEVEL).toBe('warn');
+    }
+  });
+
+  it('rejects an unsupported log level', () => {
+    const result = envSchema.safeParse({
+      ...validBaseEnv,
+      LOG_LEVEL: 'verbose',
+    });
+
+    expect(result.success).toBe(false);
   });
 
   it('rejects an invalid email token encryption key', () => {
