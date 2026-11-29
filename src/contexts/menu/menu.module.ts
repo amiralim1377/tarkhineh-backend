@@ -15,9 +15,12 @@ import { BRANCH_MENU_CATEGORY_PORT } from './application/ports/branch-menu-categ
 import { PrismaBranchMenuCategoryRepository } from './infrastructure/persistence/prisma-branch-menu-category.repository.js';
 import { BRANCH_MENU_ITEM_CATEGORY_PORT } from './application/ports/branch-menu-item-category.port.js';
 import { PrismaBranchMenuItemCategoryRepository } from './infrastructure/persistence/prisma-branch-menu-item-category.repository.js';
+import { AccessControlModule } from '../access-control/access-control.module.js';
+import { MENU_CATEGORY_CREATION_AUTHORIZATION_PORT } from './application/ports/menu-category-creation-authorization.port.js';
+import { MenuCategoryCreationAuthorizationAdapter } from './infrastructure/authorization/menu-category-creation-authorization.adapter.js';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, AccessControlModule],
   controllers: [],
   providers: [
     CreateMenuCategoryHandler,
@@ -25,6 +28,7 @@ import { PrismaBranchMenuItemCategoryRepository } from './infrastructure/persist
     DeactivateMenuCategoryHandler,
     ActivateMenuCategoryHandler,
     ArchiveMenuCategoryHandler,
+    MenuCategoryCreationAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -44,6 +48,10 @@ import { PrismaBranchMenuItemCategoryRepository } from './infrastructure/persist
     {
       provide: BRANCH_MENU_ITEM_CATEGORY_PORT,
       useClass: PrismaBranchMenuItemCategoryRepository,
+    },
+    {
+      provide: MENU_CATEGORY_CREATION_AUTHORIZATION_PORT,
+      useExisting: MenuCategoryCreationAuthorizationAdapter,
     },
   ],
   exports: [],
