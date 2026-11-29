@@ -18,9 +18,10 @@ import { PrismaBranchMenuItemCategoryRepository } from './infrastructure/persist
 import { AccessControlModule } from '../access-control/access-control.module.js';
 import { MENU_CATEGORY_CREATION_AUTHORIZATION_PORT } from './application/ports/menu-category-creation-authorization.port.js';
 import { MenuCategoryCreationAuthorizationAdapter } from './infrastructure/authorization/menu-category-creation-authorization.adapter.js';
+import { SharedModule } from '../../shared/shared.module.js';
 
 @Module({
-  imports: [PrismaModule, AccessControlModule],
+  imports: [PrismaModule, AccessControlModule, SharedModule],
   controllers: [],
   providers: [
     CreateMenuCategoryHandler,
