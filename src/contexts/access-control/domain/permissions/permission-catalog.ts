@@ -50,6 +50,9 @@ export const PERMISSION_CODE = {
 
   // Branch - Roles
   BRANCH_ROLES_ASSIGN: 'branch.roles.assign',
+
+  //  Branch - Menu
+  BRANCH_MENU_CATEGORIES_CREATE: 'branch.menu.categories.create',
 } as const;
 
 export type PermissionCode =
@@ -102,6 +105,7 @@ export const PERMISSION_RESOURCE = {
   BRANCH_STAFF: 'branch.staff',
   BRANCH_ROLES: 'branch.roles',
   BRANCH_PROFILE: 'branch.profile',
+  BRANCH_MENU_CATEGORIES: 'branch.menu.categories',
 } as const;
 
 export type PermissionResource =
@@ -575,6 +579,25 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_ROLES,
     action: PERMISSION_ACTION.ASSIGN,
+    delegable: true,
+  },
+
+  // ----------------------------------------------------------
+  // BRANCH - MENU
+  // ----------------------------------------------------------
+
+  [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_CREATE]: {
+    name: {
+      en: 'Create Branch Menu Category',
+      fa: 'ایجاد دسته‌بندی منوی شعبه',
+    },
+    description: {
+      en: 'Allows creating menu categories within an assigned branch.',
+      fa: 'امکان ایجاد دسته‌بندی منو در شعبه‌های مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.CREATE,
     delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
