@@ -11,6 +11,10 @@ import { UpdateMenuCategoryHandler } from './application/commands/update-menu-ca
 import { DeactivateMenuCategoryHandler } from './application/commands/deactivate-menu-category/deactivate-menu-category.handler.js';
 import { ActivateMenuCategoryHandler } from './application/commands/activate-menu-category/activate-menu-category.handler.js';
 import { ArchiveMenuCategoryHandler } from './application/commands/archive-menu-category/archive-menu-category.handler.js';
+import { BRANCH_MENU_CATEGORY_PORT } from './application/ports/branch-menu-category.port.js';
+import { PrismaBranchMenuCategoryRepository } from './infrastructure/persistence/prisma-branch-menu-category.repository.js';
+import { BRANCH_MENU_ITEM_CATEGORY_PORT } from './application/ports/branch-menu-item-category.port.js';
+import { PrismaBranchMenuItemCategoryRepository } from './infrastructure/persistence/prisma-branch-menu-item-category.repository.js';
 
 @Module({
   imports: [PrismaModule],
@@ -32,6 +36,14 @@ import { ArchiveMenuCategoryHandler } from './application/commands/archive-menu-
     {
       provide: BRANCH_MENU_ITEM_PORT,
       useClass: PrismaBranchMenuItemRepository,
+    },
+    {
+      provide: BRANCH_MENU_CATEGORY_PORT,
+      useClass: PrismaBranchMenuCategoryRepository,
+    },
+    {
+      provide: BRANCH_MENU_ITEM_CATEGORY_PORT,
+      useClass: PrismaBranchMenuItemCategoryRepository,
     },
   ],
   exports: [],
