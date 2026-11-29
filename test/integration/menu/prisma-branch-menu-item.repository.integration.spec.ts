@@ -1,13 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-
 import type { PrismaClient } from '../../../src/generated/prisma/client.js';
-
 import { BranchMenuItem } from '../../../src/contexts/menu/domain/entities/branch-menu-item.js';
-
 import { PrismaBranchMenuItemRepository } from '../../../src/contexts/menu/infrastructure/persistence/prisma-branch-menu-item.repository.js';
-
 import { registerIntegrationTestInfrastructure } from '../infrastructure/testing/integration-test-infrastructure.js';
-
 import { registerMenuIntegrationTestContext } from './menu-integration-test-context.js';
 
 const infrastructure = registerIntegrationTestInfrastructure();
@@ -19,7 +14,6 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
 
   beforeEach(() => {
     prisma = infrastructure.database.client;
-
     repository = new PrismaBranchMenuItemRepository(prisma);
   });
 
@@ -45,7 +39,6 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
           branchId: branch.id,
           menuItemId: menuItem.id,
           priceOverride: 180_000n,
-          displayOrder: 3,
           status: 'ACTIVE',
           availability: 'AVAILABLE',
         });
@@ -67,7 +60,6 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
       expect(actual?.branchId).toBe(branch.id);
       expect(actual?.menuItemId).toBe(menuItem.id);
       expect(actual?.priceOverride?.value).toBe(180_000);
-      expect(actual?.displayOrder).toBe(3);
       expect(actual?.status).toBe('ACTIVE');
       expect(actual?.availability).toBe('AVAILABLE');
     });
@@ -143,7 +135,6 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
           branchId: branch.id,
           menuItemId: menuItem.id,
           priceOverride: 250_000n,
-          displayOrder: 2,
         });
 
       // Act
@@ -213,7 +204,6 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
         branchId: branch.id,
         menuItemId: menuItem.id,
         priceOverrideInToman: 200_000,
-        displayOrder: 5,
       });
 
       infrastructure.cleanup.add(async () => {
@@ -221,6 +211,7 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
           where: {
             id: branchMenuItem.id,
             organizationId: organization.id,
+            branchId: branch.id,
           },
         });
       });
@@ -246,7 +237,6 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
         branchId: branch.id,
         menuItemId: menuItem.id,
         priceOverride: 200_000n,
-        displayOrder: 5,
         status: 'ACTIVE',
         availability: 'AVAILABLE',
       });
@@ -275,7 +265,6 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
           branchId: branch.id,
           menuItemId: menuItem.id,
           priceOverride: 150_000n,
-          displayOrder: 1,
           status: 'ACTIVE',
           availability: 'AVAILABLE',
         });
@@ -292,7 +281,6 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
       }
 
       branchMenuItem.changePriceOverride(200_000);
-      branchMenuItem.updateDisplayOrder(4);
       branchMenuItem.deactivate();
       branchMenuItem.markAsUnavailable();
 
@@ -317,7 +305,6 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
         branchId: branch.id,
         menuItemId: menuItem.id,
         priceOverride: 200_000n,
-        displayOrder: 4,
         status: 'INACTIVE',
         availability: 'UNAVAILABLE',
         updatedAt: branchMenuItem.updatedAt,
