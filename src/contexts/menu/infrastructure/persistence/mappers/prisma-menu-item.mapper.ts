@@ -4,6 +4,7 @@ import type { MenuItemStatus } from '../../../domain/types/menu-item-status.js';
 export interface PrismaMenuItemRecord {
   id: string;
   organizationId: string;
+  ownerBranchId: string | null;
   nameFa: string;
   nameEn: string | null;
   descriptionFa: string | null;
@@ -13,10 +14,6 @@ export interface PrismaMenuItemRecord {
   status: MenuItemStatus;
   createdAt: Date;
   updatedAt: Date;
-
-  menuItemCategories: {
-    categoryId: string;
-  }[];
 }
 
 export class PrismaMenuItemMapper {
@@ -25,22 +22,20 @@ export class PrismaMenuItemMapper {
 
     if (!Number.isSafeInteger(basePriceInToman)) {
       throw new RangeError(
-        'Persisted menu item price exceeds the safe integer range.',
+        `Persisted menu item price exceeds the safe integer range. ID: ${record.id}`,
       );
     }
 
     return MenuItem.reconstitute({
       id: record.id,
       organizationId: record.organizationId,
+      ownerBranchId: record.ownerBranchId,
       nameFa: record.nameFa,
       nameEn: record.nameEn,
       descriptionFa: record.descriptionFa,
       descriptionEn: record.descriptionEn,
       imageId: record.imageId,
       basePriceInToman,
-      categoryIds: record.menuItemCategories.map(
-        (category) => category.categoryId,
-      ),
       status: record.status,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
@@ -51,6 +46,7 @@ export class PrismaMenuItemMapper {
     return {
       id: menuItem.id,
       organizationId: menuItem.organizationId,
+      ownerBranchId: menuItem.ownerBranchId,
       nameFa: menuItem.nameFa,
       nameEn: menuItem.nameEn,
       descriptionFa: menuItem.descriptionFa,
