@@ -6,6 +6,6 @@ export interface MenuCategoryCreationAuthorizationPort {
   canCreateMenuCategory(input: {
     readonly actorUserId: string;
     readonly organizationId: string;
-    readonly branchId?: string | null;
+    readonly ownerBranchId: string | null;
   }): Promise<boolean>;
 }
