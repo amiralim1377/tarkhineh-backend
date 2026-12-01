@@ -3,10 +3,10 @@
 | Attribute              | Value                                                                                                                                                                |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Project                | `tarkhineh-backend`                                                                                                                                                  |
-| Document version       | 3.0                                                                                                                                                                  |
-| Last updated           | 2026-11-08                                                                                                                                                           |
-| Architecture reference | `MASTER-ARCHITECTURE.md` v1.17                                                                                                                                       |
-| Decision log           | `ARCHITECTURAL-DECISIONS.md` v1.15                                                                                                                                   |
+| Document version       | 3.1                                                                                                                                                                  |
+| Last updated           | 2026-12-01                                                                                                                                                           |
+| Architecture reference | `MASTER-ARCHITECTURE.md` v1.18                                                                                                                                       |
+| Decision log           | `ARCHITECTURAL-DECISIONS.md` v1.16                                                                                                                                   |
 | Current phase          | PHASE 7 — Audit Logging                                                                                                                                              |
 | Current phase status   | **IN PROGRESS — PHASE 7.1 APPROVED; DOMAIN AUDIT EVENT CONTRACT AND PRISMA MODEL/MIGRATION IMPLEMENTED; APPLICATION/INFRASTRUCTURE WRITER, MUTATION/DENIAL INTEGRATION, AUDIT READERS, AND RUNTIME VERIFICATION PENDING. PHASE 9 HTTP ADAPTERS ARE PARTIALLY PRESENT AHEAD OF SEQUENCE.** |
 
@@ -1097,6 +1097,28 @@ The above are user-supplied observations from the conversation, not automated te
 
 ---
 
+### 9.6 Role assignment administration refactor — 2026-12-01
+
+**Architecture decision:** ADR-027 was added and the Master Architecture was updated to v1.18. ADR-027 separates User-to-Role assignment administration from Permission-to-Role delegation and partially supersedes the Role-assignment portions of ADR-011 and ADR-012.
+
+**Implementation changes committed on branch `menu`:**
+
+- Added `RoleAssignmentPolicy` in `src/contexts/access-control/domain/authorization/role-assignment.policy.ts`.
+- Removed generic Role assignment from `PermissionDelegationPolicy`. That policy remains responsible for controlled delegation during Role composition/update and ALLOW Permission Overrides.
+- Updated `AssignRoleHandler` to obtain the actor's current effective authorization context for the exact target: Organization context for OrganizationMembership assignment, and exact Organization + Branch context for BranchMembership assignment.
+- The Handler checks the corresponding management Permission before Role lookup, preserving the existing protection against unauthorized Role-ID enumeration. After lookup, the dedicated policy validates Role assignability, assignment-target compatibility, Organization ownership, and the same scope-specific management Permission.
+- The actor no longer needs to hold the operational Permissions contained in the Role being assigned. Those Permissions become effective only for the target membership through the RoleAssignment.
+- Removed temporary diagnostic console logging from AssignRoleHandler.
+- Added RoleAssignmentPolicy Unit tests and updated Handler/PermissionDelegationPolicy specs to cover the separation.
+
+**No database or Seed changes:** no Prisma model, migration, Permission code, or System Role Permission set was changed by this refactor.
+
+**Security consequence requiring product-owner awareness:** the existing Seed grants `branch.roles.assign` to `BRANCH_MANAGER`. Under ADR-027's v1 range, this makes BRANCH_MANAGER an administrator of Branch Role assignments within its effective Branch context. It may assign any active, assignable BRANCH-target Role in that context. Keep that Seed grant only if Branch Managers are intended to appoint other Branch Roles. If not, remove or narrow the grant through a separate reviewed Seed/policy change. Fine-grained per-Role assigner ranges are not implemented in v1.
+
+**Verification status:** the source and test files were updated, but Unit tests, Integration tests, TypeScript, lint, and formatting checks were not executed as part of this repository-edit session. Do not treat the refactor as verified until the commands in section 12 pass locally. The current branch's latest manual 403 diagnosis is addressed by this change in code, but a successful API request has not yet been re-observed after the refactor.
+
+---
+
 ## 10. Open items and deferred work
 
 The following items are later-phase work, accepted deferred verification, or separate operational follow-ups. They do not reopen the formally approved PHASE 6 scope. Deferred verification is not represented as completed.
@@ -1137,4 +1159,4 @@ The repository documents and Git history are the project source of truth. Conver
 
 ## 12. Exact next step
 
-PHASES 0–6 remain formally closed. PHASE 6 was approved by the project owner on 2026-11-02 with full application boot, full-project Integration review, and production-scale query benchmark explicitly accepted as deferred verification. PHASE 7 — Audit Logging is active on branch `access-control`; the Domain event contract and Prisma model/migration are present, and the migration application to `tarkhineh_db` and `tarkhineh_test` was recorded on 2026-11-03. Immediate next step: implement the append-only Application Audit write port and transaction-bound writer (PHASE 7.2), using the existing Unit of Work transaction. Then integrate mutation and selected-denial events, implement Audit readers, and complete Phase 7 verification. The HTTP Controllers already present are ahead-of-sequence implementation and do not close PHASE 9. Do not repeat or edit historical migrations, run new migrations, or execute the production CLI Seed as part of this documentation checkpoint. The production Seed remains a separate operational decision recorded in the PHASE 3 limitations.
+PHASES 0–6 remain formally closed. PHASE 6 was approved by the project owner on 2026-11-02 with full application boot, full-project Integration review, and production-scale query benchmark explicitly accepted as deferred verification. PHASE 7 — Audit Logging is active on branch `access-control`; the Domain event contract and Prisma model/migration are present, and the migration application to `tarkhineh_db` and `tarkhineh_test` was recorded on 2026-11-03. Immediate next step: verify the 2026-12-01 Role-assignment refactor before continuing PHASE 7.2. Run the focused Unit specs for RoleAssignmentPolicy, PermissionDelegationPolicy, and AssignRoleHandler; run TypeScript, formatting/lint, and the Access Control PostgreSQL Integration spec. Confirm through HTTP that an actor with branch.roles.assign but without the target BRANCH_MANAGER operational Permissions can assign that Role to an active BranchMembership, and verify that only the target membership receives the Role's capabilities. Then continue the append-only Application Audit writer and transaction-bound integration (PHASE 7.2). The HTTP Controllers already present are ahead-of-sequence implementation and do not close PHASE 9. Do not repeat or edit historical migrations, run new migrations, or execute the production CLI Seed as part of this documentation checkpoint. The production Seed remains a separate operational decision recorded in the PHASE 3 limitations.
