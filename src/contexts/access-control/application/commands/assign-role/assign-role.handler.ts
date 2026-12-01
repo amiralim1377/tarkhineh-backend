@@ -137,11 +137,25 @@ export class AssignRoleHandler implements ICommandHandler<
           'Role assignment target does not match the supplied membership target.',
         );
       }
+
+      console.log({
+        actorUserId,
+        organizationId,
+        branchId,
+        hasBranchRolesAssign: actorEffectivePermissionCodes.includes(
+          PERMISSION_CODE.BRANCH_ROLES_ASSIGN,
+        ),
+        actorEffectivePermissionCodes,
+        rolePermissionCodes: role.getPermissionCodes(),
+      });
+
       const delegationDecision = this.delegationPolicy.canAssignRole({
         role,
         targetOrganizationId: organizationId,
         actorEffectivePermissionCodes,
       });
+
+      console.log('delegationDecision:', delegationDecision);
 
       if (!delegationDecision.allowed) {
         throw new AccessControlForbiddenError(delegationDecision.reasonCode);
