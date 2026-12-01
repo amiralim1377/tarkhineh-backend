@@ -8,7 +8,6 @@ export interface UpdateMenuCategoryCommandInput {
   readonly descriptionFa?: string | null;
   readonly descriptionEn?: string | null;
   readonly imageId?: string | null;
-  readonly displayOrder?: number;
 }
 
 export class UpdateMenuCategoryCommand extends Command<void> {
