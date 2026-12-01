@@ -19,10 +19,11 @@ import { AccessControlModule } from '../access-control/access-control.module.js'
 import { MENU_CATEGORY_CREATION_AUTHORIZATION_PORT } from './application/ports/menu-category-creation-authorization.port.js';
 import { MenuCategoryCreationAuthorizationAdapter } from './infrastructure/authorization/menu-category-creation-authorization.adapter.js';
 import { SharedModule } from '../../shared/shared.module.js';
+import { MenuCategoriesController } from './presentation/http/controllers/menu-categories.controller.js';
 
 @Module({
   imports: [PrismaModule, AccessControlModule, SharedModule],
-  controllers: [],
+  controllers: [MenuCategoriesController],
   providers: [
     CreateMenuCategoryHandler,
     UpdateMenuCategoryHandler,
