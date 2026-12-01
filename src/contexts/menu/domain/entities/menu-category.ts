@@ -438,4 +438,15 @@ export class MenuCategory extends Entity<UniqueId> {
 
     this.touch();
   }
+
+  restore(): void {
+    if (!this.isArchived()) {
+      return;
+    }
+
+    // Restored categories must remain inactive until explicitly activated.
+    this._status = MENU_CATEGORY_STATUS.INACTIVE;
+
+    this.touch();
+  }
 }
