@@ -1,16 +1,15 @@
 import { Inject } from '@nestjs/common';
 import { CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 import {
-  DELEGATION_DECISION_REASON,
-  PermissionDelegationPolicy,
-} from '../../../domain/authorization/permission-delegation.policy.js';
+  ROLE_ASSIGNMENT_DECISION_REASON,
+  RoleAssignmentPolicy,
+} from '../../../domain/authorization/role-assignment.policy.js';
 import {
   InvalidRoleAssignmentError,
   ROLE_ASSIGNMENT_ERROR_CODE,
 } from '../../../domain/errors/invalid-role-assignment.error.js';
 import { RoleAssignment } from '../../../domain/role-assignments/role-assignment.js';
 import { ROLE_ASSIGNMENT_TARGET } from '../../../domain/roles/role.types.js';
-import { PERMISSION_CODE } from '../../../domain/permissions/permission-catalog.js';
 import {
   CLOCK,
   type Clock,
@@ -35,7 +34,7 @@ export class AssignRoleHandler implements ICommandHandler<
   AssignRoleCommand,
   AssignRoleResult
 > {
-  private readonly delegationPolicy = new PermissionDelegationPolicy();
+  private readonly roleAssignmentPolicy = new RoleAssignmentPolicy();
 
   constructor(
     @Inject(ACCESS_CONTROL_UNIT_OF_WORK)
@@ -85,35 +84,33 @@ export class AssignRoleHandler implements ICommandHandler<
       // Resolve Actor authority in the exact target context.
       // This read uses the same transaction as all subsequent validation
       // and persistence operations.
-      const actorEffectivePermissionCodes = organizationTarget
-        ? await this.authorization.getEffectiveDelegationPermissionCodes(
-            {
-              userId: actorUserId,
-              organizationId,
-              assignmentTarget: ROLE_ASSIGNMENT_TARGET.ORGANIZATION,
-            },
-            context.authorizationSnapshotReader,
-          )
-        : (
-            await this.authorization.getEffectiveAuthorizationContext(
-              {
-                userId: actorUserId,
-                organizationId,
-                branchId: branchId!,
-              },
-              context.authorizationSnapshotReader,
-            )
-          ).permissionCodes;
+      const assignmentTarget = organizationTarget
+        ? ROLE_ASSIGNMENT_TARGET.ORGANIZATION
+        : ROLE_ASSIGNMENT_TARGET.BRANCH;
 
-      const requiredManagementPermission = organizationTarget
-        ? PERMISSION_CODE.ORGANIZATION_ROLES_ASSIGN
-        : PERMISSION_CODE.BRANCH_ROLES_ASSIGN;
+      const actorEffectivePermissionCodes = (
+        await this.authorization.getEffectiveAuthorizationContext(
+          {
+            userId: actorUserId,
+            organizationId,
+            ...(branchTarget ? { branchId: branchId! } : {}),
+          },
+          context.authorizationSnapshotReader,
+        )
+      ).permissionCodes;
 
+      const requiredManagementPermission =
+        this.roleAssignmentPolicy.requiredManagementPermission(
+          assignmentTarget,
+        );
+
+      // Check administrative authority before Role lookup to avoid exposing
+      // Role existence to callers who cannot perform this assignment.
       if (
         !actorEffectivePermissionCodes.includes(requiredManagementPermission)
       ) {
         throw new AccessControlForbiddenError(
-          DELEGATION_DECISION_REASON.MANAGEMENT_PERMISSION_MISSING,
+          ROLE_ASSIGNMENT_DECISION_REASON.MANAGEMENT_PERMISSION_MISSING,
         );
       }
 
@@ -138,27 +135,15 @@ export class AssignRoleHandler implements ICommandHandler<
         );
       }
 
-      console.log({
-        actorUserId,
-        organizationId,
-        branchId,
-        hasBranchRolesAssign: actorEffectivePermissionCodes.includes(
-          PERMISSION_CODE.BRANCH_ROLES_ASSIGN,
-        ),
-        actorEffectivePermissionCodes,
-        rolePermissionCodes: role.getPermissionCodes(),
-      });
-
-      const delegationDecision = this.delegationPolicy.canAssignRole({
+      const assignmentDecision = this.roleAssignmentPolicy.canAssign({
         role,
         targetOrganizationId: organizationId,
+        assignmentTarget,
         actorEffectivePermissionCodes,
       });
 
-      console.log('delegationDecision:', delegationDecision);
-
-      if (!delegationDecision.allowed) {
-        throw new AccessControlForbiddenError(delegationDecision.reasonCode);
+      if (!assignmentDecision.allowed) {
+        throw new AccessControlForbiddenError(assignmentDecision.reasonCode);
       }
 
       // Target readers must verify ACTIVE status and tenant consistency.
