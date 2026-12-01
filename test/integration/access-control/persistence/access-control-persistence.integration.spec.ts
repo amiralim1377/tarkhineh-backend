@@ -891,6 +891,158 @@ describe('Access Control Persistence Integration', () => {
     ).resolves.toBeNull();
   });
 
+  it('assigns a Branch Role using assignment authority without granting its capabilities to the assigner', async () => {
+    const current = fixture!;
+    const suffix = randomUUID();
+
+    const target = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          email: `access-control-role-recipient-${suffix}@example.com`,
+          displayName: 'Access Control Role Recipient',
+          status: 'ACTIVE',
+        },
+      });
+
+      const organizationMembership = await tx.organizationMembership.create({
+        data: {
+          id: new UniqueId().getValue(),
+          organizationId: current.organizationId,
+          userId: user.id,
+          status: 'ACTIVE',
+        },
+      });
+
+      const branchMembership = await tx.branchMembership.create({
+        data: {
+          id: new UniqueId().getValue(),
+          organizationId: current.organizationId,
+          branchId: current.branchId,
+          organizationMembershipId: organizationMembership.id,
+          status: 'ACTIVE',
+        },
+      });
+
+      await tx.permission.upsert({
+        where: { code: PERMISSION_CODE.BRANCH_ROLES_ASSIGN },
+        update: {},
+        create: { code: PERMISSION_CODE.BRANCH_ROLES_ASSIGN },
+      });
+
+      return {
+        userId: user.id,
+        organizationMembershipId: organizationMembership.id,
+        branchMembershipId: branchMembership.id,
+      };
+    });
+
+    try {
+      // The actor receives only the authority to assign Branch Roles.
+      // They do not receive the operational Permission granted by the target Role.
+      await createOrganizationActorRole(
+        current,
+        [PERMISSION_CODE.BRANCH_ROLES_ASSIGN],
+        'BRANCH_ROLE_ADMIN',
+      );
+
+      const targetRole = Role.create({
+        code: `IT_BRANCH_RECIPIENT_${suffix.replaceAll('-', '').toUpperCase()}`,
+        name: 'Branch Recipient Role',
+        description: 'Role used to verify User-to-Role assignment.',
+        definitionSource: ROLE_DEFINITION_SOURCE.ORGANIZATION_DEFINED,
+        assignmentTarget: ROLE_ASSIGNMENT_TARGET.BRANCH,
+        organizationId: current.organizationId,
+        isAssignable: true,
+        permissionCodes: [PERMISSION_CODE.BRANCH_STAFF_READ],
+      });
+
+      await unitOfWork.execute(async (context) => {
+        await context.roleRepository.save(targetRole, current.userId);
+      });
+
+      const assignmentHandler = new AssignRoleHandler(
+        unitOfWork,
+        new AuthorizationApplicationService(defaultSnapshotReader),
+        { now: () => CREATED_AT },
+      );
+
+      const result = await assignmentHandler.execute(
+        new AssignRoleCommand(current.userId, {
+          organizationId: current.organizationId,
+          roleId: targetRole.getId().getValue(),
+          branchMembershipId: target.branchMembershipId,
+          branchId: current.branchId,
+        }),
+      );
+
+      expect(result.assignmentId).toEqual(expect.any(String));
+
+      const persistedAssignment = await prisma.roleAssignment.findFirst({
+        where: {
+          id: result.assignmentId,
+          roleId: targetRole.getId().getValue(),
+          branchMembershipId: target.branchMembershipId,
+          organizationMembershipId: null,
+        },
+      });
+
+      expect(persistedAssignment).not.toBeNull();
+
+      const authorization = new AuthorizationApplicationService(
+        defaultSnapshotReader,
+      );
+
+      const [actorContext, recipientContext] = await Promise.all([
+        authorization.getEffectiveAuthorizationContext({
+          userId: current.userId,
+          organizationId: current.organizationId,
+          branchId: current.branchId,
+        }),
+        authorization.getEffectiveAuthorizationContext({
+          userId: target.userId,
+          organizationId: current.organizationId,
+          branchId: current.branchId,
+        }),
+      ]);
+
+      expect(actorContext.permissionCodes).toContain(
+        PERMISSION_CODE.BRANCH_ROLES_ASSIGN,
+      );
+      expect(actorContext.permissionCodes).not.toContain(
+        PERMISSION_CODE.BRANCH_STAFF_READ,
+      );
+      expect(recipientContext.permissionCodes).toContain(
+        PERMISSION_CODE.BRANCH_STAFF_READ,
+      );
+    } finally {
+      await prisma.$transaction(async (tx) => {
+        await tx.roleAssignment.deleteMany({
+          where: {
+            branchMembershipId: target.branchMembershipId,
+          },
+        });
+
+        await tx.branchMembership.deleteMany({
+          where: {
+            id: target.branchMembershipId,
+          },
+        });
+
+        await tx.organizationMembership.deleteMany({
+          where: {
+            id: target.organizationMembershipId,
+          },
+        });
+
+        await tx.user.deleteMany({
+          where: {
+            id: target.userId,
+          },
+        });
+      });
+    }
+  });
+
   it('isolates Role and RoleAssignment reads between organizations for the same user', async () => {
     const current = fixture!;
     const secondary = await createSecondaryTenant(current);
