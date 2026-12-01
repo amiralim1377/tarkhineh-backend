@@ -3,10 +3,7 @@ import {
   PERMISSION_CODE,
   PERMISSION_RESOURCE_LEVEL,
 } from '../permissions/permission-catalog.js';
-import {
-  ROLE_ASSIGNMENT_TARGET,
-  ROLE_DEFINITION_SOURCE,
-} from '../roles/role.types.js';
+import { ROLE_DEFINITION_SOURCE } from '../roles/role.types.js';
 import { Role } from '../roles/role.js';
 import {
   PERMISSION_OVERRIDE_EFFECT,
@@ -15,7 +12,6 @@ import {
 
 export const DELEGATION_DECISION_REASON = {
   ALLOWED: 'ALLOWED',
-  ROLE_NOT_ASSIGNABLE: 'ROLE_NOT_ASSIGNABLE',
   ROLE_NOT_ORGANIZATION_DEFINED: 'ROLE_NOT_ORGANIZATION_DEFINED',
   ROLE_ORGANIZATION_MISMATCH: 'ROLE_ORGANIZATION_MISMATCH',
   MANAGEMENT_PERMISSION_MISSING: 'MANAGEMENT_PERMISSION_MISSING',
@@ -45,12 +41,6 @@ export interface ComposeRoleInput {
   readonly role: Role;
   readonly organizationId: string;
   readonly operation: 'CREATE' | 'UPDATE';
-  readonly actorEffectivePermissionCodes: readonly string[];
-}
-
-export interface AssignRoleInput {
-  readonly role: Role;
-  readonly targetOrganizationId: string;
   readonly actorEffectivePermissionCodes: readonly string[];
 }
 
@@ -156,46 +146,6 @@ export class PermissionDelegationPolicy {
 
     return this.canDelegatePermissions({
       permissionCodes: input.role.getPermissionCodes(),
-      actorEffectivePermissionCodes: input.actorEffectivePermissionCodes,
-    });
-  }
-
-  /**
-   * Assigning a Role requires both assignment authority for the Role's
-   * assignment target and delegation authority for every permission in that Role.
-   */
-  canAssignRole(input: AssignRoleInput): DelegationDecision {
-    const { role } = input;
-
-    if (
-      !(role instanceof Role) ||
-      !role.canBeAssignedThroughGenericWorkflow()
-    ) {
-      return denied(DELEGATION_DECISION_REASON.ROLE_NOT_ASSIGNABLE);
-    }
-
-    if (
-      role.getDefinitionSource() ===
-        ROLE_DEFINITION_SOURCE.ORGANIZATION_DEFINED &&
-      role.getOrganizationId() !== input.targetOrganizationId.trim()
-    ) {
-      return denied(DELEGATION_DECISION_REASON.ROLE_ORGANIZATION_MISMATCH);
-    }
-
-    const managementPermission =
-      role.getAssignmentTarget() === ROLE_ASSIGNMENT_TARGET.ORGANIZATION
-        ? PERMISSION_CODE.ORGANIZATION_ROLES_ASSIGN
-        : PERMISSION_CODE.BRANCH_ROLES_ASSIGN;
-
-    if (!input.actorEffectivePermissionCodes.includes(managementPermission)) {
-      return denied(
-        DELEGATION_DECISION_REASON.MANAGEMENT_PERMISSION_MISSING,
-        managementPermission,
-      );
-    }
-
-    return this.canDelegatePermissions({
-      permissionCodes: role.getPermissionCodes(),
       actorEffectivePermissionCodes: input.actorEffectivePermissionCodes,
     });
   }
