@@ -34,6 +34,7 @@ import { MenuCategoryUpdateAuthorizationAdapter } from './infrastructure/authori
     ActivateMenuCategoryHandler,
     ArchiveMenuCategoryHandler,
     MenuCategoryCreationAuthorizationAdapter,
+    MenuCategoryUpdateAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
