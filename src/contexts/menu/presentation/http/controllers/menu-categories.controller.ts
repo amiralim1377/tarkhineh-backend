@@ -36,6 +36,10 @@ import { ActivateMenuCategoryParamsDto } from '../dto/activate-menu-category-par
 import { ActivateMenuCategoryCommand } from '../../../application/commands/activate-menu-category/activate-menu-category.command.js';
 import { DeactivateMenuCategoryParamsDto } from '../dto/deactivate-menu-category-params.dto.js';
 import { DeactivateMenuCategoryCommand } from '../../../application/commands/deactivate-menu-category/deactivate-menu-category.command.js';
+import { ArchiveMenuCategoryParamsDto } from '../dto/archive-menu-category-params.dto.js';
+import { ArchiveMenuCategoryCommand } from '../../../application/commands/archive-menu-category/archive-menu-category.command.js';
+import { RestoreMenuCategoryParamsDto } from '../dto/restore-menu-category-params.dto.js';
+import { RestoreMenuCategoryCommand } from '../../../application/commands/restore-menu-category/restore-menu-category.command.js';
 
 @ApiTags('Menu')
 @Controller('organizations/:organizationId')
@@ -308,6 +312,107 @@ export class MenuCategoriesController {
   ): Promise<void> {
     await this.commandBus.execute(
       new DeactivateMenuCategoryCommand(principal.userId, {
+        organizationId: params.organizationId,
+        menuCategoryId: params.menuCategoryId,
+      }),
+    );
+  }
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch('menu/categories/:menuCategoryId/archive')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Archive a Menu Category',
+    description:
+      'Archives an existing menu category after validating the actor authorization and category ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuCategoryId',
+    description: 'The Menu Category identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Menu category archived successfully.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to archive this menu category.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu category was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description:
+      'The menu category cannot be archived due to a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async archive(
+    @Param() params: ArchiveMenuCategoryParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ArchiveMenuCategoryCommand(principal.userId, {
+        organizationId: params.organizationId,
+        menuCategoryId: params.menuCategoryId,
+      }),
+    );
+  }
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch('menu/categories/:menuCategoryId/restore')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Restore a Menu Category',
+    description:
+      'Restores an archived menu category after validating the actor authorization and category ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuCategoryId',
+    description: 'The Menu Category identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Menu category restored successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to restore this menu category.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu category was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description:
+      'The menu category cannot be restored due to a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async restore(
+    @Param() params: RestoreMenuCategoryParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new RestoreMenuCategoryCommand(principal.userId, {
         organizationId: params.organizationId,
         menuCategoryId: params.menuCategoryId,
       }),
