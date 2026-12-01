@@ -282,7 +282,7 @@ The source-controlled Registry is the metadata source of truth. The database sto
 
 ## ADR-011 — Permission metadata includes explicit delegability
 
-**Status:** ACCEPTED
+**Status:** ACCEPTED — PARTIALLY SUPERSEDED BY ADR-027
 **Decision owner:** Project owner
 **Date:** 2026-11-01
 
@@ -301,6 +301,10 @@ Every Permission definition includes an explicit `delegable` boolean. Missing or
 - Creating an `ALLOW` override must validate delegation authority.
 - A generic Role-management Permission alone does not authorize granting arbitrary privileges.
 - The PHASE 3 Registry explicitly marks all 23 definitions as delegable or non-delegable; the exact policy is recorded in ADR-019.
+
+### Supersession note — 2026-12-01
+
+ADR-027 supersedes the requirement to check an assigner's possession of every target Role Permission at assignment time. Explicit Permission delegability remains binding for Role composition/update and ALLOW Permission Overrides.
 
 ---
 
