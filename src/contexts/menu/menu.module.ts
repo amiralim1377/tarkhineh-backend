@@ -25,6 +25,11 @@ import { MENU_CATEGORY_UPDATE_AUTHORIZATION_PORT } from './application/ports/men
 import { MenuCategoryUpdateAuthorizationAdapter } from './infrastructure/authorization/menu-category-update-authorization.adapter.js';
 import { MENU_CATEGORY_STATUS_AUTHORIZATION_PORT } from './application/ports/menu-category-status-authorization.port.js';
 import { MenuCategoryStatusAuthorizationAdapter } from './infrastructure/authorization/menu-category-status-authorization.adapter.js';
+import { MENU_CATEGORY_ARCHIVE_AUTHORIZATION_PORT } from './application/ports/menu-category-archive-authorization.port.js';
+import { MenuCategoryArchiveAuthorizationAdapter } from './infrastructure/authorization/menu-category-archive-authorization.adapter.js';
+import { MENU_CATEGORY_RESTORE_AUTHORIZATION_PORT } from './application/ports/menu-category-restore-authorization.port.js';
+import { MenuCategoryRestoreAuthorizationAdapter } from './infrastructure/authorization/menu-category-restore-authorization.adapter.js';
+import { RestoreMenuCategoryHandler } from './application/commands/restore-menu-category/restore-menu-category.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -35,9 +40,12 @@ import { MenuCategoryStatusAuthorizationAdapter } from './infrastructure/authori
     DeactivateMenuCategoryHandler,
     ActivateMenuCategoryHandler,
     ArchiveMenuCategoryHandler,
+    RestoreMenuCategoryHandler,
     MenuCategoryCreationAuthorizationAdapter,
     MenuCategoryUpdateAuthorizationAdapter,
     MenuCategoryStatusAuthorizationAdapter,
+    MenuCategoryArchiveAuthorizationAdapter,
+    MenuCategoryRestoreAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -69,6 +77,14 @@ import { MenuCategoryStatusAuthorizationAdapter } from './infrastructure/authori
     {
       provide: MENU_CATEGORY_STATUS_AUTHORIZATION_PORT,
       useExisting: MenuCategoryStatusAuthorizationAdapter,
+    },
+    {
+      provide: MENU_CATEGORY_ARCHIVE_AUTHORIZATION_PORT,
+      useExisting: MenuCategoryArchiveAuthorizationAdapter,
+    },
+    {
+      provide: MENU_CATEGORY_RESTORE_AUTHORIZATION_PORT,
+      useExisting: MenuCategoryRestoreAuthorizationAdapter,
     },
   ],
   exports: [],
