@@ -783,7 +783,7 @@ This HTTP implementation is partial and was added while PHASE 7 remained active.
 
 # 8. Delegation Requirements
 
-For every privileged mutation, validate both management authority and delegation authority.
+For every privileged mutation, validate the authority appropriate to that operation. Permission delegation is required only when an operation creates or changes granted capabilities; Role assignment uses its separate assignment-management authority.
 
 ### Role assignment (User-to-Role assignment)
 
@@ -805,14 +805,6 @@ For every privileged mutation, validate both management authority and delegation
 - All assigned Permissions are delegable by the actor for this operation.
 - Adding/removing/replacing a Permission in a Role must re-run delegation validation.
 - This delegation check is not repeated merely because an already-defined Role is assigned to a membership.
-
-### Role creation/update
-
-- Actor can create/manage a role in the organization.
-- All permissions are known registry entries.
-- All Permissions have resource levels compatible with the Role assignment target.
-- All assigned permissions are delegable by the actor for this operation.
-- Adding a permission to an existing role must re-run delegation validation.
 
 ### ALLOW override
 
