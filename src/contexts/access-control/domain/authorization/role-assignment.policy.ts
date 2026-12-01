@@ -1,5 +1,12 @@
-import { PERMISSION_CODE, type PermissionCode } from '../permissions/permission-catalog.js';
-import { ROLE_ASSIGNMENT_TARGET, ROLE_DEFINITION_SOURCE, type RoleAssignmentTarget } from '../roles/role.types.js';
+import {
+  PERMISSION_CODE,
+  type PermissionCode,
+} from '../permissions/permission-catalog.js';
+import {
+  ROLE_ASSIGNMENT_TARGET,
+  ROLE_DEFINITION_SOURCE,
+  type RoleAssignmentTarget,
+} from '../roles/role.types.js';
 import { Role } from '../roles/role.js';
 
 export const ROLE_ASSIGNMENT_DECISION_REASON = {
@@ -93,7 +100,9 @@ export class RoleAssignmentPolicy {
       input.assignmentTarget,
     );
 
-    if (!input.actorEffectivePermissionCodes.includes(requiredPermission)) {
+    if (
+      !input.actorEffectivePermissionCodes.includes(requiredPermission)
+    ) {
       return denied(
         ROLE_ASSIGNMENT_DECISION_REASON.MANAGEMENT_PERMISSION_MISSING,
         requiredPermission,
