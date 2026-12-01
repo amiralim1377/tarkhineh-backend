@@ -3,9 +3,9 @@
 | Attribute              | Value                          |
 | ---------------------- | ------------------------------ |
 | Project                | `tarkhineh-backend`            |
-| Document version       | 1.15                           |
-| Last updated           | 2026-11-08                     |
-| Architecture reference | `MASTER-ARCHITECTURE.md` v1.17 |
+| Document version       | 1.16                           |
+| Last updated           | 2026-12-01                     |
+| Architecture reference | `MASTER-ARCHITECTURE.md` v1.18 |
 
 This document is the decision log for the Access Control bounded context. Each ADR records the context, the decision, and its consequences. Accepted decisions are binding implementation constraints. They must not be silently changed. If later evidence or a product requirement requires a change, add a new ADR that explicitly supersedes the affected decision and obtain project-owner approval before implementing the change.
 
@@ -15,6 +15,7 @@ This document is the decision log for the Access Control bounded context. Each A
 - **ACCEPTED — SCHEMA IMPLEMENTED** — approved decision implemented in the PHASE 2 database schema and migration.
 - **IMPLEMENTED — AWAITING PROJECT-OWNER APPROVAL** — a phase's implementation and verification are recorded, but formal phase approval has not yet been granted.
 - **ACCEPTED — IMPLEMENTED** — implementation is verified and the corresponding phase has received project-owner approval.
+- **ACCEPTED — PARTIALLY SUPERSEDED** — a later ADR replaces only the explicitly identified part of this decision; all other parts remain binding.
 
 ---
 
@@ -305,7 +306,7 @@ Every Permission definition includes an explicit `delegable` boolean. Missing or
 
 ## ADR-012 — Controlled delegation is required to prevent privilege escalation
 
-**Status:** ACCEPTED
+**Status:** ACCEPTED — PARTIALLY SUPERSEDED BY ADR-027
 **Decision owner:** Project owner
 **Date:** 2026-11-01
 
@@ -333,6 +334,10 @@ The same delegation principle applies to Role creation, Role Permission changes,
 - Assignment and Permission modification must use appropriate transaction/concurrency controls when authority could change between validation and write.
 - Reserved Roles have additional protections.
 - PHASE 3 defines Permission-level delegability metadata; actual actor-specific delegation evaluation is implemented in later phases.
+
+### Supersession note — 2026-12-01
+
+ADR-027 supersedes only the Role-assignment requirement in this ADR. Assigning an already-defined Role is a User-to-Role administrative operation and no longer requires the assigner to possess every Permission contained in that Role. Controlled Permission delegation remains mandatory when creating or changing a Role's Permission set and when granting an ALLOW Permission Override.
 
 ---
 
@@ -957,3 +962,122 @@ The migration was applied to `tarkhineh_db` and `tarkhineh_test` on 2026-11-03; 
 - New code and active documentation must use `RoleAssignmentTarget`, `ROLE_ASSIGNMENT_TARGET`, `assignmentTarget`, `PermissionResourceLevel`, `PERMISSION_RESOURCE_LEVEL`, and `resourceLevel`.
 - “Assignment target” describes the eligible membership destination. “Permission resource level” describes the Organization/Branch level at which the Permission is evaluated.
 - Historical old names may appear only when explicitly explaining the rename, compatibility identifiers, or immutable migration history.
+
+
+---
+
+## ADR-027 — Separate Role assignment administration from Permission delegation
+
+**Status:** ACCEPTED — PROJECT-OWNER DECISION
+**Decision owner:** Project owner
+**Decision date:** 2026-12-01
+**Supersedes:** The Role-assignment portion of ADR-011 and ADR-012 only
+
+### Context
+
+The current AssignRoleHandler checks two things:
+
+1. Whether the actor has the management Permission for the target membership scope.
+2. Whether the actor effectively holds every Permission contained in the Role being assigned.
+
+The second check conflates two different administrative operations:
+
+- **User-to-Role assignment (URA):** deciding which membership receives an existing Role.
+- **Permission-to-Role assignment (PRA):** deciding which Permissions belong to a Role.
+
+This creates a practical and conceptual defect. An Organization administrator may be authorized to appoint a Branch Manager while not being a Branch Manager and while intentionally lacking some operational permissions of that Role. The administrator must not acquire those operational permissions merely by assigning the Role. Conversely, the recipient must receive the Role's approved capabilities through the RoleAssignment.
+
+The design must also avoid turning the separation into an unrestricted privilege-escalation path. A Role-assignment administrator is exercising a high-impact administrative capability because the assignment grants the recipient all effective Permissions in the selected Role.
+
+This separation is consistent with the NIST RBAC model's distinct User-Role and Permission-Role assignment relations. Administrative RBAC research (ARBAC97) further distinguishes user-role administration from permission-role administration and models administrative assignment authority separately. OWASP guidance requires least privilege, deny-by-default behavior, validation on every request, and authorization tests; it does not require an administrator to possess the operational capabilities of the target role.
+
+### Decision
+
+#### 1. Separate the three concerns
+
+Access Control must treat these as independent concepts:
+
+- **Role assignment authority:** who may assign an existing Role to a membership.
+- **Role capabilities:** which Permissions a user receives from the Role assigned to their membership.
+- **Permission delegation:** who may create or change the Permission set of a Role, or grant an ALLOW override.
+
+A user's authority to assign a Role must not be inferred from, or require, possession of that Role's operational Permissions.
+
+Assigning a Role does not grant any of the target Role's Permissions to the actor. Those Permissions become effective only for the target membership, subject to normal authorization evaluation and scope rules.
+
+#### 2. v1 Role-assignment authorization
+
+The actor must hold the assignment-management Permission in the exact requested target context:
+
+| Target membership | Required effective Permission |
+| ------------------ | ----------------------------- |
+| OrganizationMembership | organization.roles.assign evaluated in the requested Organization |
+| BranchMembership | branch.roles.assign evaluated in the exact requested Organization and Branch |
+
+The actor does **not** need to hold the Permissions contained in the target Role.
+
+For v1, the assignment range of each management Permission is all Roles that satisfy every condition below:
+
+- The Role is ACTIVE and isAssignable = true.
+- The Role's assignmentTarget matches the target membership type.
+- A SYSTEM Role is registered in the System Role Catalog and remains eligible for the generic workflow.
+- An Organization-defined Role belongs to the exact target Organization.
+- The target membership is active and belongs to the same Organization; a BranchMembership must reference the exact requested active Branch.
+- The assignment is not already active for the same Role and target membership.
+
+The generic workflow must continue to reject reserved/non-assignable Roles, including ORGANIZATION_OWNER. Owner creation and transfer remain dedicated workflows.
+
+The v1 assignment range is intentionally target-scoped rather than per-Role. Therefore, possession of branch.roles.assign authorizes assigning any active, assignable BRANCH-target Role in that exact Branch. Possession of organization.roles.assign authorizes assigning any active, assignable ORGANIZATION-target Role in that Organization. These are high-impact administrative Permissions and must be granted only to trusted role administrators. A future requirement to restrict an administrator to a subset of Roles must introduce an explicit administrative can-assign range/policy; it must not be approximated by requiring the administrator to possess the target Role's operational Permissions.
+
+The current System Role Seed includes branch.roles.assign in BRANCH_MANAGER. Under this ADR, that explicitly makes a Branch Manager a Branch-role administrator in their effective Branch context. This grant must remain only if the product intends Branch Managers to assign other Branch Roles. Removing or narrowing that authority requires a separate reviewed Seed/policy change; it must not be inferred from this ADR.
+
+#### 3. Controlled Permission delegation remains mandatory
+
+The existing controlled-delegation rule remains in force for operations that define or change a Role's capabilities:
+
+- Creating an Organization-defined Role.
+- Adding, removing, or replacing Permissions in an Organization-defined Role.
+- Any future workflow that changes a SYSTEM Role's Permission set outside the source-controlled release process.
+- Creating an ALLOW Permission Override.
+
+For Role creation/update, the actor must have the relevant management Permission and must be authorized to delegate every Permission in the resulting Permission set. Every Permission must remain known, delegable where required, and compatible with the Role's assignment target/resource level.
+
+A Role is therefore permission-approved when its Permission set is created or changed by an authorized workflow. Assigning that already-defined Role is a separate administrative act.
+
+DENY overrides remain restrictive and require the existing override-management authority; they do not grant new access.
+
+#### 4. Enforcement and transaction requirements
+
+- Assignment authorization is enforced in the Application use case, not only in the Controller or HTTP Guard.
+- Resolve the actor's effective assignment-management Permission using a current authorization snapshot for the exact target context and inside the same Access Control Unit of Work as the assignment write.
+- Check Role eligibility, assignment target, Organization ownership, active membership, Branch/Organization consistency, duplicate assignment, and reserved-role restrictions before persistence.
+- Preserve database uniqueness and tenant-consistency constraints as the final concurrency and integrity boundary.
+- A successful assignment grants capabilities only to the target membership. The assigner's own effective permissions remain unchanged.
+- Successful Role assignment must be included in the Access Control audit trail when the Audit writer is implemented. Authorization denials must follow the selected-denial policy in ADR-025.
+
+#### 5. Required verification
+
+Unit and Integration tests must prove at least:
+
+1. An actor with the target-scope assignment Permission can assign a Role even when the actor does not hold one or more Permissions contained in that Role.
+2. An actor without the target-scope assignment Permission is denied.
+3. Organization assignment authority cannot authorize a Branch-target assignment, and vice versa.
+4. An inactive, non-assignable, reserved, wrong-tenant, or wrong-target Role/membership is rejected.
+5. The target membership receives the Role's effective Permissions; the assigner does not receive them merely by performing the assignment.
+6. Assignment range and the administrative meaning of branch.roles.assign are covered by explicit tests and documented seed grants.
+
+### Consequences
+
+- The User-to-Role assignment path and Permission-to-Role composition path have separate authorization policies.
+- PermissionDelegationPolicy continues to protect Role composition/update and ALLOW overrides; it no longer authorizes generic Role assignment.
+- A dedicated Role-assignment policy evaluates assignment-management authority and target eligibility.
+- No new Permission code, Prisma model, migration, or direct User-Permission grant is required for this v1 separation.
+- Existing System Role grants do not change automatically. In particular, BRANCH_MANAGER currently has branch.roles.assign, so it is an administrator for Branch Role assignments under this policy.
+- The v1 assignment range is deliberately coarse. If the product requires a deputy to assign BRANCH_MANAGER but not, for example, a Finance Administrator Role, add an explicit per-Role administrative assignment range (ARBAC-style can-assign relation) before enabling that requirement. Do not solve it by coupling assignment to the actor's operational Permission set.
+- This ADR changes the approved authorization semantics previously recorded in ADR-011/012; implementation and verification must be completed before the new behavior is considered delivered.
+
+### External references
+
+1. NIST, Role Based Access Control (RBAC) FAQs — Core RBAC distinguishes the User-Role Assignment and Permission-Role Assignment relations; https://csrc.nist.gov/Projects/role-based-access-control/faqs.
+2. Sandhu et al., The ARBAC97 Model for Role-Based Administration of Roles, ACM Transactions on Information and System Security, 1999; https://doi.org/10.1145/300830.300839.
+3. OWASP, Authorization Cheat Sheet — least privilege, deny by default, per-request checks, and authorization testing; https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html.
