@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CqrsModule } from '@nestjs/cqrs';
 import { MENU_CATEGORY_PORT } from './application/ports/menu-category.port.js';
 import { PrismaMenuCategoryRepository } from './infrastructure/persistence/prisma-menu-category.repository.js';
 import { BRANCH_MENU_ITEM_PORT } from './application/ports/branch-menu-item.port.js';
@@ -22,7 +23,7 @@ import { SharedModule } from '../../shared/shared.module.js';
 import { MenuCategoriesController } from './presentation/http/controllers/menu-categories.controller.js';
 
 @Module({
-  imports: [PrismaModule, AccessControlModule, SharedModule],
+  imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
   controllers: [MenuCategoriesController],
   providers: [
     CreateMenuCategoryHandler,
