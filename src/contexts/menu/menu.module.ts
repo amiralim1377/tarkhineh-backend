@@ -21,6 +21,8 @@ import { MENU_CATEGORY_CREATION_AUTHORIZATION_PORT } from './application/ports/m
 import { MenuCategoryCreationAuthorizationAdapter } from './infrastructure/authorization/menu-category-creation-authorization.adapter.js';
 import { SharedModule } from '../../shared/shared.module.js';
 import { MenuCategoriesController } from './presentation/http/controllers/menu-categories.controller.js';
+import { MENU_CATEGORY_UPDATE_AUTHORIZATION_PORT } from './application/ports/menu-category-update-authorization.port.js';
+import { MenuCategoryUpdateAuthorizationAdapter } from './infrastructure/authorization/menu-category-update-authorization.adapter.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -55,6 +57,10 @@ import { MenuCategoriesController } from './presentation/http/controllers/menu-c
     {
       provide: MENU_CATEGORY_CREATION_AUTHORIZATION_PORT,
       useExisting: MenuCategoryCreationAuthorizationAdapter,
+    },
+    {
+      provide: MENU_CATEGORY_UPDATE_AUTHORIZATION_PORT,
+      useExisting: MenuCategoryUpdateAuthorizationAdapter,
     },
   ],
   exports: [],
