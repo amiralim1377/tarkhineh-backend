@@ -34,6 +34,9 @@ export const PERMISSION_CODE = {
   // Organization - Menu Categories
   ORGANIZATION_MENU_CATEGORIES_CREATE: 'organization.menu.categories.create',
   ORGANIZATION_MENU_CATEGORIES_UPDATE: 'organization.menu.categories.update',
+  ORGANIZATION_MENU_CATEGORIES_STATUS_MANAGE:
+    'organization.menu.categories.status.manage',
+  ORGANIZATION_MENU_CATEGORIES_ARCHIVE: 'organization.menu.categories.archive',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -55,6 +58,8 @@ export const PERMISSION_CODE = {
   //  Branch - Menu
   BRANCH_MENU_CATEGORIES_CREATE: 'branch.menu.categories.create',
   BRANCH_MENU_CATEGORIES_UPDATE: 'branch.menu.categories.update',
+  BRANCH_MENU_CATEGORIES_STATUS_MANAGE: 'branch.menu.categories.status.manage',
+  BRANCH_MENU_CATEGORIES_ARCHIVE: 'branch.menu.categories.archive',
 } as const;
 
 export type PermissionCode =
@@ -452,6 +457,35 @@ export const PERMISSION_CATALOG = {
     action: PERMISSION_ACTION.UPDATE,
     delegable: true,
   },
+  [PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_STATUS_MANAGE]: {
+    name: {
+      en: 'Manage Menu Category Status',
+      fa: 'مدیریت وضعیت دسته‌بندی منو',
+    },
+    description: {
+      en: 'Allows activating and deactivating menu categories within the organization.',
+      fa: 'امکان فعال‌سازی و غیرفعال‌سازی دسته‌بندی‌های منو در سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_ARCHIVE]: {
+    name: {
+      en: 'Archive Menu Category',
+      fa: 'بایگانی دسته‌بندی منو',
+    },
+    description: {
+      en: 'Allows archiving menu categories within the organization.',
+      fa: 'امکان بایگانی دسته‌بندی‌های منو در سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.ARCHIVE,
+    delegable: false,
+  },
 
   // ----------------------------------------------------------
   // BRANCH - DASHBOARD
@@ -631,5 +665,35 @@ export const PERMISSION_CATALOG = {
     resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
     action: PERMISSION_ACTION.UPDATE,
     delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_STATUS_MANAGE]: {
+    name: {
+      en: 'Manage Branch Menu Category Status',
+      fa: 'مدیریت وضعیت دسته‌بندی منوی شعبه',
+    },
+    description: {
+      en: 'Allows activating and deactivating menu categories within an assigned branch.',
+      fa: 'امکان فعال‌سازی و غیرفعال‌سازی دسته‌بندی‌های منو در شعبه‌های مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_ARCHIVE]: {
+    name: {
+      en: 'Archive Branch Menu Category',
+      fa: 'بایگانی دسته‌بندی منوی شعبه',
+    },
+    description: {
+      en: 'Allows archiving menu categories within an assigned branch.',
+      fa: 'امکان بایگانی دسته‌بندی‌های منو در شعبه‌های مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.ARCHIVE,
+    delegable: false,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
