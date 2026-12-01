@@ -34,6 +34,8 @@ import { UpdateMenuCategoryCommand } from '../../../application/commands/update-
 import { UpdateMenuCategoryDto } from '../dto/update-menu-category.dto.js';
 import { ActivateMenuCategoryParamsDto } from '../dto/activate-menu-category-params.dto.js';
 import { ActivateMenuCategoryCommand } from '../../../application/commands/activate-menu-category/activate-menu-category.command.js';
+import { DeactivateMenuCategoryParamsDto } from '../dto/deactivate-menu-category-params.dto.js';
+import { DeactivateMenuCategoryCommand } from '../../../application/commands/deactivate-menu-category/deactivate-menu-category.command.js';
 
 @ApiTags('Menu')
 @Controller('organizations/:organizationId')
@@ -257,6 +259,55 @@ export class MenuCategoriesController {
   ): Promise<void> {
     await this.commandBus.execute(
       new ActivateMenuCategoryCommand(principal.userId, {
+        organizationId: params.organizationId,
+        menuCategoryId: params.menuCategoryId,
+      }),
+    );
+  }
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch('menu/categories/:menuCategoryId/deactivate')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Deactivate a Menu Category',
+    description:
+      'Deactivates an existing menu category after validating the actor authorization and category ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuCategoryId',
+    description: 'The Menu Category identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Menu category deactivated successfully.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to manage this menu category status.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu category was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description:
+      'The menu category cannot be deactivated due to a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async deactivate(
+    @Param() params: DeactivateMenuCategoryParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new DeactivateMenuCategoryCommand(principal.userId, {
         organizationId: params.organizationId,
         menuCategoryId: params.menuCategoryId,
       }),
