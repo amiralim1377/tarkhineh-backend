@@ -23,6 +23,8 @@ import { SharedModule } from '../../shared/shared.module.js';
 import { MenuCategoriesController } from './presentation/http/controllers/menu-categories.controller.js';
 import { MENU_CATEGORY_UPDATE_AUTHORIZATION_PORT } from './application/ports/menu-category-update-authorization.port.js';
 import { MenuCategoryUpdateAuthorizationAdapter } from './infrastructure/authorization/menu-category-update-authorization.adapter.js';
+import { MENU_CATEGORY_STATUS_AUTHORIZATION_PORT } from './application/ports/menu-category-status-authorization.port.js';
+import { MenuCategoryStatusAuthorizationAdapter } from './infrastructure/authorization/menu-category-status-authorization.adapter.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -35,6 +37,7 @@ import { MenuCategoryUpdateAuthorizationAdapter } from './infrastructure/authori
     ArchiveMenuCategoryHandler,
     MenuCategoryCreationAuthorizationAdapter,
     MenuCategoryUpdateAuthorizationAdapter,
+    MenuCategoryStatusAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -62,6 +65,10 @@ import { MenuCategoryUpdateAuthorizationAdapter } from './infrastructure/authori
     {
       provide: MENU_CATEGORY_UPDATE_AUTHORIZATION_PORT,
       useExisting: MenuCategoryUpdateAuthorizationAdapter,
+    },
+    {
+      provide: MENU_CATEGORY_STATUS_AUTHORIZATION_PORT,
+      useExisting: MenuCategoryStatusAuthorizationAdapter,
     },
   ],
   exports: [],
