@@ -4,6 +4,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
 } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
@@ -11,6 +12,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -28,6 +30,8 @@ import {
   ApiProblemServiceUnavailableResponse,
   ApiProblemUnauthorizedResponse,
 } from '../../../../../shared/presentation/http/api-problem-response.decorator.js';
+import { UpdateMenuCategoryCommand } from '../../../application/commands/update-menu-category/update-menu-category.command.js';
+import { UpdateMenuCategoryDto } from '../dto/update-menu-category.dto.js';
 
 @ApiTags('Menu')
 @Controller('organizations/:organizationId')
@@ -141,5 +145,70 @@ export class MenuCategoriesController {
     );
 
     return CreateMenuCategoryResponseDto.from(result);
+  }
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch('menu/categories/:menuCategoryId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Update a Menu Category',
+    description:
+      'Updates an existing menu category after validating the actor authorization and category ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuCategoryId',
+    description: 'The Menu Category identifier.',
+  })
+  @ApiBody({
+    type: UpdateMenuCategoryDto,
+  })
+  @ApiNoContentResponse({
+    description: 'Menu category updated successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request body is invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to update this menu category.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu category was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The menu category data violates a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async updateMenuCategory(
+    @Param('organizationId') organizationId: string,
+    @Param('menuCategoryId') menuCategoryId: string,
+    @Body() body: UpdateMenuCategoryDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new UpdateMenuCategoryCommand(principal.userId, {
+        organizationId,
+        menuCategoryId,
+        ...(body.nameFa === undefined ? {} : { nameFa: body.nameFa }),
+        ...(body.nameEn === undefined ? {} : { nameEn: body.nameEn }),
+        ...(body.descriptionFa === undefined
+          ? {}
+          : { descriptionFa: body.descriptionFa }),
+        ...(body.descriptionEn === undefined
+          ? {}
+          : { descriptionEn: body.descriptionEn }),
+        ...(body.imageId === undefined ? {} : { imageId: body.imageId }),
+      }),
+    );
   }
 }
