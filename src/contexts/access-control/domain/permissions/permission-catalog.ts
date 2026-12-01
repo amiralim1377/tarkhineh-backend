@@ -33,6 +33,7 @@ export const PERMISSION_CODE = {
 
   // Organization - Menu Categories
   ORGANIZATION_MENU_CATEGORIES_CREATE: 'organization.menu.categories.create',
+  ORGANIZATION_MENU_CATEGORIES_UPDATE: 'organization.menu.categories.update',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -53,6 +54,7 @@ export const PERMISSION_CODE = {
 
   //  Branch - Menu
   BRANCH_MENU_CATEGORIES_CREATE: 'branch.menu.categories.create',
+  BRANCH_MENU_CATEGORIES_UPDATE: 'branch.menu.categories.update',
 } as const;
 
 export type PermissionCode =
@@ -436,6 +438,21 @@ export const PERMISSION_CATALOG = {
     delegable: true,
   },
 
+  [PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_UPDATE]: {
+    name: {
+      en: 'Update Menu Category',
+      fa: 'ویرایش دسته‌بندی منو',
+    },
+    description: {
+      en: 'Allows updating menu category details within the organization.',
+      fa: 'امکان ویرایش اطلاعات دسته‌بندی‌های منو در سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.UPDATE,
+    delegable: true,
+  },
+
   // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
@@ -598,6 +615,21 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
     action: PERMISSION_ACTION.CREATE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_UPDATE]: {
+    name: {
+      en: 'Update Branch Menu Category',
+      fa: 'ویرایش دسته‌بندی منوی شعبه',
+    },
+    description: {
+      en: 'Allows updating menu category details within an assigned branch.',
+      fa: 'امکان ویرایش اطلاعات دسته‌بندی‌های منو در شعبه‌های مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.UPDATE,
     delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
