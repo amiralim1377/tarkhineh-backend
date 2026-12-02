@@ -5,8 +5,10 @@ import { SECURE_TOKEN_FACTORY } from './application/ports/secure-token-factory.p
 import { CryptoSecureTokenFactory } from './infrastructure/security/crypto-secure-token.factory.js';
 import { PinoLoggerAdapter } from './infrastructure/logging/pino-logger.adapter.js';
 import { LOGGER_PORT } from './application/ports/logger.port.js';
+import { PaginationModule } from './infrastructure/pagination/pagination.module.js';
 
 @Module({
+  imports: [PaginationModule],
   providers: [
     PinoLoggerAdapter,
     {
@@ -22,6 +24,6 @@ import { LOGGER_PORT } from './application/ports/logger.port.js';
       useExisting: PinoLoggerAdapter,
     },
   ],
-  exports: [CLOCK, SECURE_TOKEN_FACTORY, LOGGER_PORT],
+  exports: [CLOCK, SECURE_TOKEN_FACTORY, LOGGER_PORT, PaginationModule],
 })
 export class SharedModule {}
