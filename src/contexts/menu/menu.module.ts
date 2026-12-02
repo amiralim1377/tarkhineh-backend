@@ -34,6 +34,7 @@ import { MENU_CATEGORY_READ_PORT } from './application/ports/menu-category-read.
 import { PrismaMenuCategoryReadRepository } from './infrastructure/persistence/prisma-menu-category-read.repository.js';
 import { MENU_CATEGORY_READ_AUTHORIZATION_PORT } from './application/ports/menu-category-read-authorization.port.js';
 import { MenuCategoryReadAuthorizationAdapter } from './infrastructure/authorization/menu-category-read-authorization.adapter.js';
+import { GetMenuCategoryByIdHandler } from './application/queries/get-menu-category-by-id/get-menu-category-by-id.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -45,11 +46,13 @@ import { MenuCategoryReadAuthorizationAdapter } from './infrastructure/authoriza
     ActivateMenuCategoryHandler,
     ArchiveMenuCategoryHandler,
     RestoreMenuCategoryHandler,
+    GetMenuCategoryByIdHandler,
     MenuCategoryCreationAuthorizationAdapter,
     MenuCategoryUpdateAuthorizationAdapter,
     MenuCategoryStatusAuthorizationAdapter,
     MenuCategoryArchiveAuthorizationAdapter,
     MenuCategoryRestoreAuthorizationAdapter,
+    MenuCategoryReadAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
