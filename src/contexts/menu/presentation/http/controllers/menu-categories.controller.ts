@@ -1,18 +1,20 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Param,
   Patch,
   Post,
 } from '@nestjs/common';
-import { CommandBus } from '@nestjs/cqrs';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
   ApiNoContentResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -40,11 +42,69 @@ import { ArchiveMenuCategoryParamsDto } from '../dto/archive-menu-category-param
 import { ArchiveMenuCategoryCommand } from '../../../application/commands/archive-menu-category/archive-menu-category.command.js';
 import { RestoreMenuCategoryParamsDto } from '../dto/restore-menu-category-params.dto.js';
 import { RestoreMenuCategoryCommand } from '../../../application/commands/restore-menu-category/restore-menu-category.command.js';
+import { GetMenuCategoryByIdResponseDto } from '../dto/get-menu-category-by-id-response.dto.js';
+import { GetMenuCategoryByIdParamsDto } from '../dto/get-menu-category-by-id-params.dto.js';
+import { GetMenuCategoryByIdQuery } from '../../../application/queries/get-menu-category-by-id/get-menu-category-by-id.query.js';
 
 @ApiTags('Menu')
 @Controller('organizations/:organizationId')
 export class MenuCategoriesController {
-  constructor(private readonly commandBus: CommandBus) {}
+  constructor(
+    private readonly commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
+  ) {}
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Get('menu/categories/:menuCategoryId')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get Menu Category By ID',
+    description:
+      'Retrieves a menu category by its identifier after validating the actor authorization and category ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuCategoryId',
+    description: 'The Menu Category identifier.',
+  })
+  @ApiOkResponse({
+    description: 'Menu category retrieved successfully.',
+    type: GetMenuCategoryByIdResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to view this menu category.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu category was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getById(
+    @Param() params: GetMenuCategoryByIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetMenuCategoryByIdResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetMenuCategoryByIdQuery({
+        actorUserId: principal.userId,
+        organizationId: params.organizationId,
+        menuCategoryId: params.menuCategoryId,
+      }),
+    );
+
+    return GetMenuCategoryByIdResponseDto.from(result);
+  }
 
   @Auth(AuthType.Bearer, AuthType.Cookie)
   @Post('menu/categories')
