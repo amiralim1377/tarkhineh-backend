@@ -33,6 +33,7 @@ import { RestoreMenuCategoryHandler } from './application/commands/restore-menu-
 import { MENU_CATEGORY_READ_PORT } from './application/ports/menu-category-read.port.js';
 import { PrismaMenuCategoryReadRepository } from './infrastructure/persistence/prisma-menu-category-read.repository.js';
 import { MENU_CATEGORY_READ_AUTHORIZATION_PORT } from './application/ports/menu-category-read-authorization.port.js';
+import { MenuCategoryReadAuthorizationAdapter } from './infrastructure/authorization/menu-category-read-authorization.adapter.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -95,7 +96,7 @@ import { MENU_CATEGORY_READ_AUTHORIZATION_PORT } from './application/ports/menu-
     },
     {
       provide: MENU_CATEGORY_READ_AUTHORIZATION_PORT,
-      useExisting: false,
+      useExisting: MenuCategoryReadAuthorizationAdapter,
     },
   ],
   exports: [],
