@@ -1,6 +1,6 @@
 import { Query } from '@nestjs/cqrs';
 
-import type { OffsetPaginationInput, PaginatedResult } from '../../../../shared/application/pagination/contracts/pagination.contract.js';
+import type { OffsetPaginationInput, PaginatedResult } from '../../../../../shared/application/pagination/contracts/pagination.contract.js';
 import type { MenuCategoryStatus } from '../../../domain/types/menu-category-status.js';
 import type { MenuCategoryReadModel } from '../menu-category.read-model.js';
 
