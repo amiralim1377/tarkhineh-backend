@@ -38,6 +38,7 @@ export const PERMISSION_CODE = {
     'organization.menu.categories.status.manage',
   ORGANIZATION_MENU_CATEGORIES_ARCHIVE: 'organization.menu.categories.archive',
   ORGANIZATION_MENU_CATEGORIES_RESTORE: 'organization.menu.categories.restore',
+  ORGANIZATION_MENU_CATEGORIES_READ: 'organization.menu.categories.read',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -62,6 +63,7 @@ export const PERMISSION_CODE = {
   BRANCH_MENU_CATEGORIES_STATUS_MANAGE: 'branch.menu.categories.status.manage',
   BRANCH_MENU_CATEGORIES_ARCHIVE: 'branch.menu.categories.archive',
   BRANCH_MENU_CATEGORIES_RESTORE: 'branch.menu.categories.restore',
+  BRANCH_MENU_CATEGORIES_READ: 'branch.menu.categories.read',
 } as const;
 
 export type PermissionCode =
@@ -505,6 +507,21 @@ export const PERMISSION_CATALOG = {
     delegable: false,
   },
 
+  [PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_READ]: {
+    name: {
+      en: 'View Organization Menu Categories',
+      fa: 'مشاهده دسته‌بندی‌های منوی سازمان',
+    },
+    description: {
+      en: 'Allows viewing menu categories within the organization.',
+      fa: 'امکان مشاهده دسته‌بندی‌های منوی سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
   // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
@@ -714,6 +731,7 @@ export const PERMISSION_CATALOG = {
     action: PERMISSION_ACTION.ARCHIVE,
     delegable: false,
   },
+
   [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_RESTORE]: {
     name: {
       en: 'Restore Branch Menu Category',
@@ -727,5 +745,20 @@ export const PERMISSION_CATALOG = {
     resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
     action: PERMISSION_ACTION.RESTORE,
     delegable: false,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_READ]: {
+    name: {
+      en: 'View Branch Menu Categories',
+      fa: 'مشاهده دسته‌بندی‌های منوی شعبه',
+    },
+    description: {
+      en: 'Allows viewing menu categories within an authorized branch.',
+      fa: 'امکان مشاهده دسته‌بندی‌های منوی شعبه‌های مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
