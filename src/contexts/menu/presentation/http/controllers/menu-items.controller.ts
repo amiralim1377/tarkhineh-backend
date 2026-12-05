@@ -4,6 +4,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
 } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
@@ -11,6 +12,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -28,6 +30,8 @@ import {
 import { CreateMenuItemCommand } from '../../../application/commands/create-menu-item/create-menu-item.command.js';
 import { CreateMenuItemDto } from '../dto/create-menu-item.dto.js';
 import { CreateMenuItemResponseDto } from '../dto/create-menu-item-response.dto.js';
+import { UpdateMenuItemDto } from '../dto/update-menu-item.dto.js';
+import { UpdateMenuItemCommand } from '../../../application/commands/update-menu-item/update-menu-item.command.js';
 
 @ApiTags('Menu Items')
 @Controller('organizations/:organizationId')
@@ -87,9 +91,7 @@ export class MenuItemsController {
     return CreateMenuItemResponseDto.from(result);
   }
 
-  // ============================================================
   // CREATE BRANCH MENU ITEM
-  // ============================================================
 
   @Auth(AuthType.Bearer, AuthType.Cookie)
   @Post('branches/:branchId/menu/items')
@@ -146,5 +148,74 @@ export class MenuItemsController {
     );
 
     return CreateMenuItemResponseDto.from(result);
+  }
+
+  // ============================================================
+  // UPDATE MENU ITEM
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch('menu/items/:menuItemId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Update a Menu Item',
+    description:
+      'Updates an existing menu item after validating the actor authorization and menu item ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuItemId',
+    description: 'The Menu Item identifier.',
+  })
+  @ApiBody({
+    type: UpdateMenuItemDto,
+  })
+  @ApiNoContentResponse({
+    description: 'Menu item updated successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request body is invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to update this menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu item was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The menu item data violates a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async updateMenuItem(
+    @Param('organizationId') organizationId: string,
+    @Param('menuItemId') menuItemId: string,
+    @Body() body: UpdateMenuItemDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new UpdateMenuItemCommand(principal.userId, {
+        organizationId,
+        menuItemId,
+        ...(body.nameFa === undefined ? {} : { nameFa: body.nameFa }),
+        ...(body.nameEn === undefined ? {} : { nameEn: body.nameEn }),
+        ...(body.descriptionFa === undefined
+          ? {}
+          : { descriptionFa: body.descriptionFa }),
+        ...(body.descriptionEn === undefined
+          ? {}
+          : { descriptionEn: body.descriptionEn }),
+        ...(body.imageId === undefined ? {} : { imageId: body.imageId }),
+      }),
+    );
   }
 }
