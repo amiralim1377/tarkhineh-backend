@@ -32,6 +32,8 @@ import { CreateMenuItemDto } from '../dto/create-menu-item.dto.js';
 import { CreateMenuItemResponseDto } from '../dto/create-menu-item-response.dto.js';
 import { UpdateMenuItemDto } from '../dto/update-menu-item.dto.js';
 import { UpdateMenuItemCommand } from '../../../application/commands/update-menu-item/update-menu-item.command.js';
+import { ChangeMenuItemBasePriceCommand } from '../../../application/commands/change-menu-item-base-price/change-menu-item-base-price.command.js';
+import { ChangeMenuItemBasePriceDto } from '../dto/change-menu-item-base-price.dto.js';
 
 @ApiTags('Menu Items')
 @Controller('organizations/:organizationId')
@@ -215,6 +217,67 @@ export class MenuItemsController {
           ? {}
           : { descriptionEn: body.descriptionEn }),
         ...(body.imageId === undefined ? {} : { imageId: body.imageId }),
+      }),
+    );
+  }
+
+  // ============================================================
+  // CHANGE MENU ITEM BASE PRICE
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch('menu/items/:menuItemId/base-price')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Change Menu Item Base Price',
+    description:
+      'Changes the base price of an existing menu item after validating the actor authorization and menu item ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuItemId',
+    description: 'The Menu Item identifier.',
+  })
+  @ApiBody({
+    type: ChangeMenuItemBasePriceDto,
+  })
+  @ApiNoContentResponse({
+    description: 'Menu item base price changed successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request body is invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to change this menu item base price.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu item was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The menu item base price violates a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async changeBasePrice(
+    @Param('organizationId') organizationId: string,
+    @Param('menuItemId') menuItemId: string,
+    @Body() body: ChangeMenuItemBasePriceDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ChangeMenuItemBasePriceCommand(principal.userId, {
+        organizationId,
+        menuItemId,
+        basePriceInToman: body.basePriceInToman,
       }),
     );
   }
