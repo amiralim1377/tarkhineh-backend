@@ -8,4 +8,16 @@ export interface MenuItemReadAuthorizationPort {
     readonly organizationId: string;
     readonly ownerBranchId: string | null;
   }): Promise<boolean>;
+
+  canReadMenuItems(input: {
+    readonly actorUserId: string;
+    readonly organizationId: string;
+
+    /**
+     * undefined: All menu items (organization permission required).
+     * null: Organization-owned menu items only.
+     * string: Menu items owned by the specified branch.
+     */
+    readonly ownerBranchId?: string | null;
+  }): Promise<boolean>;
 }

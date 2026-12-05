@@ -41,6 +41,35 @@ export class MenuItemReadAuthorizationAdapter implements MenuItemReadAuthorizati
     );
   }
 
+  async canReadMenuItems(input: {
+    readonly actorUserId: string;
+    readonly organizationId: string;
+    readonly ownerBranchId?: string | null;
+  }): Promise<boolean> {
+    // 1. Check Organization-level permission.
+    const organizationPermission = await this.hasOrganizationReadPermission(
+      input.actorUserId,
+      input.organizationId,
+    );
+
+    if (organizationPermission) {
+      return true;
+    }
+
+    // 2. Broad or organization-owned queries require
+    // Organization-level permission.
+    if (!input.ownerBranchId) {
+      return false;
+    }
+
+    // 3. Check permission for the exact requested branch.
+    return this.hasBranchReadPermission(
+      input.actorUserId,
+      input.organizationId,
+      input.ownerBranchId,
+    );
+  }
+
   private async hasOrganizationReadPermission(
     actorUserId: string,
     organizationId: string,

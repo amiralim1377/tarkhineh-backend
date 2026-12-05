@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
@@ -17,6 +18,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../../../identity-access/presentation/http/auth/decorators/current-user.decorator.js';
@@ -45,6 +47,10 @@ import { RestoreMenuItemParamsDto } from '../dto/restore-menu-item-params.dto.js
 import { GetMenuItemByIdQuery } from '../../../application/queries/get-menu-item-by-id/get-menu-item-by-id.query.js';
 import { GetMenuItemByIdParamsDto } from '../dto/get-menu-item-by-id-params.dto.js';
 import { GetMenuItemByIdResponseDto } from '../dto/get-menu-item-by-id-response.dto.js';
+import { GetMenuItemsResponseDto } from '../dto/get-menu-items-response.dto.js';
+import { GetMenuItemsQueryDto } from '../dto/get-menu-items-query.dto.js';
+import { GetMenuItemsQuery } from '../../../application/queries/get-menu-items/get-menu-items.query.js';
+import { MENU_ITEM_STATUS } from '../../../domain/types/menu-item-status.js';
 
 @ApiTags('Menu Items')
 @Controller('organizations/:organizationId')
@@ -53,6 +59,92 @@ export class MenuItemsController {
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
   ) {}
+
+  // ============================================================
+  // GET MENU ITEMS
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Get('menu/items')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get Menu Items',
+    description:
+      'Retrieves a paginated list of menu items after validating the actor authorization and requested ownership scope.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'pageSize',
+    required: false,
+    type: Number,
+    example: 20,
+  })
+  @ApiQuery({
+    name: 'ownerBranchId',
+    required: false,
+    type: String,
+    description:
+      'Branch UUID, or the literal "null" to retrieve organization-owned menu items only.',
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: Object.values(MENU_ITEM_STATUS),
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description: 'Search in Persian and English menu item names.',
+  })
+  @ApiOkResponse({
+    description: 'Menu items retrieved successfully.',
+    type: GetMenuItemsResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The query parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to view the requested menu items.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getAll(
+    @Param('organizationId') organizationId: string,
+    @Query() query: GetMenuItemsQueryDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetMenuItemsResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetMenuItemsQuery({
+        actorUserId: principal.userId,
+        organizationId,
+        ...(query.ownerBranchId === undefined
+          ? {}
+          : { ownerBranchId: query.ownerBranchId }),
+        ...(query.status === undefined ? {} : { status: query.status }),
+        ...(query.search === undefined ? {} : { search: query.search }),
+        page: query.page,
+        pageSize: query.pageSize,
+      }),
+    );
+
+    return GetMenuItemsResponseDto.from(result);
+  }
 
   // ============================================================
   // GET MENU ITEM BY ID
