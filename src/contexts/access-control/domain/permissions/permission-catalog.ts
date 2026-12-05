@@ -42,6 +42,7 @@ export const PERMISSION_CODE = {
 
   // Organization - Menu Item
   ORGANIZATION_MENU_ITEMS_CREATE: 'organization.menu.items.create',
+  ORGANIZATION_MENU_ITEMS_UPDATE: 'organization.menu.items.update',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -70,6 +71,7 @@ export const PERMISSION_CODE = {
 
   //  Branch - Menu-item
   BRANCH_MENU_ITEMS_CREATE: 'branch.menu.items.create',
+  BRANCH_MENU_ITEMS_UPDATE: 'branch.menu.items.update',
 } as const;
 
 export type PermissionCode =
@@ -533,6 +535,7 @@ export const PERMISSION_CATALOG = {
   // ----------------------------------------------------------
   // ORGANIZATION - MENU ITEM
   // ----------------------------------------------------------
+
   [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_CREATE]: {
     name: {
       en: 'Create Menu Item',
@@ -545,6 +548,21 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
     resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
     action: PERMISSION_ACTION.CREATE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_UPDATE]: {
+    name: {
+      en: 'Update Menu Item',
+      fa: 'ویرایش آیتم منو',
+    },
+    description: {
+      en: 'Allows updating menu items within the organization.',
+      fa: 'امکان ویرایش آیتم‌های منوی سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
+    action: PERMISSION_ACTION.UPDATE,
     delegable: true,
   },
 
@@ -804,6 +822,21 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
     action: PERMISSION_ACTION.CREATE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_ITEMS_UPDATE]: {
+    name: {
+      en: 'Update Branch Menu Item',
+      fa: 'ویرایش آیتم منوی شعبه',
+    },
+    description: {
+      en: 'Allows updating menu items owned by an authorized branch.',
+      fa: 'امکان ویرایش آیتم‌های متعلق به شعبه‌های مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
+    action: PERMISSION_ACTION.UPDATE,
     delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
