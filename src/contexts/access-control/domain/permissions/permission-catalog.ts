@@ -43,6 +43,8 @@ export const PERMISSION_CODE = {
   // Organization - Menu Item
   ORGANIZATION_MENU_ITEMS_CREATE: 'organization.menu.items.create',
   ORGANIZATION_MENU_ITEMS_UPDATE: 'organization.menu.items.update',
+  ORGANIZATION_MENU_ITEMS_BASE_PRICE_CHANGE:
+    'organization.menu.items.base-price.change',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -72,6 +74,7 @@ export const PERMISSION_CODE = {
   //  Branch - Menu-item
   BRANCH_MENU_ITEMS_CREATE: 'branch.menu.items.create',
   BRANCH_MENU_ITEMS_UPDATE: 'branch.menu.items.update',
+  BRANCH_MENU_ITEMS_BASE_PRICE_CHANGE: 'branch.menu.items.base-price.change',
 } as const;
 
 export type PermissionCode =
@@ -566,6 +569,21 @@ export const PERMISSION_CATALOG = {
     delegable: true,
   },
 
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_BASE_PRICE_CHANGE]: {
+    name: {
+      en: 'Change Menu Item Base Price',
+      fa: 'تغییر قیمت پایه آیتم منو',
+    },
+    description: {
+      en: 'Allows changing the base price of menu items within the organization.',
+      fa: 'امکان تغییر قیمت پایه آیتم‌های منوی سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
+    action: PERMISSION_ACTION.UPDATE,
+    delegable: true,
+  },
+
   // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
@@ -833,6 +851,21 @@ export const PERMISSION_CATALOG = {
     description: {
       en: 'Allows updating menu items owned by an authorized branch.',
       fa: 'امکان ویرایش آیتم‌های متعلق به شعبه‌های مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
+    action: PERMISSION_ACTION.UPDATE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_ITEMS_BASE_PRICE_CHANGE]: {
+    name: {
+      en: 'Change Branch Menu Item Base Price',
+      fa: 'تغییر قیمت پایه آیتم منوی شعبه',
+    },
+    description: {
+      en: 'Allows changing the base price of menu items owned by an authorized branch.',
+      fa: 'امکان تغییر قیمت پایه آیتم‌های متعلق به شعبه‌های مجاز را فراهم می‌کند.',
     },
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
