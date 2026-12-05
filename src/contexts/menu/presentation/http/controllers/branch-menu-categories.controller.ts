@@ -4,6 +4,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
 } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
@@ -11,6 +12,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -29,6 +31,9 @@ import { CreateBranchMenuCategoryCommand } from '../../../application/commands/c
 import { BranchMenuCategoryParamsDto } from '../dto/branch-menu-category-params.dto.js';
 import { CreateBranchMenuCategoryDto } from '../dto/create-branch-menu-category.dto.js';
 import { CreateBranchMenuCategoryResponseDto } from '../dto/create-branch-menu-category-response.dto.js';
+import { BranchMenuCategoryIdParamsDto } from '../dto/branch-menu-category-id-params.dto.js';
+import { ShowBranchMenuCategoryCommand } from '../../../application/commands/show-branch-menu-category/show-branch-menu-category.command.js';
+import { HideBranchMenuCategoryCommand } from '../../../application/commands/hide-branch-menu-category/hide-branch-menu-category.command.js';
 
 @ApiTags('Branch Menu Categories')
 @Controller(
@@ -102,5 +107,125 @@ export class BranchMenuCategoriesController {
     );
 
     return CreateBranchMenuCategoryResponseDto.from(result);
+  }
+
+  // ============================================================
+  // SHOW BRANCH MENU CATEGORY
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch(':branchMenuCategoryId/show')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Show a Branch Menu Category',
+    description:
+      'Makes an assigned menu category visible in the specified branch menu after validating the actor authorization.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuCategoryId',
+    description: 'The Branch Menu Category assignment identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Branch menu category is now visible.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to manage visibility of this branch menu category.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu category was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The visibility change violates a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async show(
+    @Param() params: BranchMenuCategoryIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ShowBranchMenuCategoryCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuCategoryId: params.branchMenuCategoryId,
+      }),
+    );
+  }
+
+  // ============================================================
+  // HIDE BRANCH MENU CATEGORY
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch(':branchMenuCategoryId/hide')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Hide a Branch Menu Category',
+    description:
+      'Makes an assigned menu category invisible in the specified branch menu after validating the actor authorization.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuCategoryId',
+    description: 'The Branch Menu Category assignment identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Branch menu category is now hidden.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to manage visibility of this branch menu category.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu category was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The visibility change violates a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async hide(
+    @Param() params: BranchMenuCategoryIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new HideBranchMenuCategoryCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuCategoryId: params.branchMenuCategoryId,
+      }),
+    );
   }
 }
