@@ -47,6 +47,7 @@ export const PERMISSION_CODE = {
     'organization.menu.items.base-price.change',
   ORGANIZATION_MENU_ITEMS_STATUS_MANAGE:
     'organization.menu.items.status.manage',
+  ORGANIZATION_MENU_ITEMS_ARCHIVE: 'organization.menu.items.archive',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -78,6 +79,7 @@ export const PERMISSION_CODE = {
   BRANCH_MENU_ITEMS_UPDATE: 'branch.menu.items.update',
   BRANCH_MENU_ITEMS_BASE_PRICE_CHANGE: 'branch.menu.items.base-price.change',
   BRANCH_MENU_ITEMS_STATUS_MANAGE: 'branch.menu.items.status.manage',
+  BRANCH_MENU_ITEMS_ARCHIVE: 'branch.menu.items.archive',
 } as const;
 
 export type PermissionCode =
@@ -602,6 +604,21 @@ export const PERMISSION_CATALOG = {
     delegable: true,
   },
 
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_ARCHIVE]: {
+    name: {
+      en: 'Archive Menu Item',
+      fa: 'بایگانی آیتم منو',
+    },
+    description: {
+      en: 'Allows archiving menu items within the organization.',
+      fa: 'امکان بایگانی آیتم‌های منوی سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
+    action: PERMISSION_ACTION.ARCHIVE,
+    delegable: false,
+  },
+
   // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
@@ -904,5 +921,20 @@ export const PERMISSION_CATALOG = {
     resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
     action: PERMISSION_ACTION.MANAGE,
     delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_ITEMS_ARCHIVE]: {
+    name: {
+      en: 'Archive Branch Menu Item',
+      fa: 'بایگانی آیتم منوی شعبه',
+    },
+    description: {
+      en: 'Allows archiving menu items owned by an authorized branch.',
+      fa: 'امکان بایگانی آیتم‌های متعلق به شعبه‌های مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
+    action: PERMISSION_ACTION.ARCHIVE,
+    delegable: false,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;

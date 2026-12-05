@@ -49,6 +49,9 @@ import { MenuItemBasePriceAuthorizationAdapter } from './infrastructure/authoriz
 import { MENU_ITEM_STATUS_AUTHORIZATION_PORT } from './application/ports/menu-item-status-authorization.port.js';
 import { MenuItemStatusAuthorizationAdapter } from './infrastructure/authorization/menu-item-status-authorization.adapter.js';
 import { ActivateMenuItemHandler } from './application/commands/activate-menu-item/activate-menu-item.handler.js';
+import { MENU_ITEM_ARCHIVE_AUTHORIZATION_PORT } from './application/ports/menu-item-archive-authorization.port.js';
+import { MenuItemArchiveAuthorizationAdapter } from './infrastructure/authorization/menu-item-archive-authorization.adapter.js';
+import { ArchiveMenuItemHandler } from './application/commands/archive-menu-item/archive-menu-item.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -67,6 +70,7 @@ import { ActivateMenuItemHandler } from './application/commands/activate-menu-it
     UpdateMenuItemHandler,
     ChangeMenuItemBasePriceHandler,
     ActivateMenuItemHandler,
+    ArchiveMenuItemHandler,
     // adapter
     MenuCategoryCreationAuthorizationAdapter,
     MenuCategoryUpdateAuthorizationAdapter,
@@ -79,6 +83,7 @@ import { ActivateMenuItemHandler } from './application/commands/activate-menu-it
     MenuItemUpdateAuthorizationAdapter,
     MenuItemBasePriceAuthorizationAdapter,
     MenuItemStatusAuthorizationAdapter,
+    MenuItemArchiveAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -142,6 +147,10 @@ import { ActivateMenuItemHandler } from './application/commands/activate-menu-it
     {
       provide: MENU_ITEM_STATUS_AUTHORIZATION_PORT,
       useExisting: MenuItemStatusAuthorizationAdapter,
+    },
+    {
+      provide: MENU_ITEM_ARCHIVE_AUTHORIZATION_PORT,
+      useExisting: MenuItemArchiveAuthorizationAdapter,
     },
   ],
   exports: [],

@@ -36,6 +36,8 @@ import { ChangeMenuItemBasePriceCommand } from '../../../application/commands/ch
 import { ChangeMenuItemBasePriceDto } from '../dto/change-menu-item-base-price.dto.js';
 import { ActivateMenuItemCommand } from '../../../application/commands/activate-menu-item/activate-menu-item.command.js';
 import { ActivateMenuItemParamsDto } from '../dto/activate-menu-item-params.dto.js';
+import { ArchiveMenuItemCommand } from '../../../application/commands/archive-menu-item/archive-menu-item.command.js';
+import { ArchiveMenuItemParamsDto } from '../dto/archive-menu-item-params.dto.js';
 
 @ApiTags('Menu Items')
 @Controller('organizations/:organizationId')
@@ -334,6 +336,50 @@ export class MenuItemsController {
   ): Promise<void> {
     await this.commandBus.execute(
       new ActivateMenuItemCommand(principal.userId, {
+        organizationId: params.organizationId,
+        menuItemId: params.menuItemId,
+      }),
+    );
+  }
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch('menu/items/:menuItemId/archive')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Archive a menu item',
+    description:
+      'Archives a menu item owned by the organization or a specific branch.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuItemId',
+    description: 'The Menu Item identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Menu item archived successfully.',
+  })
+  @ApiProblemBadRequestResponse()
+  @ApiProblemUnauthorizedResponse()
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description: 'The actor is not allowed to archive this menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu item was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The menu item cannot be archived.',
+  })
+  @ApiProblemServiceUnavailableResponse()
+  async archive(
+    @Param() params: ArchiveMenuItemParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ArchiveMenuItemCommand(principal.userId, {
         organizationId: params.organizationId,
         menuItemId: params.menuItemId,
       }),

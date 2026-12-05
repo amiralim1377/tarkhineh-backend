@@ -11,6 +11,7 @@ import {
   type SystemRoleCode,
   type SystemRoleDefinitionWithCode,
 } from '../../src/contexts/access-control/domain/roles/system-role-catalog.js';
+import { permission } from 'process';
 
 // ============================================================
 // SYSTEM ROLE PERMISSION SETS
@@ -59,6 +60,7 @@ export const SYSTEM_ROLE_PERMISSION_SETS = {
     PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_UPDATE,
     PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_BASE_PRICE_CHANGE,
     PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_STATUS_MANAGE,
+    PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_ARCHIVE,
   ],
 
   [SYSTEM_ROLE_CODE.BRANCH_MANAGER]: [
@@ -79,6 +81,7 @@ export const SYSTEM_ROLE_PERMISSION_SETS = {
     PERMISSION_CODE.BRANCH_MENU_ITEMS_UPDATE,
     PERMISSION_CODE.BRANCH_MENU_ITEMS_BASE_PRICE_CHANGE,
     PERMISSION_CODE.BRANCH_MENU_ITEMS_STATUS_MANAGE,
+    PERMISSION_CODE.BRANCH_MENU_ITEMS_ARCHIVE,
   ],
 } as const satisfies Record<SystemRoleCode, readonly PermissionCode[]>;
 
