@@ -40,6 +40,9 @@ export const PERMISSION_CODE = {
   ORGANIZATION_MENU_CATEGORIES_RESTORE: 'organization.menu.categories.restore',
   ORGANIZATION_MENU_CATEGORIES_READ: 'organization.menu.categories.read',
 
+  // Organization - Menu Item
+  ORGANIZATION_MENU_ITEMS_CREATE: 'organization.menu.items.create',
+
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
 
@@ -57,13 +60,16 @@ export const PERMISSION_CODE = {
   // Branch - Roles
   BRANCH_ROLES_ASSIGN: 'branch.roles.assign',
 
-  //  Branch - Menu
+  //  Branch - Menu-category
   BRANCH_MENU_CATEGORIES_CREATE: 'branch.menu.categories.create',
   BRANCH_MENU_CATEGORIES_UPDATE: 'branch.menu.categories.update',
   BRANCH_MENU_CATEGORIES_STATUS_MANAGE: 'branch.menu.categories.status.manage',
   BRANCH_MENU_CATEGORIES_ARCHIVE: 'branch.menu.categories.archive',
   BRANCH_MENU_CATEGORIES_RESTORE: 'branch.menu.categories.restore',
   BRANCH_MENU_CATEGORIES_READ: 'branch.menu.categories.read',
+
+  //  Branch - Menu-item
+  BRANCH_MENU_ITEMS_CREATE: 'branch.menu.items.create',
 } as const;
 
 export type PermissionCode =
@@ -112,12 +118,14 @@ export const PERMISSION_RESOURCE = {
   ORGANIZATION_ROLES: 'organization.roles',
   ORGANIZATION_MEMBERS_PERMISSIONS: 'organization.members.permissions',
   ORGANIZATION_MENU_CATEGORIES: 'organization.menu.categories',
+  ORGANIZATION_MENU_ITEMS: 'organization.menu.items',
 
   BRANCH_DASHBOARD: 'branch.dashboard',
   BRANCH_STAFF: 'branch.staff',
   BRANCH_ROLES: 'branch.roles',
   BRANCH_PROFILE: 'branch.profile',
   BRANCH_MENU_CATEGORIES: 'branch.menu.categories',
+  BRANCH_MENU_ITEMS: 'branch.menu.items',
 } as const;
 
 export type PermissionResource =
@@ -523,6 +531,24 @@ export const PERMISSION_CATALOG = {
   },
 
   // ----------------------------------------------------------
+  // ORGANIZATION - MENU ITEM
+  // ----------------------------------------------------------
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_CREATE]: {
+    name: {
+      en: 'Create Menu Item',
+      fa: 'ایجاد آیتم منو',
+    },
+    description: {
+      en: 'Allows creating menu items within the organization.',
+      fa: 'امکان ایجاد آیتم منو در سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
+    action: PERMISSION_ACTION.CREATE,
+    delegable: true,
+  },
+
+  // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
 
@@ -669,7 +695,7 @@ export const PERMISSION_CATALOG = {
   },
 
   // ----------------------------------------------------------
-  // BRANCH - MENU
+  // BRANCH - MENU-CATEGORY
   // ----------------------------------------------------------
 
   [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_CREATE]: {
@@ -759,6 +785,25 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
     action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  // ----------------------------------------------------------
+  // BRANCH - MENU ITEM
+  // ----------------------------------------------------------
+
+  [PERMISSION_CODE.BRANCH_MENU_ITEMS_CREATE]: {
+    name: {
+      en: 'Create Branch Menu Item',
+      fa: 'ایجاد آیتم منوی شعبه',
+    },
+    description: {
+      en: 'Allows creating menu items within an authorized branch.',
+      fa: 'امکان ایجاد آیتم منو در شعبه‌های مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
+    action: PERMISSION_ACTION.CREATE,
     delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
