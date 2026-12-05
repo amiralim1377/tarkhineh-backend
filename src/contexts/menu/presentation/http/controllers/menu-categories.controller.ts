@@ -52,7 +52,7 @@ import { GetMenuCategoriesResponseDto } from '../dto/get-menu-categories-respons
 import { GetMenuCategoriesQuery } from '../../../application/queries/get-menu-categories/get-menu-categories.query.js';
 import { MENU_CATEGORY_STATUS } from '../../../domain/types/menu-category-status.js';
 
-@ApiTags('Menu')
+@ApiTags('Menu Categories')
 @Controller('organizations/:organizationId')
 export class MenuCategoriesController {
   constructor(
