@@ -36,10 +36,14 @@ import { MENU_CATEGORY_READ_AUTHORIZATION_PORT } from './application/ports/menu-
 import { MenuCategoryReadAuthorizationAdapter } from './infrastructure/authorization/menu-category-read-authorization.adapter.js';
 import { GetMenuCategoryByIdHandler } from './application/queries/get-menu-category-by-id/get-menu-category-by-id.handler.js';
 import { GetMenuCategoriesHandler } from './application/queries/get-menu-categories/get-menu-categories.handler.js';
+import { MenuItemsController } from './presentation/http/controllers/menu-items.controller.js';
+import { CreateMenuItemHandler } from './application/commands/create-menu-item/create-menu-item.handler.js';
+import { MenuItemCreationAuthorizationAdapter } from './infrastructure/authorization/menu-item-creation-authorization.adapter.js';
+import { MENU_ITEM_CREATION_AUTHORIZATION_PORT } from './application/ports/menu-item-creation-authorization.port.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
-  controllers: [MenuCategoriesController],
+  controllers: [MenuCategoriesController, MenuItemsController],
   providers: [
     CreateMenuCategoryHandler,
     UpdateMenuCategoryHandler,
@@ -49,12 +53,17 @@ import { GetMenuCategoriesHandler } from './application/queries/get-menu-categor
     RestoreMenuCategoryHandler,
     GetMenuCategoryByIdHandler,
     GetMenuCategoriesHandler,
+    // menu-item
+    CreateMenuItemHandler,
+    // adapter
     MenuCategoryCreationAuthorizationAdapter,
     MenuCategoryUpdateAuthorizationAdapter,
     MenuCategoryStatusAuthorizationAdapter,
     MenuCategoryArchiveAuthorizationAdapter,
     MenuCategoryRestoreAuthorizationAdapter,
     MenuCategoryReadAuthorizationAdapter,
+    // menu-item
+    MenuItemCreationAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -102,6 +111,10 @@ import { GetMenuCategoriesHandler } from './application/queries/get-menu-categor
     {
       provide: MENU_CATEGORY_READ_AUTHORIZATION_PORT,
       useExisting: MenuCategoryReadAuthorizationAdapter,
+    },
+    {
+      provide: MENU_ITEM_CREATION_AUTHORIZATION_PORT,
+      useExisting: MenuItemCreationAuthorizationAdapter,
     },
   ],
   exports: [],
