@@ -72,6 +72,13 @@ import { ShowBranchMenuCategoryHandler } from './application/commands/show-branc
 import { BRANCH_MENU_CATEGORY_UPDATE_AUTHORIZATION_PORT } from './application/ports/branch-menu-category-update-authorization.port.js';
 import { ChangeBranchMenuCategoryDisplayOrderHandler } from './application/commands/change-branch-menu-category-display-order/change-branch-menu-category-display-order.handler.js';
 import { BranchMenuCategoryUpdateAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-update-authorization.adapter.js';
+import { BRANCH_MENU_CATEGORY_READ_PORT } from './application/ports/branch-menu-category-read.port.js';
+import { fail } from 'assert';
+import { BRANCH_MENU_CATEGORY_READ_AUTHORIZATION_PORT } from './application/ports/branch-menu-category-read-authorization.port.js';
+import { BranchMenuCategoryReadAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-read-authorization.adapter.js';
+import { PrismaBranchMenuCategoryReadRepository } from './infrastructure/persistence/prisma-branch-menu-category-read.repository.js';
+import { GetBranchMenuCategoriesHandler } from './application/queries/get-branch-menu-categories/get-branch-menu-categories.handler.js';
+import { GetBranchMenuCategoryByIdHandler } from './application/queries/get-branch-menu-category-by-id/get-branch-menu-category-by-id.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -103,6 +110,8 @@ import { BranchMenuCategoryUpdateAuthorizationAdapter } from './infrastructure/a
     HideBranchMenuCategoryHandler,
     ShowBranchMenuCategoryHandler,
     ChangeBranchMenuCategoryDisplayOrderHandler,
+    GetBranchMenuCategoriesHandler,
+    GetBranchMenuCategoryByIdHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
@@ -123,6 +132,7 @@ import { BranchMenuCategoryUpdateAuthorizationAdapter } from './infrastructure/a
     BranchMenuCategoryCreationAuthorizationAdapter,
     BranchMenuCategoryVisibilityAuthorizationAdapter,
     BranchMenuCategoryUpdateAuthorizationAdapter,
+    BranchMenuCategoryReadAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -214,6 +224,14 @@ import { BranchMenuCategoryUpdateAuthorizationAdapter } from './infrastructure/a
     {
       provide: BRANCH_MENU_CATEGORY_UPDATE_AUTHORIZATION_PORT,
       useExisting: BranchMenuCategoryUpdateAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_CATEGORY_READ_PORT,
+      useClass: PrismaBranchMenuCategoryReadRepository,
+    },
+    {
+      provide: BRANCH_MENU_CATEGORY_READ_AUTHORIZATION_PORT,
+      useExisting: BranchMenuCategoryReadAuthorizationAdapter,
     },
   ],
   exports: [],
