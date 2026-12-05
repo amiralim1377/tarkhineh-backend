@@ -40,6 +40,9 @@ import { MenuItemsController } from './presentation/http/controllers/menu-items.
 import { CreateMenuItemHandler } from './application/commands/create-menu-item/create-menu-item.handler.js';
 import { MenuItemCreationAuthorizationAdapter } from './infrastructure/authorization/menu-item-creation-authorization.adapter.js';
 import { MENU_ITEM_CREATION_AUTHORIZATION_PORT } from './application/ports/menu-item-creation-authorization.port.js';
+import { MENU_ITEM_UPDATE_AUTHORIZATION_PORT } from './application/ports/menu-item-update-authorization.port.js';
+import { MenuItemUpdateAuthorizationAdapter } from './infrastructure/authorization/menu-item-update-authorization.adapter.js';
+import { UpdateMenuItemHandler } from './application/commands/update-menu-item/update-menu-item.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -55,6 +58,7 @@ import { MENU_ITEM_CREATION_AUTHORIZATION_PORT } from './application/ports/menu-
     GetMenuCategoriesHandler,
     // menu-item
     CreateMenuItemHandler,
+    UpdateMenuItemHandler,
     // adapter
     MenuCategoryCreationAuthorizationAdapter,
     MenuCategoryUpdateAuthorizationAdapter,
@@ -64,6 +68,7 @@ import { MENU_ITEM_CREATION_AUTHORIZATION_PORT } from './application/ports/menu-
     MenuCategoryReadAuthorizationAdapter,
     // menu-item
     MenuItemCreationAuthorizationAdapter,
+    MenuItemUpdateAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -115,6 +120,10 @@ import { MENU_ITEM_CREATION_AUTHORIZATION_PORT } from './application/ports/menu-
     {
       provide: MENU_ITEM_CREATION_AUTHORIZATION_PORT,
       useExisting: MenuItemCreationAuthorizationAdapter,
+    },
+    {
+      provide: MENU_ITEM_UPDATE_AUTHORIZATION_PORT,
+      useExisting: MenuItemUpdateAuthorizationAdapter,
     },
   ],
   exports: [],
