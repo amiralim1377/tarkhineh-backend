@@ -38,6 +38,8 @@ import { ActivateMenuItemCommand } from '../../../application/commands/activate-
 import { ActivateMenuItemParamsDto } from '../dto/activate-menu-item-params.dto.js';
 import { ArchiveMenuItemCommand } from '../../../application/commands/archive-menu-item/archive-menu-item.command.js';
 import { ArchiveMenuItemParamsDto } from '../dto/archive-menu-item-params.dto.js';
+import { RestoreMenuItemCommand } from '../../../application/commands/restore-menu-item/restore-menu-item.command.js';
+import { RestoreMenuItemParamsDto } from '../dto/restore-menu-item-params.dto.js';
 
 @ApiTags('Menu Items')
 @Controller('organizations/:organizationId')
@@ -380,6 +382,50 @@ export class MenuItemsController {
   ): Promise<void> {
     await this.commandBus.execute(
       new ArchiveMenuItemCommand(principal.userId, {
+        organizationId: params.organizationId,
+        menuItemId: params.menuItemId,
+      }),
+    );
+  }
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch('menu/items/:menuItemId/restore')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Restore a menu item',
+    description:
+      'Restores an archived menu item owned by the organization or a specific branch.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuItemId',
+    description: 'The Menu Item identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Menu item restored successfully.',
+  })
+  @ApiProblemBadRequestResponse()
+  @ApiProblemUnauthorizedResponse()
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description: 'The actor is not allowed to restore this menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu item was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The menu item cannot be restored.',
+  })
+  @ApiProblemServiceUnavailableResponse()
+  async restore(
+    @Param() params: RestoreMenuItemParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new RestoreMenuItemCommand(principal.userId, {
         organizationId: params.organizationId,
         menuItemId: params.menuItemId,
       }),

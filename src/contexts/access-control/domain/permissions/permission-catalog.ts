@@ -48,6 +48,7 @@ export const PERMISSION_CODE = {
   ORGANIZATION_MENU_ITEMS_STATUS_MANAGE:
     'organization.menu.items.status.manage',
   ORGANIZATION_MENU_ITEMS_ARCHIVE: 'organization.menu.items.archive',
+  ORGANIZATION_MENU_ITEMS_RESTORE: 'organization.menu.items.restore',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -80,6 +81,7 @@ export const PERMISSION_CODE = {
   BRANCH_MENU_ITEMS_BASE_PRICE_CHANGE: 'branch.menu.items.base-price.change',
   BRANCH_MENU_ITEMS_STATUS_MANAGE: 'branch.menu.items.status.manage',
   BRANCH_MENU_ITEMS_ARCHIVE: 'branch.menu.items.archive',
+  BRANCH_MENU_ITEMS_RESTORE: 'branch.menu.items.restore',
 } as const;
 
 export type PermissionCode =
@@ -619,6 +621,21 @@ export const PERMISSION_CATALOG = {
     delegable: false,
   },
 
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_RESTORE]: {
+    name: {
+      en: 'Restore Menu Item',
+      fa: 'بازیابی آیتم منو',
+    },
+    description: {
+      en: 'Allows restoring archived menu items within the organization.',
+      fa: 'امکان بازیابی آیتم‌های بایگانی‌شده منوی سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
+    action: PERMISSION_ACTION.RESTORE,
+    delegable: false,
+  },
+
   // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
@@ -935,6 +952,21 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
     action: PERMISSION_ACTION.ARCHIVE,
+    delegable: false,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_ITEMS_RESTORE]: {
+    name: {
+      en: 'Restore Branch Menu Item',
+      fa: 'بازیابی آیتم منوی شعبه',
+    },
+    description: {
+      en: 'Allows restoring archived menu items owned by an authorized branch.',
+      fa: 'امکان بازیابی آیتم‌های بایگانی‌شده متعلق به شعبه را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
+    action: PERMISSION_ACTION.RESTORE,
     delegable: false,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
