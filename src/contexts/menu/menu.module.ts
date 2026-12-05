@@ -69,6 +69,9 @@ import { BRANCH_MENU_CATEGORY_VISIBILITY_AUTHORIZATION_PORT } from './applicatio
 import { BranchMenuCategoryVisibilityAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-visibility-authorization.adapter.js';
 import { HideBranchMenuCategoryHandler } from './application/commands/hide-branch-menu-category/hide-branch-menu-category.handler.js';
 import { ShowBranchMenuCategoryHandler } from './application/commands/show-branch-menu-category/show-branch-menu-category.handler.js';
+import { BRANCH_MENU_CATEGORY_UPDATE_AUTHORIZATION_PORT } from './application/ports/branch-menu-category-update-authorization.port.js';
+import { ChangeBranchMenuCategoryDisplayOrderHandler } from './application/commands/change-branch-menu-category-display-order/change-branch-menu-category-display-order.handler.js';
+import { BranchMenuCategoryUpdateAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-update-authorization.adapter.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -99,6 +102,7 @@ import { ShowBranchMenuCategoryHandler } from './application/commands/show-branc
     CreateBranchMenuCategoryHandler,
     HideBranchMenuCategoryHandler,
     ShowBranchMenuCategoryHandler,
+    ChangeBranchMenuCategoryDisplayOrderHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
@@ -118,6 +122,7 @@ import { ShowBranchMenuCategoryHandler } from './application/commands/show-branc
     //branch menu category assignment
     BranchMenuCategoryCreationAuthorizationAdapter,
     BranchMenuCategoryVisibilityAuthorizationAdapter,
+    BranchMenuCategoryUpdateAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -205,6 +210,10 @@ import { ShowBranchMenuCategoryHandler } from './application/commands/show-branc
     {
       provide: BRANCH_MENU_CATEGORY_VISIBILITY_AUTHORIZATION_PORT,
       useExisting: BranchMenuCategoryVisibilityAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_CATEGORY_UPDATE_AUTHORIZATION_PORT,
+      useExisting: BranchMenuCategoryUpdateAuthorizationAdapter,
     },
   ],
   exports: [],

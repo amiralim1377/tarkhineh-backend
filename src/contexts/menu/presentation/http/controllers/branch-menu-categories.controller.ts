@@ -34,6 +34,8 @@ import { CreateBranchMenuCategoryResponseDto } from '../dto/create-branch-menu-c
 import { BranchMenuCategoryIdParamsDto } from '../dto/branch-menu-category-id-params.dto.js';
 import { ShowBranchMenuCategoryCommand } from '../../../application/commands/show-branch-menu-category/show-branch-menu-category.command.js';
 import { HideBranchMenuCategoryCommand } from '../../../application/commands/hide-branch-menu-category/hide-branch-menu-category.command.js';
+import { ChangeBranchMenuCategoryDisplayOrderDto } from '../dto/change-branch-menu-category-display-order.dto.js';
+import { ChangeBranchMenuCategoryDisplayOrderCommand } from '../../../application/commands/change-branch-menu-category-display-order/change-branch-menu-category-display-order.command.js';
 
 @ApiTags('Branch Menu Categories')
 @Controller(
@@ -225,6 +227,70 @@ export class BranchMenuCategoriesController {
         organizationId: params.organizationId,
         branchId: params.branchId,
         branchMenuCategoryId: params.branchMenuCategoryId,
+      }),
+    );
+  }
+  // ============================================================
+  // CHANGE BRANCH MENU CATEGORY DISPLAY ORDER
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch(':branchMenuCategoryId/display-order')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Change Branch Menu Category Display Order',
+    description:
+      'Changes the display order of an assigned menu category in the specified branch menu after validating the actor authorization.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuCategoryId',
+    description: 'The Branch Menu Category assignment identifier.',
+  })
+  @ApiBody({
+    type: ChangeBranchMenuCategoryDisplayOrderDto,
+  })
+  @ApiNoContentResponse({
+    description: 'Branch menu category display order changed successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters or body are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to change the display order of this branch menu category.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu category was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The display order violates a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async changeDisplayOrder(
+    @Param() params: BranchMenuCategoryIdParamsDto,
+    @Body() body: ChangeBranchMenuCategoryDisplayOrderDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ChangeBranchMenuCategoryDisplayOrderCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuCategoryId: params.branchMenuCategoryId,
+        displayOrder: body.displayOrder,
       }),
     );
   }
