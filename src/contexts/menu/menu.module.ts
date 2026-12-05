@@ -55,6 +55,10 @@ import { ArchiveMenuItemHandler } from './application/commands/archive-menu-item
 import { MENU_ITEM_RESTORE_AUTHORIZATION_PORT } from './application/ports/menu-item-restore-authorization.port.js';
 import { RestoreMenuItemHandler } from './application/commands/restore-menu-item/restore-menu-item.handler.js';
 import { MenuItemRestoreAuthorizationAdapter } from './infrastructure/authorization/menu-item-restore-authorization.adapter.js';
+import { MENU_ITEM_READ_PORT } from './application/ports/menu-item-read.port.js';
+import { PrismaMenuItemReadRepository } from './infrastructure/persistence/prisma-menu-item-read.repository.js';
+import { MENU_ITEM_READ_AUTHORIZATION_PORT } from './application/ports/menu-item-read-authorization.port.js';
+import { MenuItemReadAuthorizationAdapter } from './infrastructure/authorization/menu-item-read-authorization.adapter.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -75,20 +79,22 @@ import { MenuItemRestoreAuthorizationAdapter } from './infrastructure/authorizat
     ActivateMenuItemHandler,
     ArchiveMenuItemHandler,
     RestoreMenuItemHandler,
-    // adapter
+
+    // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
     MenuCategoryUpdateAuthorizationAdapter,
     MenuCategoryStatusAuthorizationAdapter,
     MenuCategoryArchiveAuthorizationAdapter,
     MenuCategoryRestoreAuthorizationAdapter,
     MenuCategoryReadAuthorizationAdapter,
-    // menu-item
+    // menu-item adapter
     MenuItemCreationAuthorizationAdapter,
     MenuItemUpdateAuthorizationAdapter,
     MenuItemBasePriceAuthorizationAdapter,
     MenuItemStatusAuthorizationAdapter,
     MenuItemArchiveAuthorizationAdapter,
     MenuItemRestoreAuthorizationAdapter,
+    MenuItemReadAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -160,6 +166,14 @@ import { MenuItemRestoreAuthorizationAdapter } from './infrastructure/authorizat
     {
       provide: MENU_ITEM_RESTORE_AUTHORIZATION_PORT,
       useExisting: MenuItemRestoreAuthorizationAdapter,
+    },
+    {
+      provide: MENU_ITEM_READ_PORT,
+      useClass: PrismaMenuItemReadRepository,
+    },
+    {
+      provide: MENU_ITEM_READ_AUTHORIZATION_PORT,
+      useExisting: MenuItemReadAuthorizationAdapter,
     },
   ],
   exports: [],
