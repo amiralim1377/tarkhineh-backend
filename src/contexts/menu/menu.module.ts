@@ -65,6 +65,8 @@ import { BRANCH_MENU_CATEGORY_CREATION_AUTHORIZATION_PORT } from './application/
 import { CreateBranchMenuCategoryHandler } from './application/commands/create-branch-menu-category/create-branch-menu-category.handler.js';
 import { BranchMenuCategoryCreationAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-creation-authorization.adapter.js';
 import { BranchMenuCategoriesController } from './presentation/http/controllers/branch-menu-categories.controller.js';
+import { BRANCH_MENU_CATEGORY_VISIBILITY_AUTHORIZATION_PORT } from './application/ports/branch-menu-category-visibility-authorization.port.js';
+import { BranchMenuCategoryVisibilityAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-visibility-authorization.adapter.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -111,6 +113,7 @@ import { BranchMenuCategoriesController } from './presentation/http/controllers/
     MenuItemReadAuthorizationAdapter,
     //branch menu category assignment
     BranchMenuCategoryCreationAuthorizationAdapter,
+    BranchMenuCategoryVisibilityAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -194,6 +197,10 @@ import { BranchMenuCategoriesController } from './presentation/http/controllers/
     {
       provide: BRANCH_MENU_CATEGORY_CREATION_AUTHORIZATION_PORT,
       useExisting: BranchMenuCategoryCreationAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_CATEGORY_VISIBILITY_AUTHORIZATION_PORT,
+      useExisting: BranchMenuCategoryVisibilityAuthorizationAdapter,
     },
   ],
   exports: [],
