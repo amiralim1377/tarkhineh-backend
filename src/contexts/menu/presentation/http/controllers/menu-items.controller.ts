@@ -34,6 +34,8 @@ import { UpdateMenuItemDto } from '../dto/update-menu-item.dto.js';
 import { UpdateMenuItemCommand } from '../../../application/commands/update-menu-item/update-menu-item.command.js';
 import { ChangeMenuItemBasePriceCommand } from '../../../application/commands/change-menu-item-base-price/change-menu-item-base-price.command.js';
 import { ChangeMenuItemBasePriceDto } from '../dto/change-menu-item-base-price.dto.js';
+import { ActivateMenuItemCommand } from '../../../application/commands/activate-menu-item/activate-menu-item.command.js';
+import { ActivateMenuItemParamsDto } from '../dto/activate-menu-item-params.dto.js';
 
 @ApiTags('Menu Items')
 @Controller('organizations/:organizationId')
@@ -278,6 +280,62 @@ export class MenuItemsController {
         organizationId,
         menuItemId,
         basePriceInToman: body.basePriceInToman,
+      }),
+    );
+  }
+
+  // ============================================================
+  // ACTIVATE MENU ITEM
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch('menu/items/:menuItemId/activate')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Activate a Menu Item',
+    description:
+      'Activates an existing menu item after validating the actor authorization and menu item ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuItemId',
+    description: 'The Menu Item identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Menu item activated successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to activate this menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu item was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description:
+      'The menu item cannot be activated due to a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async activate(
+    @Param() params: ActivateMenuItemParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ActivateMenuItemCommand(principal.userId, {
+        organizationId: params.organizationId,
+        menuItemId: params.menuItemId,
       }),
     );
   }
