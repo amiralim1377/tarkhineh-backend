@@ -53,6 +53,8 @@ export const PERMISSION_CODE = {
 
   // Organization - Menu category
   ORGANIZATION_MENU_CATEGORIES_ASSIGN: 'organization.menu.categories.assign',
+  ORGANIZATION_MENU_CATEGORIES_VISIBILITY_MANAGE:
+    'organization.menu.categories.visibility.manage',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -89,6 +91,8 @@ export const PERMISSION_CODE = {
   BRANCH_MENU_ITEMS_READ: 'branch.menu.items.read',
   //  Branch - Menu-category
   BRANCH_MENU_CATEGORIES_ASSIGN: 'branch.menu.categories.assign',
+  BRANCH_MENU_CATEGORIES_VISIBILITY_MANAGE:
+    'branch.menu.categories.visibility.manage',
 } as const;
 
 export type PermissionCode =
@@ -677,6 +681,21 @@ export const PERMISSION_CATALOG = {
     delegable: true,
   },
 
+  [PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_VISIBILITY_MANAGE]: {
+    name: {
+      en: 'Manage Branch Menu Category Visibility',
+      fa: 'مدیریت وضعیت نمایش دسته‌بندی در شعب',
+    },
+    description: {
+      en: 'Allows managing the visibility of menu category assignments across branches within the organization.',
+      fa: 'امکان مدیریت وضعیت نمایش دسته‌بندی‌های تخصیص‌یافته به شعب سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
   // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
@@ -1040,6 +1059,20 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
     action: PERMISSION_ACTION.ASSIGN,
+    delegable: true,
+  },
+  [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_VISIBILITY_MANAGE]: {
+    name: {
+      en: 'Manage Branch Menu Category Visibility',
+      fa: 'مدیریت وضعیت نمایش دسته‌بندی در شعبه',
+    },
+    description: {
+      en: 'Allows managing the visibility of menu category assignments in the authorized branch.',
+      fa: 'امکان مدیریت وضعیت نمایش دسته‌بندی‌های تخصیص‌یافته به همین شعبه را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.MANAGE,
     delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
