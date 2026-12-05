@@ -61,6 +61,9 @@ import { MENU_ITEM_READ_AUTHORIZATION_PORT } from './application/ports/menu-item
 import { MenuItemReadAuthorizationAdapter } from './infrastructure/authorization/menu-item-read-authorization.adapter.js';
 import { GetMenuItemByIdHandler } from './application/queries/get-menu-item-by-id/get-menu-item-by-id.handler.js';
 import { GetMenuItemsHandler } from './application/queries/get-menu-items/get-menu-items.handler.js';
+import { BRANCH_MENU_CATEGORY_CREATION_AUTHORIZATION_PORT } from './application/ports/branch-menu-category-creation-authorization.port.js';
+import { CreateBranchMenuCategoryHandler } from './application/commands/create-branch-menu-category/create-branch-menu-category.handler.js';
+import { BranchMenuCategoryCreationAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-creation-authorization.adapter.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -83,6 +86,8 @@ import { GetMenuItemsHandler } from './application/queries/get-menu-items/get-me
     RestoreMenuItemHandler,
     GetMenuItemByIdHandler,
     GetMenuItemsHandler,
+    // menu-category-branch
+    CreateBranchMenuCategoryHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
@@ -99,6 +104,8 @@ import { GetMenuItemsHandler } from './application/queries/get-menu-items/get-me
     MenuItemArchiveAuthorizationAdapter,
     MenuItemRestoreAuthorizationAdapter,
     MenuItemReadAuthorizationAdapter,
+    //branch menu category assignment
+    BranchMenuCategoryCreationAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -178,6 +185,10 @@ import { GetMenuItemsHandler } from './application/queries/get-menu-items/get-me
     {
       provide: MENU_ITEM_READ_AUTHORIZATION_PORT,
       useExisting: MenuItemReadAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_CATEGORY_CREATION_AUTHORIZATION_PORT,
+      useExisting: BranchMenuCategoryCreationAuthorizationAdapter,
     },
   ],
   exports: [],
