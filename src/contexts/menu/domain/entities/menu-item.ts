@@ -9,6 +9,7 @@ import {
   InvalidMenuItemDataError,
   MENU_ITEM_CODE,
 } from '../errors/invalid-menu-item.error.js';
+import { MenuItemNotArchivedError } from '../errors/menu-item-not-archived.error.js';
 
 export interface MenuItemProps {
   id: UniqueId;
@@ -415,6 +416,16 @@ export class MenuItem extends Entity<UniqueId> {
     }
 
     this._status = MENU_ITEM_STATUS.ARCHIVED;
+
+    this.touch();
+  }
+
+  restore(): void {
+    if (!this.isArchived()) {
+      throw new MenuItemNotArchivedError();
+    }
+
+    this._status = MENU_ITEM_STATUS.DRAFT;
 
     this.touch();
   }
