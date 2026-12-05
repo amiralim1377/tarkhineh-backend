@@ -64,10 +64,15 @@ import { GetMenuItemsHandler } from './application/queries/get-menu-items/get-me
 import { BRANCH_MENU_CATEGORY_CREATION_AUTHORIZATION_PORT } from './application/ports/branch-menu-category-creation-authorization.port.js';
 import { CreateBranchMenuCategoryHandler } from './application/commands/create-branch-menu-category/create-branch-menu-category.handler.js';
 import { BranchMenuCategoryCreationAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-creation-authorization.adapter.js';
+import { BranchMenuCategoriesController } from './presentation/http/controllers/branch-menu-categories.controller.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
-  controllers: [MenuCategoriesController, MenuItemsController],
+  controllers: [
+    MenuCategoriesController,
+    MenuItemsController,
+    BranchMenuCategoriesController,
+  ],
   providers: [
     CreateMenuCategoryHandler,
     UpdateMenuCategoryHandler,

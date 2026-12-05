@@ -31,7 +31,7 @@ export class BranchMenuCategoryCreationAuthorizationAdapter implements BranchMen
     const branchPermission = await this.authorization.checkPermission({
       userId: input.actorUserId,
       organizationId: input.organizationId,
-      permissionCode: PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_ASSIGN,
+      permissionCode: PERMISSION_CODE.BRANCH_MENU_CATEGORIES_ASSIGN,
       branchId: input.branchId,
     });
 
