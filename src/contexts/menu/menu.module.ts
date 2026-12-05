@@ -47,6 +47,8 @@ import { MENU_ITEM_BASE_PRICE_AUTHORIZATION_PORT } from './application/ports/men
 import { ChangeMenuItemBasePriceHandler } from './application/commands/change-menu-item-base-price/change-menu-item-base-price.handler.js';
 import { MenuItemBasePriceAuthorizationAdapter } from './infrastructure/authorization/menu-item-base-price-authorization.adapter.js';
 import { MENU_ITEM_STATUS_AUTHORIZATION_PORT } from './application/ports/menu-item-status-authorization.port.js';
+import { MenuItemStatusAuthorizationAdapter } from './infrastructure/authorization/menu-item-status-authorization.adapter.js';
+import { ActivateMenuItemHandler } from './application/commands/activate-menu-item/activate-menu-item.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -64,6 +66,7 @@ import { MENU_ITEM_STATUS_AUTHORIZATION_PORT } from './application/ports/menu-it
     CreateMenuItemHandler,
     UpdateMenuItemHandler,
     ChangeMenuItemBasePriceHandler,
+    ActivateMenuItemHandler,
     // adapter
     MenuCategoryCreationAuthorizationAdapter,
     MenuCategoryUpdateAuthorizationAdapter,
@@ -75,6 +78,7 @@ import { MENU_ITEM_STATUS_AUTHORIZATION_PORT } from './application/ports/menu-it
     MenuItemCreationAuthorizationAdapter,
     MenuItemUpdateAuthorizationAdapter,
     MenuItemBasePriceAuthorizationAdapter,
+    MenuItemStatusAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -137,7 +141,7 @@ import { MENU_ITEM_STATUS_AUTHORIZATION_PORT } from './application/ports/menu-it
     },
     {
       provide: MENU_ITEM_STATUS_AUTHORIZATION_PORT,
-      useExisting: false,
+      useExisting: MenuItemStatusAuthorizationAdapter,
     },
   ],
   exports: [],
