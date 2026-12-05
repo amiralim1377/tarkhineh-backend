@@ -19,13 +19,12 @@ export class MenuCategoryReadAuthorizationAdapter implements MenuCategoryReadAut
     readonly ownerBranchId: string | null;
   }): Promise<boolean> {
     // 1. Check Organization-level permission.
-    const organizationPermission = await this.authorization.checkPermission({
-      userId: input.actorUserId,
-      organizationId: input.organizationId,
-      permissionCode: PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_READ,
-    });
+    const organizationPermission = await this.hasOrganizationReadPermission(
+      input.actorUserId,
+      input.organizationId,
+    );
 
-    if (organizationPermission.allowed) {
+    if (organizationPermission) {
       return true;
     }
 
@@ -35,13 +34,68 @@ export class MenuCategoryReadAuthorizationAdapter implements MenuCategoryReadAut
     }
 
     // 3. Check permission for the exact owning branch.
-    const branchPermission = await this.authorization.checkPermission({
-      userId: input.actorUserId,
-      organizationId: input.organizationId,
-      permissionCode: PERMISSION_CODE.BRANCH_MENU_CATEGORIES_READ,
-      branchId: input.ownerBranchId,
+    return this.hasBranchReadPermission(
+      input.actorUserId,
+      input.organizationId,
+      input.ownerBranchId,
+    );
+  }
+
+  async canReadMenuCategories(input: {
+    readonly actorUserId: string;
+    readonly organizationId: string;
+    readonly ownerBranchId?: string | null;
+  }): Promise<boolean> {
+    // 1. Check Organization-level permission.
+    const organizationPermission = await this.hasOrganizationReadPermission(
+      input.actorUserId,
+      input.organizationId,
+    );
+
+    if (organizationPermission) {
+      return true;
+    }
+
+    // 2. Broad or organization-owned queries require
+    // Organization-level permission.
+    if (!input.ownerBranchId) {
+      return false;
+    }
+
+    // 3. Branch-level permission only grants access
+    // to the exact requested branch.
+    return this.hasBranchReadPermission(
+      input.actorUserId,
+      input.organizationId,
+      input.ownerBranchId,
+    );
+  }
+
+  private async hasOrganizationReadPermission(
+    actorUserId: string,
+    organizationId: string,
+  ): Promise<boolean> {
+    const result = await this.authorization.checkPermission({
+      userId: actorUserId,
+      organizationId,
+      permissionCode: PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_READ,
     });
 
-    return branchPermission.allowed;
+    return result.allowed;
+  }
+
+  private async hasBranchReadPermission(
+    actorUserId: string,
+    organizationId: string,
+    branchId: string,
+  ): Promise<boolean> {
+    const result = await this.authorization.checkPermission({
+      userId: actorUserId,
+      organizationId,
+      permissionCode: PERMISSION_CODE.BRANCH_MENU_CATEGORIES_READ,
+      branchId,
+    });
+
+    return result.allowed;
   }
 }

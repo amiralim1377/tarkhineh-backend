@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
@@ -17,6 +18,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../../../identity-access/presentation/http/auth/decorators/current-user.decorator.js';
@@ -45,6 +47,10 @@ import { RestoreMenuCategoryCommand } from '../../../application/commands/restor
 import { GetMenuCategoryByIdResponseDto } from '../dto/get-menu-category-by-id-response.dto.js';
 import { GetMenuCategoryByIdParamsDto } from '../dto/get-menu-category-by-id-params.dto.js';
 import { GetMenuCategoryByIdQuery } from '../../../application/queries/get-menu-category-by-id/get-menu-category-by-id.query.js';
+import { GetMenuCategoriesQueryDto } from '../dto/get-menu-categories-query.dto.js';
+import { GetMenuCategoriesResponseDto } from '../dto/get-menu-categories-response.dto.js';
+import { GetMenuCategoriesQuery } from '../../../application/queries/get-menu-categories/get-menu-categories.query.js';
+import { MENU_CATEGORY_STATUS } from '../../../domain/types/menu-category-status.js';
 
 @ApiTags('Menu')
 @Controller('organizations/:organizationId')
@@ -53,6 +59,88 @@ export class MenuCategoriesController {
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
   ) {}
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Get('menu/categories')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get Menu Categories',
+    description:
+      'Retrieves a paginated list of menu categories after validating the actor authorization and requested ownership scope.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'pageSize',
+    required: false,
+    type: Number,
+    example: 20,
+  })
+  @ApiQuery({
+    name: 'ownerBranchId',
+    required: false,
+    type: String,
+    description:
+      'Branch UUID, or the literal "null" to retrieve organization-owned categories only.',
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: Object.values(MENU_CATEGORY_STATUS),
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description: 'Search in Persian and English category names.',
+  })
+  @ApiOkResponse({
+    description: 'Menu categories retrieved successfully.',
+    type: GetMenuCategoriesResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The query parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to view the requested menu categories.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getAll(
+    @Param('organizationId') organizationId: string,
+    @Query() query: GetMenuCategoriesQueryDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetMenuCategoriesResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetMenuCategoriesQuery({
+        actorUserId: principal.userId,
+        organizationId,
+        ...(query.ownerBranchId === undefined
+          ? {}
+          : { ownerBranchId: query.ownerBranchId }),
+        ...(query.status === undefined ? {} : { status: query.status }),
+        ...(query.search === undefined ? {} : { search: query.search }),
+        page: query.page,
+        pageSize: query.pageSize,
+      }),
+    );
+
+    return GetMenuCategoriesResponseDto.from(result);
+  }
 
   @Auth(AuthType.Bearer, AuthType.Cookie)
   @Get('menu/categories/:menuCategoryId')
