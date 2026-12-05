@@ -59,6 +59,7 @@ import { MENU_ITEM_READ_PORT } from './application/ports/menu-item-read.port.js'
 import { PrismaMenuItemReadRepository } from './infrastructure/persistence/prisma-menu-item-read.repository.js';
 import { MENU_ITEM_READ_AUTHORIZATION_PORT } from './application/ports/menu-item-read-authorization.port.js';
 import { MenuItemReadAuthorizationAdapter } from './infrastructure/authorization/menu-item-read-authorization.adapter.js';
+import { GetMenuItemByIdHandler } from './application/queries/get-menu-item-by-id/get-menu-item-by-id.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -79,6 +80,7 @@ import { MenuItemReadAuthorizationAdapter } from './infrastructure/authorization
     ActivateMenuItemHandler,
     ArchiveMenuItemHandler,
     RestoreMenuItemHandler,
+    GetMenuItemByIdHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,

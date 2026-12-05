@@ -1,18 +1,20 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Param,
   Patch,
   Post,
 } from '@nestjs/common';
-import { CommandBus } from '@nestjs/cqrs';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
   ApiNoContentResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -40,11 +42,73 @@ import { ArchiveMenuItemCommand } from '../../../application/commands/archive-me
 import { ArchiveMenuItemParamsDto } from '../dto/archive-menu-item-params.dto.js';
 import { RestoreMenuItemCommand } from '../../../application/commands/restore-menu-item/restore-menu-item.command.js';
 import { RestoreMenuItemParamsDto } from '../dto/restore-menu-item-params.dto.js';
+import { GetMenuItemByIdQuery } from '../../../application/queries/get-menu-item-by-id/get-menu-item-by-id.query.js';
+import { GetMenuItemByIdParamsDto } from '../dto/get-menu-item-by-id-params.dto.js';
+import { GetMenuItemByIdResponseDto } from '../dto/get-menu-item-by-id-response.dto.js';
 
 @ApiTags('Menu Items')
 @Controller('organizations/:organizationId')
 export class MenuItemsController {
-  constructor(private readonly commandBus: CommandBus) {}
+  constructor(
+    private readonly commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
+  ) {}
+
+  // ============================================================
+  // GET MENU ITEM BY ID
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Get('menu/items/:menuItemId')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get Menu Item By ID',
+    description:
+      'Retrieves a menu item by its identifier after validating the actor authorization and menu item ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'menuItemId',
+    description: 'The Menu Item identifier.',
+  })
+  @ApiOkResponse({
+    description: 'Menu item retrieved successfully.',
+    type: GetMenuItemByIdResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to view this menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested menu item was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getById(
+    @Param() params: GetMenuItemByIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetMenuItemByIdResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetMenuItemByIdQuery({
+        actorUserId: principal.userId,
+        organizationId: params.organizationId,
+        menuItemId: params.menuItemId,
+      }),
+    );
+
+    return GetMenuItemByIdResponseDto.from(result);
+  }
 
   // CREATE ORGANIZATION MENU ITEM
   @Auth(AuthType.Bearer, AuthType.Cookie)
