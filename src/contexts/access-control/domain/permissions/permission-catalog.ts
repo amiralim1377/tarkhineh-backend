@@ -51,6 +51,9 @@ export const PERMISSION_CODE = {
   ORGANIZATION_MENU_ITEMS_RESTORE: 'organization.menu.items.restore',
   ORGANIZATION_MENU_ITEMS_READ: 'organization.menu.items.read',
 
+  // Organization - Menu category
+  ORGANIZATION_MENU_CATEGORIES_ASSIGN: 'organization.menu.categories.assign',
+
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
 
@@ -84,6 +87,8 @@ export const PERMISSION_CODE = {
   BRANCH_MENU_ITEMS_ARCHIVE: 'branch.menu.items.archive',
   BRANCH_MENU_ITEMS_RESTORE: 'branch.menu.items.restore',
   BRANCH_MENU_ITEMS_READ: 'branch.menu.items.read',
+  //  Branch - Menu-category
+  BRANCH_MENU_CATEGORIES_ASSIGN: 'branch.menu.categories.assign',
 } as const;
 
 export type PermissionCode =
@@ -654,6 +659,25 @@ export const PERMISSION_CATALOG = {
   },
 
   // ----------------------------------------------------------
+  // ORGANIZATION - MENU CATEGORY ASSIGNMENT
+  // ----------------------------------------------------------
+
+  [PERMISSION_CODE.ORGANIZATION_MENU_CATEGORIES_ASSIGN]: {
+    name: {
+      en: 'Assign Menu Categories to Branches',
+      fa: 'تخصیص دسته‌بندی‌های منو به شعب',
+    },
+    description: {
+      en: 'Allows assigning existing menu categories to branches within the organization.',
+      fa: 'امکان تخصیص دسته‌بندی‌های موجود منو به شعب مختلف سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.ASSIGN,
+    delegable: true,
+  },
+
+  // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
 
@@ -999,6 +1023,23 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
     action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  // BRANCH - MENU CATEGORY ASSIGNMENT
+
+  [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_ASSIGN]: {
+    name: {
+      en: 'Assign Menu Categories to Branch',
+      fa: 'تخصیص دسته‌بندی‌های منو به شعبه',
+    },
+    description: {
+      en: 'Allows assigning existing menu categories to the authorized branch menu.',
+      fa: 'امکان تخصیص دسته‌بندی‌های موجود منو به منوی همین شعبه را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
+    action: PERMISSION_ACTION.ASSIGN,
     delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
