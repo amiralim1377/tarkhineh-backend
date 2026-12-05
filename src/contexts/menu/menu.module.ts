@@ -67,6 +67,8 @@ import { BranchMenuCategoryCreationAuthorizationAdapter } from './infrastructure
 import { BranchMenuCategoriesController } from './presentation/http/controllers/branch-menu-categories.controller.js';
 import { BRANCH_MENU_CATEGORY_VISIBILITY_AUTHORIZATION_PORT } from './application/ports/branch-menu-category-visibility-authorization.port.js';
 import { BranchMenuCategoryVisibilityAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-visibility-authorization.adapter.js';
+import { HideBranchMenuCategoryHandler } from './application/commands/hide-branch-menu-category/hide-branch-menu-category.handler.js';
+import { ShowBranchMenuCategoryHandler } from './application/commands/show-branch-menu-category/show-branch-menu-category.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -95,6 +97,8 @@ import { BranchMenuCategoryVisibilityAuthorizationAdapter } from './infrastructu
     GetMenuItemsHandler,
     // menu-category-branch
     CreateBranchMenuCategoryHandler,
+    HideBranchMenuCategoryHandler,
+    ShowBranchMenuCategoryHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
