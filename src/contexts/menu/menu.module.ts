@@ -73,12 +73,15 @@ import { BRANCH_MENU_CATEGORY_UPDATE_AUTHORIZATION_PORT } from './application/po
 import { ChangeBranchMenuCategoryDisplayOrderHandler } from './application/commands/change-branch-menu-category-display-order/change-branch-menu-category-display-order.handler.js';
 import { BranchMenuCategoryUpdateAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-update-authorization.adapter.js';
 import { BRANCH_MENU_CATEGORY_READ_PORT } from './application/ports/branch-menu-category-read.port.js';
-import { fail } from 'assert';
 import { BRANCH_MENU_CATEGORY_READ_AUTHORIZATION_PORT } from './application/ports/branch-menu-category-read-authorization.port.js';
 import { BranchMenuCategoryReadAuthorizationAdapter } from './infrastructure/authorization/branch-menu-category-read-authorization.adapter.js';
 import { PrismaBranchMenuCategoryReadRepository } from './infrastructure/persistence/prisma-branch-menu-category-read.repository.js';
 import { GetBranchMenuCategoriesHandler } from './application/queries/get-branch-menu-categories/get-branch-menu-categories.handler.js';
 import { GetBranchMenuCategoryByIdHandler } from './application/queries/get-branch-menu-category-by-id/get-branch-menu-category-by-id.handler.js';
+import { BRANCH_MENU_ITEM_ASSIGNMENT_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-assignment-authorization.port.js';
+import { BranchMenuItemAssignmentAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-assignment-authorization.adapter.js';
+import { CreateBranchMenuItemHandler } from './application/commands/create-branch-menu-item/create-branch-menu-item.handler.js';
+import { BranchMenuItemsController } from './presentation/http/controllers/branch-menu-items.controller.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -86,6 +89,7 @@ import { GetBranchMenuCategoryByIdHandler } from './application/queries/get-bran
     MenuCategoriesController,
     MenuItemsController,
     BranchMenuCategoriesController,
+    BranchMenuItemsController,
   ],
   providers: [
     CreateMenuCategoryHandler,
@@ -112,6 +116,8 @@ import { GetBranchMenuCategoryByIdHandler } from './application/queries/get-bran
     ChangeBranchMenuCategoryDisplayOrderHandler,
     GetBranchMenuCategoriesHandler,
     GetBranchMenuCategoryByIdHandler,
+    // branch menu item assignment
+    CreateBranchMenuItemHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
@@ -133,6 +139,8 @@ import { GetBranchMenuCategoryByIdHandler } from './application/queries/get-bran
     BranchMenuCategoryVisibilityAuthorizationAdapter,
     BranchMenuCategoryUpdateAuthorizationAdapter,
     BranchMenuCategoryReadAuthorizationAdapter,
+    // branch menu item assignment
+    BranchMenuItemAssignmentAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -232,6 +240,10 @@ import { GetBranchMenuCategoryByIdHandler } from './application/queries/get-bran
     {
       provide: BRANCH_MENU_CATEGORY_READ_AUTHORIZATION_PORT,
       useExisting: BranchMenuCategoryReadAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_ITEM_ASSIGNMENT_AUTHORIZATION_PORT,
+      useExisting: BranchMenuItemAssignmentAuthorizationAdapter,
     },
   ],
   exports: [],

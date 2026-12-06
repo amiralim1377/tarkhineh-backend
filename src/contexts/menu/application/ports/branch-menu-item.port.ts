@@ -5,6 +5,7 @@ export const BRANCH_MENU_ITEM_PORT = Symbol('BRANCH_MENU_ITEM_PORT');
 export interface BranchMenuItemPort {
   findById(
     organizationId: string,
+    branchId: string,
     branchMenuItemId: string,
   ): Promise<BranchMenuItem | null>;
 
