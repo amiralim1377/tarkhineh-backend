@@ -5,6 +5,7 @@ import type { BranchMenuCategoryPort } from '../../application/ports/branch-menu
 import type { BranchMenuCategory } from '../../domain/entities/branch-menu-category.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import { PrismaBranchMenuCategoryMapper } from './mappers/prisma-branch-menu-category.mapper.js';
+import { BranchMenuCategoryAlreadyAssignedDomainError } from '../../domain/errors/branch-menu-category-already-assigned.error.js';
 
 type BranchMenuCategoryPrismaClient = Pick<
   Prisma.TransactionClient,
@@ -97,11 +98,12 @@ export class PrismaBranchMenuCategoryRepository implements BranchMenuCategoryPor
         data,
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw error;
+      // 1. Handle duplicate branch menu category assignment.
+      if (this.isBranchMenuCategoryUniqueConstraintViolation(error)) {
+        throw new BranchMenuCategoryAlreadyAssignedDomainError(
+          branchMenuCategory.branchId,
+          branchMenuCategory.menuCategoryId,
+        );
       }
 
       throw normalizePrismaError(error);
@@ -164,5 +166,39 @@ export class PrismaBranchMenuCategoryRepository implements BranchMenuCategoryPor
 
       throw normalizePrismaError(error);
     }
+  }
+
+  private isBranchMenuCategoryUniqueConstraintViolation(
+    error: unknown,
+  ): boolean {
+    if (
+      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+      error.code !== 'P2002'
+    ) {
+      return false;
+    }
+
+    const target = error.meta?.target;
+
+    if (Array.isArray(target)) {
+      const fields = target.map((field) => String(field).toLowerCase());
+
+      return (
+        fields.length === 2 &&
+        fields.includes('branchid') &&
+        fields.includes('menucategoryid')
+      );
+    }
+
+    if (typeof target === 'string') {
+      const normalizedTarget = target.toLowerCase();
+
+      return (
+        normalizedTarget.includes('branchid') &&
+        normalizedTarget.includes('menucategoryid')
+      );
+    }
+
+    return false;
   }
 }
