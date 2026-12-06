@@ -57,6 +57,8 @@ export const PERMISSION_CODE = {
     'organization.menu.categories.visibility.manage',
   ORGANIZATION_MENU_CATEGORIES_DISPLAY_ORDER_MANAGE:
     'organization.menu.categories.display-order.manage',
+  // ORGANIZATION - MENU ITEM ASSIGNMENT
+  ORGANIZATION_MENU_ITEMS_ASSIGN: 'organization.menu.items.assign',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -91,12 +93,16 @@ export const PERMISSION_CODE = {
   BRANCH_MENU_ITEMS_ARCHIVE: 'branch.menu.items.archive',
   BRANCH_MENU_ITEMS_RESTORE: 'branch.menu.items.restore',
   BRANCH_MENU_ITEMS_READ: 'branch.menu.items.read',
+
   //  Branch - Menu-category
   BRANCH_MENU_CATEGORIES_ASSIGN: 'branch.menu.categories.assign',
   BRANCH_MENU_CATEGORIES_VISIBILITY_MANAGE:
     'branch.menu.categories.visibility.manage',
   BRANCH_MENU_CATEGORIES_DISPLAY_ORDER_MANAGE:
     'branch.menu.categories.display-order.manage',
+
+  // BRANCH - MENU ITEM ASSIGNMENT
+  BRANCH_MENU_ITEMS_ASSIGN: 'branch.menu.items.assign',
 } as const;
 
 export type PermissionCode =
@@ -716,6 +722,25 @@ export const PERMISSION_CATALOG = {
   },
 
   // ----------------------------------------------------------
+  // ORGANIZATION - MENU ITEM ASSIGNMENT
+  // ----------------------------------------------------------
+
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_ASSIGN]: {
+    name: {
+      en: 'Assign Menu Items to Branches',
+      fa: 'تخصیص آیتم‌های منو به شعب',
+    },
+    description: {
+      en: 'Allows assigning existing menu items to branches within the organization.',
+      fa: 'امکان تخصیص آیتم‌های موجود منو به شعب مختلف سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
+    action: PERMISSION_ACTION.ASSIGN,
+    delegable: true,
+  },
+
+  // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
 
@@ -1108,6 +1133,25 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_CATEGORIES,
     action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  // ----------------------------------------------------------
+  // BRANCH - MENU ITEM ASSIGNMENT
+  // ----------------------------------------------------------
+
+  [PERMISSION_CODE.BRANCH_MENU_ITEMS_ASSIGN]: {
+    name: {
+      en: 'Assign Menu Items to Branch',
+      fa: 'تخصیص آیتم‌های منو به شعبه',
+    },
+    description: {
+      en: 'Allows assigning existing menu items to the authorized branch menu.',
+      fa: 'امکان تخصیص آیتم‌های موجود منو به منوی همین شعبه را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
+    action: PERMISSION_ACTION.ASSIGN,
     delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
