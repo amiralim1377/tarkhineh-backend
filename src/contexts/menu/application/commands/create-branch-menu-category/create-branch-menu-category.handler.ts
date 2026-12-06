@@ -25,6 +25,7 @@ import {
   CreateBranchMenuCategoryCommand,
   type CreateBranchMenuCategoryResult,
 } from './create-branch-menu-category.command.js';
+import { BranchMenuCategorySourceCategoryArchivedError } from '../../errors/branch-menu-category-source-category-archived.error.js';
 
 @CommandHandler(CreateBranchMenuCategoryCommand)
 export class CreateBranchMenuCategoryHandler implements ICommandHandler<
@@ -89,7 +90,15 @@ export class CreateBranchMenuCategoryHandler implements ICommandHandler<
       throw new BranchMenuCategoryForbiddenError();
     }
 
-    // 5. Prevent duplicate branch menu category assignments.
+    // 5. Prevent assigning archived menu categories.
+    if (menuCategory.isArchived()) {
+      throw new BranchMenuCategorySourceCategoryArchivedError(
+        organizationId,
+        menuCategoryId,
+      );
+    }
+
+    // 6. Prevent duplicate branch menu category assignments.
     const existingAssignment =
       await this.branchMenuCategoryPort.findByBranchAndMenuCategory(
         organizationId,
@@ -104,7 +113,7 @@ export class CreateBranchMenuCategoryHandler implements ICommandHandler<
       );
     }
 
-    // 6. Create the branch menu category entity.
+    // 7. Create the branch menu category entity.
     const branchMenuCategory = BranchMenuCategory.create({
       organizationId,
       branchId,
@@ -112,10 +121,10 @@ export class CreateBranchMenuCategoryHandler implements ICommandHandler<
       displayOrder,
     });
 
-    // 7. Persist the new branch menu category.
+    // 8. Persist the new branch menu category.
     await this.branchMenuCategoryPort.save(branchMenuCategory);
 
-    // 8. Log successful creation.
+    // 9. Log successful creation.
     this.logger.info('Branch menu category created', {
       event: 'menu.branch_menu_category.created',
       context: 'menu',

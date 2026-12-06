@@ -253,7 +253,8 @@ export class BranchMenuCategoriesController {
     description: 'The requested menu category was not found.',
   })
   @ApiProblemResponse(HttpStatus.CONFLICT, {
-    description: 'The menu category is already assigned to this branch.',
+    description:
+      'The menu category is already assigned to this branch or is archived and cannot be assigned.',
   })
   @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
     description: 'The assignment data violates a domain business rule.',
