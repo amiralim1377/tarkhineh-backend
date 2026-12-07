@@ -85,6 +85,7 @@ import { BranchMenuItemsController } from './presentation/http/controllers/branc
 import { BRANCH_MENU_ITEM_PRICE_OVERRIDE_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-price-override-authorization.port.js';
 import { BranchMenuItemPriceOverrideAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-price-override-authorization.adapter.js';
 import { ChangeBranchMenuItemPriceOverrideHandler } from './application/commands/change-branch-menu-item-price-override/change-branch-menu-item-price-override.handler.js';
+import { ClearBranchMenuItemPriceOverrideHandler } from './application/commands/clear-branch-menu-item-price-override/clear-branch-menu-item-price-override.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -122,6 +123,7 @@ import { ChangeBranchMenuItemPriceOverrideHandler } from './application/commands
     // branch menu item assignment
     CreateBranchMenuItemHandler,
     ChangeBranchMenuItemPriceOverrideHandler,
+    ClearBranchMenuItemPriceOverrideHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,

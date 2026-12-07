@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   HttpCode,
   HttpStatus,
   Param,
@@ -34,6 +35,7 @@ import { BranchMenuItemParamsDto } from '../dto/branch-menu-item-params.dto.js';
 import { ChangeBranchMenuItemPriceOverrideCommand } from '../../../application/commands/change-branch-menu-item-price-override/change-branch-menu-item-price-override.command.js';
 import { ChangeBranchMenuItemPriceOverrideDto } from '../dto/change-branch-menu-item-price-override.dto.js';
 import { BranchMenuItemIdParamsDto } from '../dto/branch-menu-item-id-params.dto.js';
+import { ClearBranchMenuItemPriceOverrideCommand } from '../../../application/commands/clear-branch-menu-item-price-override/clear-branch-menu-item-price-override.command.js';
 
 @ApiTags('Branch Menu Items')
 @Controller(
@@ -173,6 +175,63 @@ export class BranchMenuItemsController {
         branchId: params.branchId,
         branchMenuItemId: params.branchMenuItemId,
         priceOverrideInToman: body.priceOverrideInToman,
+      }),
+    );
+  }
+
+  // ============================================================
+  // CLEAR BRANCH MENU ITEM PRICE OVERRIDE
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Delete(':branchMenuItemId/price-override')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Clear Branch Menu Item Price Override',
+    description:
+      'Clears the branch-specific price override of an assigned menu item. The effective price will fall back to the base Menu Item price.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuItemId',
+    description: 'The Branch Menu Item assignment identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Branch menu item price override cleared successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to clear the price override of this branch menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu item was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async clearPriceOverride(
+    @Param() params: BranchMenuItemIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ClearBranchMenuItemPriceOverrideCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuItemId: params.branchMenuItemId,
       }),
     );
   }
