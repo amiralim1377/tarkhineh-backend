@@ -2,20 +2,24 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   HttpCode,
   HttpStatus,
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
-import { CommandBus } from '@nestjs/cqrs';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
   ApiNoContentResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../../../identity-access/presentation/http/auth/decorators/current-user.decorator.js';
@@ -31,10 +35,13 @@ import {
 import { CreateBranchMenuItemCategoryCommand } from '../../../application/commands/create-branch-menu-item-category/create-branch-menu-item-category.command.js';
 import { ChangeBranchMenuItemCategoryDisplayOrderCommand } from '../../../application/commands/change-branch-menu-item-category-display-order/change-branch-menu-item-category-display-order.command.js';
 import { RemoveBranchMenuItemCategoryCommand } from '../../../application/commands/remove-branch-menu-item-category/remove-branch-menu-item-category.command.js';
+import { GetBranchMenuItemCategoriesQuery } from '../../../application/queries/get-branch-menu-item-categories/get-branch-menu-item-categories.query.js';
 import { CreateBranchMenuItemCategoryDto } from '../dto/branch-menu-item-category/create-branch-menu-item-category.dto.js';
 import { CreateBranchMenuItemCategoryResponseDto } from '../dto/branch-menu-item-category/create-branch-menu-item-category-response.dto.js';
 import { ChangeBranchMenuItemCategoryDisplayOrderDto } from '../dto/branch-menu-item-category/change-branch-menu-item-category-display-order.dto.js';
 import { BranchMenuItemCategoryIdParamsDto } from '../dto/branch-menu-item-category/branch-menu-item-category-id-params.dto.js';
+import { GetBranchMenuItemCategoriesQueryDto } from '../dto/branch-menu-item-category/get-branch-menu-item-categories-query.dto.js';
+import { GetBranchMenuItemCategoriesResponseDto } from '../dto/branch-menu-item-category/get-branch-menu-item-categories-response.dto.js';
 import { BranchMenuItemParamsDto } from '../dto/branch-menu-item/branch-menu-item-params.dto.js';
 
 @ApiTags('Branch Menu Item Categories')
@@ -42,7 +49,91 @@ import { BranchMenuItemParamsDto } from '../dto/branch-menu-item/branch-menu-ite
   'organizations/:organizationId/branches/:branchId/menu/item-category-assignments',
 )
 export class BranchMenuItemCategoriesController {
-  constructor(private readonly commandBus: CommandBus) {}
+  constructor(
+    private readonly commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
+  ) {}
+
+  // ============================================================
+  // GET BRANCH MENU ITEMS ASSIGNED TO A BRANCH MENU CATEGORY
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Get()
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get Branch Menu Items Assigned to a Branch Menu Category',
+    description:
+      'Returns the menu items assigned to the specified branch menu category, including their branch assignment details and pagination metadata.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiQuery({
+    name: 'branchMenuCategoryId',
+    description: 'The Branch Menu Category assignment identifier.',
+    required: true,
+    type: String,
+  })
+  @ApiQuery({
+    name: 'page',
+    description: 'The requested page number.',
+    required: false,
+    type: Number,
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'pageSize',
+    description: 'The number of items per page.',
+    required: false,
+    type: Number,
+    example: 20,
+  })
+  @ApiOkResponse({
+    description:
+      'Branch menu items assigned to the specified category retrieved successfully.',
+    type: GetBranchMenuItemCategoriesResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters or query are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to read menu items in this branch.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu category was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getAll(
+    @Param() params: BranchMenuItemParamsDto,
+    @Query() query: GetBranchMenuItemCategoriesQueryDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetBranchMenuItemCategoriesResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetBranchMenuItemCategoriesQuery({
+        actorUserId: principal.userId,
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuCategoryId: query.branchMenuCategoryId,
+        page: query.page,
+        pageSize: query.pageSize,
+      }),
+    );
+
+    return GetBranchMenuItemCategoriesResponseDto.from(result);
+  }
 
   // ============================================================
   // ASSIGN MENU ITEM TO BRANCH MENU CATEGORY
