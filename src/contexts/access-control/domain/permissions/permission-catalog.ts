@@ -59,6 +59,8 @@ export const PERMISSION_CODE = {
     'organization.menu.categories.display-order.manage',
   // ORGANIZATION - MENU ITEM ASSIGNMENT
   ORGANIZATION_MENU_ITEMS_ASSIGN: 'organization.menu.items.assign',
+  ORGANIZATION_MENU_ITEMS_PRICE_OVERRIDE_MANAGE:
+    'organization.menu.items.price-override.manage',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -103,6 +105,8 @@ export const PERMISSION_CODE = {
 
   // BRANCH - MENU ITEM ASSIGNMENT
   BRANCH_MENU_ITEMS_ASSIGN: 'branch.menu.items.assign',
+  BRANCH_MENU_ITEMS_PRICE_OVERRIDE_MANAGE:
+    'branch.menu.items.price-override.manage',
 } as const;
 
 export type PermissionCode =
@@ -1089,6 +1093,21 @@ export const PERMISSION_CATALOG = {
     delegable: true,
   },
 
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_PRICE_OVERRIDE_MANAGE]: {
+    name: {
+      en: 'Manage Branch Menu Item Price Overrides',
+      fa: 'مدیریت قیمت اختصاصی آیتم‌های منو در شعب',
+    },
+    description: {
+      en: 'Allows managing branch-specific price overrides for menu items within the organization.',
+      fa: 'امکان مدیریت قیمت اختصاصی آیتم‌های منو در شعب مختلف سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
   // BRANCH - MENU CATEGORY ASSIGNMENT
 
   [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_ASSIGN]: {
@@ -1152,6 +1171,21 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
     action: PERMISSION_ACTION.ASSIGN,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_ITEMS_PRICE_OVERRIDE_MANAGE]: {
+    name: {
+      en: 'Manage Branch Menu Item Price Overrides',
+      fa: 'مدیریت قیمت اختصاصی آیتم‌های منوی شعبه',
+    },
+    description: {
+      en: 'Allows managing price overrides for menu items assigned to the authorized branch.',
+      fa: 'امکان مدیریت قیمت اختصاصی آیتم‌های تخصیص‌یافته به همین شعبه را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
+    action: PERMISSION_ACTION.MANAGE,
     delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
