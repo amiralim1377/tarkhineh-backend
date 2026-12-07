@@ -107,6 +107,7 @@ import { CreateBranchMenuItemCategoryHandler } from './application/commands/crea
 import { BranchMenuItemCategoryCreationAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-category-creation-authorization.adapter.js';
 import { BranchMenuItemCategoryDisplayOrderAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-category-display-order-authorization.adapter.js';
 import { BranchMenuItemCategoryRemovalAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-category-removal-authorization.adapter.js';
+import { BranchMenuItemCategoriesController } from './presentation/http/controllers/branch-menu-item-categories.controller.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -115,6 +116,7 @@ import { BranchMenuItemCategoryRemovalAuthorizationAdapter } from './infrastruct
     MenuItemsController,
     BranchMenuCategoriesController,
     BranchMenuItemsController,
+    BranchMenuItemCategoriesController,
   ],
   providers: [
     CreateMenuCategoryHandler,
