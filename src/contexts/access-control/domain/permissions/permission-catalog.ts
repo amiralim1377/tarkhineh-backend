@@ -795,6 +795,10 @@ export const PERMISSION_CATALOG = {
     delegable: true,
   },
 
+  // ---------------------------------------------------------
+  // ORGANIZATION - Branch Menu Item Category Assignment
+  // ----------------------------------------------------------
+
   [PERMISSION_CODE.ORGANIZATION_MENU_ITEM_CATEGORIES_ASSIGN]: {
     name: {
       en: 'Assign Menu Items to Branch Menu Categories',
@@ -1282,6 +1286,9 @@ export const PERMISSION_CATALOG = {
     action: PERMISSION_ACTION.MANAGE,
     delegable: true,
   },
+  // ---------------------------------------------------------
+  // Branch - Branch Menu Item Category Assignment
+  // ----------------------------------------------------------
 
   [PERMISSION_CODE.BRANCH_MENU_ITEM_CATEGORIES_ASSIGN]: {
     name: {
