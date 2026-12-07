@@ -2,20 +2,24 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   HttpCode,
   HttpStatus,
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
-import { CommandBus } from '@nestjs/cqrs';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
   ApiNoContentResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../../../identity-access/presentation/http/auth/decorators/current-user.decorator.js';
@@ -40,13 +44,165 @@ import { ActivateBranchMenuItemCommand } from '../../../application/commands/act
 import { DeactivateBranchMenuItemCommand } from '../../../application/commands/deactivate-branch-menu-item/deactivate-branch-menu-item.command.js';
 import { MarkBranchMenuItemAvailableCommand } from '../../../application/commands/mark-branch-menu-item-available/mark-branch-menu-item-available.command.js';
 import { MarkBranchMenuItemUnavailableCommand } from '../../../application/commands/mark-branch-menu-item-unavailable/mark-branch-menu-item-unavailable.command.js';
+import { GetBranchMenuItemsResponseDto } from '../dto/branch-menu-item/get-branch-menu-items-response.dto.js';
+import { GetBranchMenuItemsQuery } from '../../../application/queries/get-branch-menu-items/get-branch-menu-items.query.js';
+import { GetBranchMenuItemsQueryDto } from '../dto/branch-menu-item/get-branch-menu-items-query.dto.js';
+import { BranchMenuItemReadResponseDto } from '../dto/branch-menu-item/branch-menu-item-read-response.dto.js';
+import { GetBranchMenuItemByIdQuery } from '../../../application/queries/get-branch-menu-item-by-id/get-branch-menu-item-by-id.query.js';
 
 @ApiTags('Branch Menu Items')
 @Controller(
   'organizations/:organizationId/branches/:branchId/menu/item-assignments',
 )
 export class BranchMenuItemsController {
-  constructor(private readonly commandBus: CommandBus) {}
+  constructor(
+    private readonly commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
+  ) {}
+
+  // ============================================================
+  // GET BRANCH MENU ITEMS
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Get()
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get Branch Menu Items',
+    description:
+      'Returns a paginated list of menu items assigned to the specified branch, with optional status, availability, and search filters.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'pageSize',
+    required: false,
+    type: Number,
+    example: 20,
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['ACTIVE', 'INACTIVE'],
+  })
+  @ApiQuery({
+    name: 'availability',
+    required: false,
+    enum: ['AVAILABLE', 'UNAVAILABLE'],
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    example: 'کباب',
+  })
+  @ApiOkResponse({
+    description: 'Branch menu items retrieved successfully.',
+    type: GetBranchMenuItemsResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to read menu items of this branch.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getBranchMenuItems(
+    @Param() params: BranchMenuItemParamsDto,
+    @Query() query: GetBranchMenuItemsQueryDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetBranchMenuItemsResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetBranchMenuItemsQuery({
+        actorUserId: principal.userId,
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        ...query,
+      }),
+    );
+
+    return GetBranchMenuItemsResponseDto.from(result);
+  }
+
+  // ============================================================
+  // GET BRANCH MENU ITEM BY ID
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Get(':branchMenuItemId')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get Branch Menu Item By ID',
+    description:
+      'Returns the details of a specific menu item assignment within the specified branch.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuItemId',
+    description: 'The Branch Menu Item assignment identifier.',
+  })
+  @ApiOkResponse({
+    description: 'Branch menu item retrieved successfully.',
+    type: BranchMenuItemReadResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to read this branch menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu item was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getBranchMenuItemById(
+    @Param() params: BranchMenuItemIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<BranchMenuItemReadResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetBranchMenuItemByIdQuery({
+        actorUserId: principal.userId,
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuItemId: params.branchMenuItemId,
+      }),
+    );
+
+    return BranchMenuItemReadResponseDto.from(result);
+  }
 
   // ============================================================
   // ASSIGN MENU ITEM TO BRANCH
