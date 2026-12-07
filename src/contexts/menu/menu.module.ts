@@ -110,6 +110,7 @@ import { BranchMenuItemCategoryRemovalAuthorizationAdapter } from './infrastruct
 import { BranchMenuItemCategoriesController } from './presentation/http/controllers/branch-menu-item-categories.controller.js';
 import { ChangeBranchMenuItemCategoryDisplayOrderHandler } from './application/commands/change-branch-menu-item-category-display-order/change-branch-menu-item-category-display-order.handler.js';
 import { RemoveBranchMenuItemCategoryHandler } from './application/commands/remove-branch-menu-item-category/remove-branch-menu-item-category.handler.js';
+import { BRANCH_MENU_ITEM_CATEGORY_READ_PORT } from './application/ports/branch-menu-item-category-read.port.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -325,6 +326,10 @@ import { RemoveBranchMenuItemCategoryHandler } from './application/commands/remo
     {
       provide: BRANCH_MENU_ITEM_CATEGORY_REMOVAL_AUTHORIZATION_PORT,
       useExisting: BranchMenuItemCategoryRemovalAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_ITEM_CATEGORY_READ_PORT,
+      useClass: PrismaBranchMenuItemReadRepository,
     },
   ],
   exports: [],
