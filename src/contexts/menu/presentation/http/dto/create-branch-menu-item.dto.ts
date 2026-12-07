@@ -12,7 +12,7 @@ export class CreateBranchMenuItemDto {
 
   @ApiPropertyOptional({
     description:
-      'Price override for this menu item in the branch, in Toman. If omitted or null, the base menu item price will be used.',
+      'Branch-specific price override in Toman. If omitted or null, the base menu item price will be used.',
     example: 450000,
     minimum: 1,
     nullable: true,
