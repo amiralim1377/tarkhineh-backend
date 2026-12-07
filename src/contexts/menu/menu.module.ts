@@ -100,6 +100,7 @@ import { BranchMenuItemReadAuthorizationAdapter } from './infrastructure/authori
 import { PrismaBranchMenuItemReadRepository } from './infrastructure/persistence/prisma-branch-menu-item-read.repository.js';
 import { GetBranchMenuItemByIdHandler } from './application/queries/get-branch-menu-item-by-id/get-branch-menu-item-by-id.handler.js';
 import { GetBranchMenuItemsHandler } from './application/queries/get-branch-menu-items/get-branch-menu-items.handler.js';
+import { BRANCH_MENU_ITEM_CATEGORY_CREATION_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-category-creation-authorization.port.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -294,6 +295,10 @@ import { GetBranchMenuItemsHandler } from './application/queries/get-branch-menu
     {
       provide: BRANCH_MENU_ITEM_READ_AUTHORIZATION_PORT,
       useExisting: BranchMenuItemReadAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_ITEM_CATEGORY_CREATION_AUTHORIZATION_PORT,
+      useExisting: [],
     },
   ],
   exports: [],
