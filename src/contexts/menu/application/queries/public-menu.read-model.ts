@@ -27,11 +27,6 @@ export interface PublicBranchMenuItemReadModel {
 
   readonly imageId: string | null;
 
-  /**
-   * The final price charged by the branch in Toman.
-   * This value is calculated from the branch price override
-   * or the underlying menu item's base price.
-   */
   readonly priceInToman: number;
 
   readonly availability: BranchMenuItemAvailability;
