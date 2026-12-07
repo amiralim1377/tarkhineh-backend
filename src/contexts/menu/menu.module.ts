@@ -114,6 +114,11 @@ import { BRANCH_MENU_ITEM_CATEGORY_READ_PORT } from './application/ports/branch-
 import { PrismaBranchMenuItemCategoryReadRepository } from './infrastructure/persistence/prisma-branch-menu-item-category-read.repository.js';
 import { GetBranchMenuItemCategoriesHandler } from './application/queries/get-branch-menu-item-categories/get-branch-menu-item-categories.handler.js';
 
+import { PublicMenuController } from './presentation/http/controllers/public-menu.controller.js';
+import { GetPublicBranchMenuHandler } from './application/queries/get-public-branch-menu/get-public-branch-menu.handler.js';
+import { GetPublicBranchMenuCategoryItemsHandler } from './application/queries/get-public-branch-menu-category-items/get-public-branch-menu-category-items.handler.js';
+import { PUBLIC_MENU_READ_PORT } from './application/ports/public-menu-read.port.js';
+import { PrismaPublicMenuReadRepository } from './infrastructure/persistence/prisma-public-menu-read.repository.js';
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
   controllers: [
@@ -122,6 +127,7 @@ import { GetBranchMenuItemCategoriesHandler } from './application/queries/get-br
     BranchMenuCategoriesController,
     BranchMenuItemsController,
     BranchMenuItemCategoriesController,
+    PublicMenuController,
   ],
   providers: [
     CreateMenuCategoryHandler,
@@ -163,6 +169,8 @@ import { GetBranchMenuItemCategoriesHandler } from './application/queries/get-br
     ChangeBranchMenuItemCategoryDisplayOrderHandler,
     RemoveBranchMenuItemCategoryHandler,
     GetBranchMenuItemCategoriesHandler,
+    GetPublicBranchMenuHandler,
+    GetPublicBranchMenuCategoryItemsHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
@@ -333,6 +341,10 @@ import { GetBranchMenuItemCategoriesHandler } from './application/queries/get-br
     {
       provide: BRANCH_MENU_ITEM_CATEGORY_READ_PORT,
       useClass: PrismaBranchMenuItemCategoryReadRepository,
+    },
+    {
+      provide: PUBLIC_MENU_READ_PORT,
+      useClass: PrismaPublicMenuReadRepository,
     },
   ],
   exports: [],
