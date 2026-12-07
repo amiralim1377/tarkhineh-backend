@@ -6,13 +6,13 @@ export class CreateMenuItemResponseDto {
     description: 'Identifier of the newly created Menu Item.',
     example: '550e8400-e29b-41d4-a716-446655440000',
   })
-  menuItemId!: string;
+  readonly menuItemId: string;
+
+  constructor(result: CreateMenuItemResult) {
+    this.menuItemId = result.menuItemId;
+  }
 
   static from(result: CreateMenuItemResult): CreateMenuItemResponseDto {
-    const response = new CreateMenuItemResponseDto();
-
-    response.menuItemId = result.menuItemId;
-
-    return response;
+    return new CreateMenuItemResponseDto(result);
   }
 }
