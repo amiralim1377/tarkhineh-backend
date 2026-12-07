@@ -108,6 +108,8 @@ import { BranchMenuItemCategoryCreationAuthorizationAdapter } from './infrastruc
 import { BranchMenuItemCategoryDisplayOrderAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-category-display-order-authorization.adapter.js';
 import { BranchMenuItemCategoryRemovalAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-category-removal-authorization.adapter.js';
 import { BranchMenuItemCategoriesController } from './presentation/http/controllers/branch-menu-item-categories.controller.js';
+import { ChangeBranchMenuItemCategoryDisplayOrderHandler } from './application/commands/change-branch-menu-item-category-display-order/change-branch-menu-item-category-display-order.handler.js';
+import { RemoveBranchMenuItemCategoryHandler } from './application/commands/remove-branch-menu-item-category/remove-branch-menu-item-category.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -155,6 +157,8 @@ import { BranchMenuItemCategoriesController } from './presentation/http/controll
     GetBranchMenuItemsHandler,
     // branch menu item category
     CreateBranchMenuItemCategoryHandler,
+    ChangeBranchMenuItemCategoryDisplayOrderHandler,
+    RemoveBranchMenuItemCategoryHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
