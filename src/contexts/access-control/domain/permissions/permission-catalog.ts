@@ -40,7 +40,7 @@ export const PERMISSION_CODE = {
   ORGANIZATION_MENU_CATEGORIES_RESTORE: 'organization.menu.categories.restore',
   ORGANIZATION_MENU_CATEGORIES_READ: 'organization.menu.categories.read',
 
-  // Organization - Menu Item
+  // Organization - Menu Items
   ORGANIZATION_MENU_ITEMS_CREATE: 'organization.menu.items.create',
   ORGANIZATION_MENU_ITEMS_UPDATE: 'organization.menu.items.update',
   ORGANIZATION_MENU_ITEMS_BASE_PRICE_CHANGE:
@@ -51,18 +51,27 @@ export const PERMISSION_CODE = {
   ORGANIZATION_MENU_ITEMS_RESTORE: 'organization.menu.items.restore',
   ORGANIZATION_MENU_ITEMS_READ: 'organization.menu.items.read',
 
-  // Organization - Menu category
+  // Organization - Branch Menu Category Assignment
   ORGANIZATION_MENU_CATEGORIES_ASSIGN: 'organization.menu.categories.assign',
   ORGANIZATION_MENU_CATEGORIES_VISIBILITY_MANAGE:
     'organization.menu.categories.visibility.manage',
   ORGANIZATION_MENU_CATEGORIES_DISPLAY_ORDER_MANAGE:
     'organization.menu.categories.display-order.manage',
-  // ORGANIZATION - MENU ITEM ASSIGNMENT
+
+  // Organization - Branch Menu Item Assignment
   ORGANIZATION_MENU_ITEMS_ASSIGN: 'organization.menu.items.assign',
   ORGANIZATION_MENU_ITEMS_PRICE_OVERRIDE_MANAGE:
     'organization.menu.items.price-override.manage',
   ORGANIZATION_MENU_ITEMS_AVAILABILITY_MANAGE:
     'organization.menu.items.availability.manage',
+
+  // Organization - Branch Menu Item Category Assignment
+  ORGANIZATION_MENU_ITEM_CATEGORIES_ASSIGN:
+    'organization.menu.item-categories.assign',
+  ORGANIZATION_MENU_ITEM_CATEGORIES_DISPLAY_ORDER_MANAGE:
+    'organization.menu.item-categories.display-order.manage',
+  ORGANIZATION_MENU_ITEM_CATEGORIES_REMOVE:
+    'organization.menu.item-categories.remove',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -75,13 +84,13 @@ export const PERMISSION_CODE = {
   BRANCH_STAFF_SUSPEND: 'branch.staff.suspend',
   BRANCH_STAFF_REMOVE: 'branch.staff.remove',
 
-  // Branch - profile
+  // Branch - Profile
   BRANCH_PROFILE_UPDATE: 'branch.profile.update',
 
   // Branch - Roles
   BRANCH_ROLES_ASSIGN: 'branch.roles.assign',
 
-  //  Branch - Menu-category
+  // Branch - Menu Categories
   BRANCH_MENU_CATEGORIES_CREATE: 'branch.menu.categories.create',
   BRANCH_MENU_CATEGORIES_UPDATE: 'branch.menu.categories.update',
   BRANCH_MENU_CATEGORIES_STATUS_MANAGE: 'branch.menu.categories.status.manage',
@@ -89,7 +98,7 @@ export const PERMISSION_CODE = {
   BRANCH_MENU_CATEGORIES_RESTORE: 'branch.menu.categories.restore',
   BRANCH_MENU_CATEGORIES_READ: 'branch.menu.categories.read',
 
-  //  Branch - Menu-item
+  // Branch - Menu Items
   BRANCH_MENU_ITEMS_CREATE: 'branch.menu.items.create',
   BRANCH_MENU_ITEMS_UPDATE: 'branch.menu.items.update',
   BRANCH_MENU_ITEMS_BASE_PRICE_CHANGE: 'branch.menu.items.base-price.change',
@@ -98,19 +107,25 @@ export const PERMISSION_CODE = {
   BRANCH_MENU_ITEMS_RESTORE: 'branch.menu.items.restore',
   BRANCH_MENU_ITEMS_READ: 'branch.menu.items.read',
 
-  //  Branch - Menu-category
+  // Branch - Branch Menu Category Assignment
   BRANCH_MENU_CATEGORIES_ASSIGN: 'branch.menu.categories.assign',
   BRANCH_MENU_CATEGORIES_VISIBILITY_MANAGE:
     'branch.menu.categories.visibility.manage',
   BRANCH_MENU_CATEGORIES_DISPLAY_ORDER_MANAGE:
     'branch.menu.categories.display-order.manage',
 
-  // BRANCH - MENU ITEM ASSIGNMENT
+  // Branch - Branch Menu Item Assignment
   BRANCH_MENU_ITEMS_ASSIGN: 'branch.menu.items.assign',
   BRANCH_MENU_ITEMS_PRICE_OVERRIDE_MANAGE:
     'branch.menu.items.price-override.manage',
   BRANCH_MENU_ITEMS_AVAILABILITY_MANAGE:
     'branch.menu.items.availability.manage',
+
+  // Branch - Branch Menu Item Category Assignment
+  BRANCH_MENU_ITEM_CATEGORIES_ASSIGN: 'branch.menu.item-categories.assign',
+  BRANCH_MENU_ITEM_CATEGORIES_DISPLAY_ORDER_MANAGE:
+    'branch.menu.item-categories.display-order.manage',
+  BRANCH_MENU_ITEM_CATEGORIES_REMOVE: 'branch.menu.item-categories.remove',
 } as const;
 
 export type PermissionCode =
@@ -160,6 +175,7 @@ export const PERMISSION_RESOURCE = {
   ORGANIZATION_MEMBERS_PERMISSIONS: 'organization.members.permissions',
   ORGANIZATION_MENU_CATEGORIES: 'organization.menu.categories',
   ORGANIZATION_MENU_ITEMS: 'organization.menu.items',
+  ORGANIZATION_MENU_ITEM_CATEGORIES: 'organization.menu.item-categories',
 
   BRANCH_DASHBOARD: 'branch.dashboard',
   BRANCH_STAFF: 'branch.staff',
@@ -167,6 +183,7 @@ export const PERMISSION_RESOURCE = {
   BRANCH_PROFILE: 'branch.profile',
   BRANCH_MENU_CATEGORIES: 'branch.menu.categories',
   BRANCH_MENU_ITEMS: 'branch.menu.items',
+  BRANCH_MENU_ITEM_CATEGORIES: 'branch.menu.item-categories',
 } as const;
 
 export type PermissionResource =
@@ -778,6 +795,51 @@ export const PERMISSION_CATALOG = {
     delegable: true,
   },
 
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEM_CATEGORIES_ASSIGN]: {
+    name: {
+      en: 'Assign Menu Items to Branch Menu Categories',
+      fa: 'تخصیص آیتم‌های منوی شعب به دسته‌بندی‌های منو',
+    },
+    description: {
+      en: 'Allows assigning branch menu items to branch menu categories within the organization.',
+      fa: 'امکان تخصیص آیتم‌های منوی شعب به دسته‌بندی‌های منوی شعب مختلف سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEM_CATEGORIES,
+    action: PERMISSION_ACTION.ASSIGN,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEM_CATEGORIES_DISPLAY_ORDER_MANAGE]: {
+    name: {
+      en: 'Manage Branch Menu Item Category Display Order',
+      fa: 'مدیریت ترتیب نمایش آیتم‌ها در دسته‌بندی‌های منوی شعب',
+    },
+    description: {
+      en: 'Allows changing the display order of menu items within branch menu categories across the organization.',
+      fa: 'امکان تغییر ترتیب نمایش آیتم‌های منو در دسته‌بندی‌های منوی شعب مختلف سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEM_CATEGORIES,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEM_CATEGORIES_REMOVE]: {
+    name: {
+      en: 'Remove Menu Items from Branch Menu Categories',
+      fa: 'حذف آیتم‌های منو از دسته‌بندی‌های منوی شعب',
+    },
+    description: {
+      en: 'Allows removing menu item assignments from branch menu categories within the organization.',
+      fa: 'امکان حذف اتصال آیتم‌های منوی شعب به دسته‌بندی‌های منوی سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEM_CATEGORIES,
+    action: PERMISSION_ACTION.REMOVE,
+    delegable: true,
+  },
+
   // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
@@ -1218,6 +1280,51 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
     action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_ITEM_CATEGORIES_ASSIGN]: {
+    name: {
+      en: 'Assign Menu Items to Branch Menu Categories',
+      fa: 'تخصیص آیتم‌های منو به دسته‌بندی‌های شعبه',
+    },
+    description: {
+      en: 'Allows assigning menu items to menu categories within the authorized branch.',
+      fa: 'امکان تخصیص آیتم‌های منوی شعبه به دسته‌بندی‌های منوی همان شعبه را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEM_CATEGORIES,
+    action: PERMISSION_ACTION.ASSIGN,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_ITEM_CATEGORIES_DISPLAY_ORDER_MANAGE]: {
+    name: {
+      en: 'Manage Branch Menu Item Category Display Order',
+      fa: 'مدیریت ترتیب نمایش آیتم‌ها در دسته‌بندی‌های شعبه',
+    },
+    description: {
+      en: 'Allows changing the display order of menu items within menu categories of the authorized branch.',
+      fa: 'امکان تغییر ترتیب نمایش آیتم‌های منو در دسته‌بندی‌های منوی شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEM_CATEGORIES,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_MENU_ITEM_CATEGORIES_REMOVE]: {
+    name: {
+      en: 'Remove Menu Items from Branch Menu Categories',
+      fa: 'حذف آیتم‌های منو از دسته‌بندی‌های شعبه',
+    },
+    description: {
+      en: 'Allows removing menu item assignments from menu categories within the authorized branch.',
+      fa: 'امکان حذف اتصال آیتم‌های منوی شعبه به دسته‌بندی‌های منوی همان شعبه را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEM_CATEGORIES,
+    action: PERMISSION_ACTION.REMOVE,
     delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;
