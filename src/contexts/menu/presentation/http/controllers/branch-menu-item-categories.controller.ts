@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
 } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
@@ -11,6 +13,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -26,8 +29,12 @@ import {
   ApiProblemUnauthorizedResponse,
 } from '../../../../../shared/presentation/http/api-problem-response.decorator.js';
 import { CreateBranchMenuItemCategoryCommand } from '../../../application/commands/create-branch-menu-item-category/create-branch-menu-item-category.command.js';
+import { ChangeBranchMenuItemCategoryDisplayOrderCommand } from '../../../application/commands/change-branch-menu-item-category-display-order/change-branch-menu-item-category-display-order.command.js';
+import { RemoveBranchMenuItemCategoryCommand } from '../../../application/commands/remove-branch-menu-item-category/remove-branch-menu-item-category.command.js';
 import { CreateBranchMenuItemCategoryDto } from '../dto/branch-menu-item-category/create-branch-menu-item-category.dto.js';
 import { CreateBranchMenuItemCategoryResponseDto } from '../dto/branch-menu-item-category/create-branch-menu-item-category-response.dto.js';
+import { ChangeBranchMenuItemCategoryDisplayOrderDto } from '../dto/branch-menu-item-category/change-branch-menu-item-category-display-order.dto.js';
+import { BranchMenuItemCategoryIdParamsDto } from '../dto/branch-menu-item-category/branch-menu-item-category-id-params.dto.js';
 import { BranchMenuItemParamsDto } from '../dto/branch-menu-item/branch-menu-item-params.dto.js';
 
 @ApiTags('Branch Menu Item Categories')
@@ -102,5 +109,124 @@ export class BranchMenuItemCategoriesController {
     );
 
     return CreateBranchMenuItemCategoryResponseDto.from(result);
+  }
+
+  // ============================================================
+  // CHANGE BRANCH MENU ITEM CATEGORY DISPLAY ORDER
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch(':branchMenuItemCategoryId/display-order')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Change Branch Menu Item Category Display Order',
+    description:
+      'Changes the display order of a menu item within its assigned branch menu category.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuItemCategoryId',
+    description: 'The Branch Menu Item Category assignment identifier.',
+  })
+  @ApiBody({
+    type: ChangeBranchMenuItemCategoryDisplayOrderDto,
+  })
+  @ApiNoContentResponse({
+    description: 'Display order changed successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters or body are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to change the display order.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu item category was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async changeDisplayOrder(
+    @Param() params: BranchMenuItemCategoryIdParamsDto,
+    @Body() body: ChangeBranchMenuItemCategoryDisplayOrderDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ChangeBranchMenuItemCategoryDisplayOrderCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuItemCategoryId: params.branchMenuItemCategoryId,
+        displayOrder: body.displayOrder,
+      }),
+    );
+  }
+
+  // ============================================================
+  // REMOVE BRANCH MENU ITEM CATEGORY ASSIGNMENT
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Delete(':branchMenuItemCategoryId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Remove Branch Menu Item Category Assignment',
+    description:
+      'Removes the relationship between a branch menu item and a branch menu category without deleting either entity.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuItemCategoryId',
+    description: 'The Branch Menu Item Category assignment identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Branch menu item category assignment removed successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to remove this assignment.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu item category was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async remove(
+    @Param() params: BranchMenuItemCategoryIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new RemoveBranchMenuItemCategoryCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuItemCategoryId: params.branchMenuItemCategoryId,
+      }),
+    );
   }
 }
