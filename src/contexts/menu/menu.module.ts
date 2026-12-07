@@ -111,6 +111,8 @@ import { BranchMenuItemCategoriesController } from './presentation/http/controll
 import { ChangeBranchMenuItemCategoryDisplayOrderHandler } from './application/commands/change-branch-menu-item-category-display-order/change-branch-menu-item-category-display-order.handler.js';
 import { RemoveBranchMenuItemCategoryHandler } from './application/commands/remove-branch-menu-item-category/remove-branch-menu-item-category.handler.js';
 import { BRANCH_MENU_ITEM_CATEGORY_READ_PORT } from './application/ports/branch-menu-item-category-read.port.js';
+import { PrismaBranchMenuItemCategoryReadRepository } from './infrastructure/persistence/prisma-branch-menu-item-category-read.repository.js';
+import { GetBranchMenuItemCategoriesHandler } from './application/queries/get-branch-menu-item-categories/get-branch-menu-item-categories.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -160,6 +162,7 @@ import { BRANCH_MENU_ITEM_CATEGORY_READ_PORT } from './application/ports/branch-
     CreateBranchMenuItemCategoryHandler,
     ChangeBranchMenuItemCategoryDisplayOrderHandler,
     RemoveBranchMenuItemCategoryHandler,
+    GetBranchMenuItemCategoriesHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
@@ -329,7 +332,7 @@ import { BRANCH_MENU_ITEM_CATEGORY_READ_PORT } from './application/ports/branch-
     },
     {
       provide: BRANCH_MENU_ITEM_CATEGORY_READ_PORT,
-      useClass: PrismaBranchMenuItemReadRepository,
+      useClass: PrismaBranchMenuItemCategoryReadRepository,
     },
   ],
   exports: [],
