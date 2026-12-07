@@ -103,6 +103,10 @@ import { GetBranchMenuItemsHandler } from './application/queries/get-branch-menu
 import { BRANCH_MENU_ITEM_CATEGORY_CREATION_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-category-creation-authorization.port.js';
 import { BRANCH_MENU_ITEM_CATEGORY_DISPLAY_ORDER_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-category-display-order-authorization.port.js';
 import { BRANCH_MENU_ITEM_CATEGORY_REMOVAL_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-category-removal-authorization.port.js';
+import { CreateBranchMenuItemCategoryHandler } from './application/commands/create-branch-menu-item-category/create-branch-menu-item-category.handler.js';
+import { BranchMenuItemCategoryCreationAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-category-creation-authorization.adapter.js';
+import { BranchMenuItemCategoryDisplayOrderAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-category-display-order-authorization.adapter.js';
+import { BranchMenuItemCategoryRemovalAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-category-removal-authorization.adapter.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -147,6 +151,8 @@ import { BRANCH_MENU_ITEM_CATEGORY_REMOVAL_AUTHORIZATION_PORT } from './applicat
     MarkBranchMenuItemUnavailableHandler,
     GetBranchMenuItemByIdHandler,
     GetBranchMenuItemsHandler,
+    // branch menu item category
+    CreateBranchMenuItemCategoryHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
@@ -174,6 +180,10 @@ import { BRANCH_MENU_ITEM_CATEGORY_REMOVAL_AUTHORIZATION_PORT } from './applicat
     BranchMenuItemStatusAuthorizationAdapter,
     BranchMenuItemAvailabilityAuthorizationAdapter,
     BranchMenuItemReadAuthorizationAdapter,
+    // branch menu item category assignment
+    BranchMenuItemCategoryCreationAuthorizationAdapter,
+    BranchMenuItemCategoryDisplayOrderAuthorizationAdapter,
+    BranchMenuItemCategoryRemovalAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -300,15 +310,15 @@ import { BRANCH_MENU_ITEM_CATEGORY_REMOVAL_AUTHORIZATION_PORT } from './applicat
     },
     {
       provide: BRANCH_MENU_ITEM_CATEGORY_CREATION_AUTHORIZATION_PORT,
-      useExisting: [],
+      useExisting: BranchMenuItemCategoryCreationAuthorizationAdapter,
     },
     {
       provide: BRANCH_MENU_ITEM_CATEGORY_DISPLAY_ORDER_AUTHORIZATION_PORT,
-      useExisting: [],
+      useExisting: BranchMenuItemCategoryDisplayOrderAuthorizationAdapter,
     },
     {
       provide: BRANCH_MENU_ITEM_CATEGORY_REMOVAL_AUTHORIZATION_PORT,
-      useExisting: [],
+      useExisting: BranchMenuItemCategoryRemovalAuthorizationAdapter,
     },
   ],
   exports: [],
