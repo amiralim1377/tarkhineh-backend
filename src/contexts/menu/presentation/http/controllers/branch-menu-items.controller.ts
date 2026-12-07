@@ -36,6 +36,10 @@ import { ChangeBranchMenuItemPriceOverrideCommand } from '../../../application/c
 import { ChangeBranchMenuItemPriceOverrideDto } from '../dto/change-branch-menu-item-price-override.dto.js';
 import { BranchMenuItemIdParamsDto } from '../dto/branch-menu-item-id-params.dto.js';
 import { ClearBranchMenuItemPriceOverrideCommand } from '../../../application/commands/clear-branch-menu-item-price-override/clear-branch-menu-item-price-override.command.js';
+import { ActivateBranchMenuItemCommand } from '../../../application/commands/activate-branch-menu-item/activate-branch-menu-item.command.js';
+import { DeactivateBranchMenuItemCommand } from '../../../application/commands/deactivate-branch-menu-item/deactivate-branch-menu-item.command.js';
+import { MarkBranchMenuItemAvailableCommand } from '../../../application/commands/mark-branch-menu-item-available/mark-branch-menu-item-available.command.js';
+import { MarkBranchMenuItemUnavailableCommand } from '../../../application/commands/mark-branch-menu-item-unavailable/mark-branch-menu-item-unavailable.command.js';
 
 @ApiTags('Branch Menu Items')
 @Controller(
@@ -229,6 +233,234 @@ export class BranchMenuItemsController {
   ): Promise<void> {
     await this.commandBus.execute(
       new ClearBranchMenuItemPriceOverrideCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuItemId: params.branchMenuItemId,
+      }),
+    );
+  }
+
+  // ============================================================
+  // ACTIVATE BRANCH MENU ITEM
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch(':branchMenuItemId/activate')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Activate a Branch Menu Item',
+    description:
+      'Activates an assigned menu item in the specified branch after validating actor authorization and branch ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuItemId',
+    description: 'The Branch Menu Item assignment identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Branch menu item activated successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to activate this branch menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu item was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async activate(
+    @Param() params: BranchMenuItemIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ActivateBranchMenuItemCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuItemId: params.branchMenuItemId,
+      }),
+    );
+  }
+
+  // ============================================================
+  // DEACTIVATE BRANCH MENU ITEM
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch(':branchMenuItemId/deactivate')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Deactivate a Branch Menu Item',
+    description:
+      'Deactivates an assigned menu item in the specified branch after validating actor authorization and branch ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuItemId',
+    description: 'The Branch Menu Item assignment identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Branch menu item deactivated successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to deactivate this branch menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu item was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async deactivate(
+    @Param() params: BranchMenuItemIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new DeactivateBranchMenuItemCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuItemId: params.branchMenuItemId,
+      }),
+    );
+  }
+
+  // ============================================================
+  // MARK BRANCH MENU ITEM AS AVAILABLE
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch(':branchMenuItemId/available')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Mark a Branch Menu Item as Available',
+    description:
+      'Marks an assigned menu item as available in the specified branch after validating actor authorization and branch ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuItemId',
+    description: 'The Branch Menu Item assignment identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Branch menu item marked as available successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to manage availability of this branch menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu item was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async markAsAvailable(
+    @Param() params: BranchMenuItemIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new MarkBranchMenuItemAvailableCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuItemId: params.branchMenuItemId,
+      }),
+    );
+  }
+
+  // ============================================================
+  // MARK BRANCH MENU ITEM AS UNAVAILABLE
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch(':branchMenuItemId/unavailable')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Mark a Branch Menu Item as Unavailable',
+    description:
+      'Marks an assigned menu item as unavailable in the specified branch after validating actor authorization and branch ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuItemId',
+    description: 'The Branch Menu Item assignment identifier.',
+  })
+  @ApiNoContentResponse({
+    description: 'Branch menu item marked as unavailable successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to manage availability of this branch menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu item was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async markAsUnavailable(
+    @Param() params: BranchMenuItemIdParamsDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new MarkBranchMenuItemUnavailableCommand(principal.userId, {
         organizationId: params.organizationId,
         branchId: params.branchId,
         branchMenuItemId: params.branchMenuItemId,

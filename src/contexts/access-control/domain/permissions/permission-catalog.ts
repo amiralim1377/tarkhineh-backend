@@ -61,6 +61,8 @@ export const PERMISSION_CODE = {
   ORGANIZATION_MENU_ITEMS_ASSIGN: 'organization.menu.items.assign',
   ORGANIZATION_MENU_ITEMS_PRICE_OVERRIDE_MANAGE:
     'organization.menu.items.price-override.manage',
+  ORGANIZATION_MENU_ITEMS_AVAILABILITY_MANAGE:
+    'organization.menu.items.availability.manage',
 
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
@@ -107,6 +109,8 @@ export const PERMISSION_CODE = {
   BRANCH_MENU_ITEMS_ASSIGN: 'branch.menu.items.assign',
   BRANCH_MENU_ITEMS_PRICE_OVERRIDE_MANAGE:
     'branch.menu.items.price-override.manage',
+  BRANCH_MENU_ITEMS_AVAILABILITY_MANAGE:
+    'branch.menu.items.availability.manage',
 } as const;
 
 export type PermissionCode =
@@ -744,6 +748,36 @@ export const PERMISSION_CATALOG = {
     delegable: true,
   },
 
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_AVAILABILITY_MANAGE]: {
+    name: {
+      en: 'Manage Branch Menu Item Availability',
+      fa: 'مدیریت وضعیت موجودی آیتم‌های منو در شعب',
+    },
+    description: {
+      en: 'Allows managing the availability of menu items assigned to branches within the organization.',
+      fa: 'امکان مدیریت وضعیت در دسترس بودن آیتم‌های تخصیص‌یافته به شعب مختلف سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_PRICE_OVERRIDE_MANAGE]: {
+    name: {
+      en: 'Manage Branch Menu Item Price Overrides',
+      fa: 'مدیریت قیمت اختصاصی آیتم‌های منو در شعب',
+    },
+    description: {
+      en: 'Allows managing branch-specific price overrides for menu items within the organization.',
+      fa: 'امکان مدیریت قیمت اختصاصی آیتم‌های منو در شعب مختلف سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
   // ----------------------------------------------------------
   // BRANCH - DASHBOARD
   // ----------------------------------------------------------
@@ -1078,36 +1112,6 @@ export const PERMISSION_CATALOG = {
     delegable: false,
   },
 
-  [PERMISSION_CODE.BRANCH_MENU_ITEMS_READ]: {
-    name: {
-      en: 'View Branch Menu Items',
-      fa: 'مشاهده آیتم‌های منوی شعبه',
-    },
-    description: {
-      en: 'Allows viewing menu items owned by an authorized branch.',
-      fa: 'امکان مشاهده آیتم‌های متعلق به شعبه‌های مجاز را فراهم می‌کند.',
-    },
-    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
-    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
-    action: PERMISSION_ACTION.READ,
-    delegable: true,
-  },
-
-  [PERMISSION_CODE.ORGANIZATION_MENU_ITEMS_PRICE_OVERRIDE_MANAGE]: {
-    name: {
-      en: 'Manage Branch Menu Item Price Overrides',
-      fa: 'مدیریت قیمت اختصاصی آیتم‌های منو در شعب',
-    },
-    description: {
-      en: 'Allows managing branch-specific price overrides for menu items within the organization.',
-      fa: 'امکان مدیریت قیمت اختصاصی آیتم‌های منو در شعب مختلف سازمان را فراهم می‌کند.',
-    },
-    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
-    resource: PERMISSION_RESOURCE.ORGANIZATION_MENU_ITEMS,
-    action: PERMISSION_ACTION.MANAGE,
-    delegable: true,
-  },
-
   // BRANCH - MENU CATEGORY ASSIGNMENT
 
   [PERMISSION_CODE.BRANCH_MENU_CATEGORIES_ASSIGN]: {
@@ -1173,6 +1177,20 @@ export const PERMISSION_CATALOG = {
     action: PERMISSION_ACTION.ASSIGN,
     delegable: true,
   },
+  [PERMISSION_CODE.BRANCH_MENU_ITEMS_READ]: {
+    name: {
+      en: 'View Branch Menu Items',
+      fa: 'مشاهده آیتم‌های منوی شعبه',
+    },
+    description: {
+      en: 'Allows viewing menu items owned by an authorized branch.',
+      fa: 'امکان مشاهده آیتم‌های متعلق به شعبه‌های مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
 
   [PERMISSION_CODE.BRANCH_MENU_ITEMS_PRICE_OVERRIDE_MANAGE]: {
     name: {
@@ -1182,6 +1200,20 @@ export const PERMISSION_CATALOG = {
     description: {
       en: 'Allows managing price overrides for menu items assigned to the authorized branch.',
       fa: 'امکان مدیریت قیمت اختصاصی آیتم‌های تخصیص‌یافته به همین شعبه را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+  [PERMISSION_CODE.BRANCH_MENU_ITEMS_AVAILABILITY_MANAGE]: {
+    name: {
+      en: 'Manage Branch Menu Item Availability',
+      fa: 'مدیریت وضعیت موجودی آیتم‌های منوی شعبه',
+    },
+    description: {
+      en: 'Allows managing the availability of menu items assigned to the authorized branch.',
+      fa: 'امکان مدیریت وضعیت در دسترس بودن آیتم‌های تخصیص‌یافته به همین شعبه را فراهم می‌کند.',
     },
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEMS,

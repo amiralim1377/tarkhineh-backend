@@ -86,6 +86,14 @@ import { BRANCH_MENU_ITEM_PRICE_OVERRIDE_AUTHORIZATION_PORT } from './applicatio
 import { BranchMenuItemPriceOverrideAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-price-override-authorization.adapter.js';
 import { ChangeBranchMenuItemPriceOverrideHandler } from './application/commands/change-branch-menu-item-price-override/change-branch-menu-item-price-override.handler.js';
 import { ClearBranchMenuItemPriceOverrideHandler } from './application/commands/clear-branch-menu-item-price-override/clear-branch-menu-item-price-override.handler.js';
+import { BRANCH_MENU_ITEM_STATUS_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-status-authorization.port.js';
+import { BranchMenuItemStatusAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-status-authorization.adapter.js';
+import { DeactivateBranchMenuItemHandler } from './application/commands/deactivate-branch-menu-item/deactivate-branch-menu-item.handler.js';
+import { ActivateBranchMenuItemHandler } from './application/commands/activate-branch-menu-item/activate-branch-menu-item.handler.js';
+import { BRANCH_MENU_ITEM_AVAILABILITY_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-availability-authorization.port.js';
+import { MarkBranchMenuItemAvailableHandler } from './application/commands/mark-branch-menu-item-available/mark-branch-menu-item-available.handler.js';
+import { BranchMenuItemAvailabilityAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-availability-authorization.adapter.js';
+import { MarkBranchMenuItemUnavailableHandler } from './application/commands/mark-branch-menu-item-unavailable/mark-branch-menu-item-unavailable.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -124,6 +132,10 @@ import { ClearBranchMenuItemPriceOverrideHandler } from './application/commands/
     CreateBranchMenuItemHandler,
     ChangeBranchMenuItemPriceOverrideHandler,
     ClearBranchMenuItemPriceOverrideHandler,
+    DeactivateBranchMenuItemHandler,
+    ActivateBranchMenuItemHandler,
+    MarkBranchMenuItemAvailableHandler,
+    MarkBranchMenuItemUnavailableHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
@@ -148,6 +160,8 @@ import { ClearBranchMenuItemPriceOverrideHandler } from './application/commands/
     // branch menu item assignment
     BranchMenuItemAssignmentAuthorizationAdapter,
     BranchMenuItemPriceOverrideAuthorizationAdapter,
+    BranchMenuItemStatusAuthorizationAdapter,
+    BranchMenuItemAvailabilityAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -255,6 +269,14 @@ import { ClearBranchMenuItemPriceOverrideHandler } from './application/commands/
     {
       provide: BRANCH_MENU_ITEM_PRICE_OVERRIDE_AUTHORIZATION_PORT,
       useExisting: BranchMenuItemPriceOverrideAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_ITEM_STATUS_AUTHORIZATION_PORT,
+      useExisting: BranchMenuItemStatusAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_ITEM_AVAILABILITY_AUTHORIZATION_PORT,
+      useExisting: BranchMenuItemAvailabilityAuthorizationAdapter,
     },
   ],
   exports: [],
