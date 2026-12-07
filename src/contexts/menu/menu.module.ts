@@ -94,6 +94,12 @@ import { BRANCH_MENU_ITEM_AVAILABILITY_AUTHORIZATION_PORT } from './application/
 import { MarkBranchMenuItemAvailableHandler } from './application/commands/mark-branch-menu-item-available/mark-branch-menu-item-available.handler.js';
 import { BranchMenuItemAvailabilityAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-availability-authorization.adapter.js';
 import { MarkBranchMenuItemUnavailableHandler } from './application/commands/mark-branch-menu-item-unavailable/mark-branch-menu-item-unavailable.handler.js';
+import { BRANCH_MENU_ITEM_READ_PORT } from './application/ports/branch-menu-item-read.port.js';
+import { BRANCH_MENU_ITEM_READ_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-read-authorization.port.js';
+import { BranchMenuItemReadAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-read-authorization.adapter.js';
+import { PrismaBranchMenuItemReadRepository } from './infrastructure/persistence/prisma-branch-menu-item-read.repository.js';
+import { GetBranchMenuItemByIdHandler } from './application/queries/get-branch-menu-item-by-id/get-branch-menu-item-by-id.handler.js';
+import { GetBranchMenuItemsHandler } from './application/queries/get-branch-menu-items/get-branch-menu-items.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -136,6 +142,8 @@ import { MarkBranchMenuItemUnavailableHandler } from './application/commands/mar
     ActivateBranchMenuItemHandler,
     MarkBranchMenuItemAvailableHandler,
     MarkBranchMenuItemUnavailableHandler,
+    GetBranchMenuItemByIdHandler,
+    GetBranchMenuItemsHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
@@ -162,6 +170,7 @@ import { MarkBranchMenuItemUnavailableHandler } from './application/commands/mar
     BranchMenuItemPriceOverrideAuthorizationAdapter,
     BranchMenuItemStatusAuthorizationAdapter,
     BranchMenuItemAvailabilityAuthorizationAdapter,
+    BranchMenuItemReadAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -277,6 +286,14 @@ import { MarkBranchMenuItemUnavailableHandler } from './application/commands/mar
     {
       provide: BRANCH_MENU_ITEM_AVAILABILITY_AUTHORIZATION_PORT,
       useExisting: BranchMenuItemAvailabilityAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_ITEM_READ_PORT,
+      useClass: PrismaBranchMenuItemReadRepository,
+    },
+    {
+      provide: BRANCH_MENU_ITEM_READ_AUTHORIZATION_PORT,
+      useExisting: BranchMenuItemReadAuthorizationAdapter,
     },
   ],
   exports: [],
