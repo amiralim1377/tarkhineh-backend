@@ -101,6 +101,8 @@ import { PrismaBranchMenuItemReadRepository } from './infrastructure/persistence
 import { GetBranchMenuItemByIdHandler } from './application/queries/get-branch-menu-item-by-id/get-branch-menu-item-by-id.handler.js';
 import { GetBranchMenuItemsHandler } from './application/queries/get-branch-menu-items/get-branch-menu-items.handler.js';
 import { BRANCH_MENU_ITEM_CATEGORY_CREATION_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-category-creation-authorization.port.js';
+import { BRANCH_MENU_ITEM_CATEGORY_DISPLAY_ORDER_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-category-display-order-authorization.port.js';
+import { BRANCH_MENU_ITEM_CATEGORY_REMOVAL_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-category-removal-authorization.port.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -298,6 +300,14 @@ import { BRANCH_MENU_ITEM_CATEGORY_CREATION_AUTHORIZATION_PORT } from './applica
     },
     {
       provide: BRANCH_MENU_ITEM_CATEGORY_CREATION_AUTHORIZATION_PORT,
+      useExisting: [],
+    },
+    {
+      provide: BRANCH_MENU_ITEM_CATEGORY_DISPLAY_ORDER_AUTHORIZATION_PORT,
+      useExisting: [],
+    },
+    {
+      provide: BRANCH_MENU_ITEM_CATEGORY_REMOVAL_AUTHORIZATION_PORT,
       useExisting: [],
     },
   ],
