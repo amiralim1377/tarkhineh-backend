@@ -4,6 +4,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
 } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
@@ -11,6 +12,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
@@ -29,6 +31,9 @@ import { CreateBranchMenuItemCommand } from '../../../application/commands/creat
 import { CreateBranchMenuItemDto } from '../dto/create-branch-menu-item.dto.js';
 import { CreateBranchMenuItemResponseDto } from '../dto/create-branch-menu-item-response.dto.js';
 import { BranchMenuItemParamsDto } from '../dto/branch-menu-item-params.dto.js';
+import { ChangeBranchMenuItemPriceOverrideCommand } from '../../../application/commands/change-branch-menu-item-price-override/change-branch-menu-item-price-override.command.js';
+import { ChangeBranchMenuItemPriceOverrideDto } from '../dto/change-branch-menu-item-price-override.dto.js';
+import { BranchMenuItemIdParamsDto } from '../dto/branch-menu-item-id-params.dto.js';
 
 @ApiTags('Branch Menu Items')
 @Controller(
@@ -105,5 +110,70 @@ export class BranchMenuItemsController {
     );
 
     return CreateBranchMenuItemResponseDto.from(result);
+  }
+
+  // ============================================================
+  // CHANGE BRANCH MENU ITEM PRICE OVERRIDE
+  // ============================================================
+
+  @Auth(AuthType.Bearer, AuthType.Cookie)
+  @Patch(':branchMenuItemId/price-override')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Change Branch Menu Item Price Override',
+    description:
+      'Changes the branch-specific price override of an assigned menu item after validating actor authorization and branch ownership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'branchMenuItemId',
+    description: 'The Branch Menu Item assignment identifier.',
+  })
+  @ApiBody({
+    type: ChangeBranchMenuItemPriceOverrideDto,
+  })
+  @ApiNoContentResponse({
+    description: 'Branch menu item price override changed successfully.',
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request parameters or body are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to change the price override of this branch menu item.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The requested branch menu item was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The price override violates a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async changePriceOverride(
+    @Param() params: BranchMenuItemIdParamsDto,
+    @Body() body: ChangeBranchMenuItemPriceOverrideDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ChangeBranchMenuItemPriceOverrideCommand(principal.userId, {
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        branchMenuItemId: params.branchMenuItemId,
+        priceOverrideInToman: body.priceOverrideInToman,
+      }),
+    );
   }
 }
