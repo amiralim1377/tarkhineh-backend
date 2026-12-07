@@ -82,6 +82,9 @@ import { BRANCH_MENU_ITEM_ASSIGNMENT_AUTHORIZATION_PORT } from './application/po
 import { BranchMenuItemAssignmentAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-assignment-authorization.adapter.js';
 import { CreateBranchMenuItemHandler } from './application/commands/create-branch-menu-item/create-branch-menu-item.handler.js';
 import { BranchMenuItemsController } from './presentation/http/controllers/branch-menu-items.controller.js';
+import { BRANCH_MENU_ITEM_PRICE_OVERRIDE_AUTHORIZATION_PORT } from './application/ports/branch-menu-item-price-override-authorization.port.js';
+import { BranchMenuItemPriceOverrideAuthorizationAdapter } from './infrastructure/authorization/branch-menu-item-price-override-authorization.adapter.js';
+import { ChangeBranchMenuItemPriceOverrideHandler } from './application/commands/change-branch-menu-item-price-override/change-branch-menu-item-price-override.handler.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
@@ -118,6 +121,7 @@ import { BranchMenuItemsController } from './presentation/http/controllers/branc
     GetBranchMenuCategoryByIdHandler,
     // branch menu item assignment
     CreateBranchMenuItemHandler,
+    ChangeBranchMenuItemPriceOverrideHandler,
 
     // menu-category adapter
     MenuCategoryCreationAuthorizationAdapter,
@@ -141,6 +145,7 @@ import { BranchMenuItemsController } from './presentation/http/controllers/branc
     BranchMenuCategoryReadAuthorizationAdapter,
     // branch menu item assignment
     BranchMenuItemAssignmentAuthorizationAdapter,
+    BranchMenuItemPriceOverrideAuthorizationAdapter,
     {
       provide: MENU_CATEGORY_PORT,
       useClass: PrismaMenuCategoryRepository,
@@ -244,6 +249,10 @@ import { BranchMenuItemsController } from './presentation/http/controllers/branc
     {
       provide: BRANCH_MENU_ITEM_ASSIGNMENT_AUTHORIZATION_PORT,
       useExisting: BranchMenuItemAssignmentAuthorizationAdapter,
+    },
+    {
+      provide: BRANCH_MENU_ITEM_PRICE_OVERRIDE_AUTHORIZATION_PORT,
+      useExisting: BranchMenuItemPriceOverrideAuthorizationAdapter,
     },
   ],
   exports: [],
