@@ -32,19 +32,19 @@ import {
   ApiProblemUnauthorizedResponse,
 } from '../../../../../shared/presentation/http/api-problem-response.decorator.js';
 import { CreateBranchMenuCategoryCommand } from '../../../application/commands/create-branch-menu-category/create-branch-menu-category.command.js';
-import { BranchMenuCategoryParamsDto } from '../dto/branch-menu-category-params.dto.js';
-import { CreateBranchMenuCategoryDto } from '../dto/create-branch-menu-category.dto.js';
-import { CreateBranchMenuCategoryResponseDto } from '../dto/create-branch-menu-category-response.dto.js';
-import { BranchMenuCategoryIdParamsDto } from '../dto/branch-menu-category-id-params.dto.js';
+import { BranchMenuCategoryParamsDto } from '../dto/branch-menu-category/branch-menu-category-params.dto.js';
+import { CreateBranchMenuCategoryDto } from '../dto/branch-menu-category/create-branch-menu-category.dto.js';
+import { CreateBranchMenuCategoryResponseDto } from '../dto/branch-menu-category/create-branch-menu-category-response.dto.js';
+import { BranchMenuCategoryIdParamsDto } from '../dto/branch-menu-category/branch-menu-category-id-params.dto.js';
 import { ShowBranchMenuCategoryCommand } from '../../../application/commands/show-branch-menu-category/show-branch-menu-category.command.js';
 import { HideBranchMenuCategoryCommand } from '../../../application/commands/hide-branch-menu-category/hide-branch-menu-category.command.js';
-import { ChangeBranchMenuCategoryDisplayOrderDto } from '../dto/change-branch-menu-category-display-order.dto.js';
+import { ChangeBranchMenuCategoryDisplayOrderDto } from '../dto/branch-menu-category/change-branch-menu-category-display-order.dto.js';
 import { ChangeBranchMenuCategoryDisplayOrderCommand } from '../../../application/commands/change-branch-menu-category-display-order/change-branch-menu-category-display-order.command.js';
-import { GetBranchMenuCategoriesQueryDto } from '../dto/get-branch-menu-categories-query.dto.js';
-import { GetBranchMenuCategoriesResponseDto } from '../dto/get-branch-menu-categories-response.dto.js';
+import { GetBranchMenuCategoriesQueryDto } from '../dto/branch-menu-category/get-branch-menu-categories-query.dto.js';
+import { GetBranchMenuCategoriesResponseDto } from '../dto/branch-menu-category/get-branch-menu-categories-response.dto.js';
 import { GetBranchMenuCategoriesQuery } from '../../../application/queries/get-branch-menu-categories/get-branch-menu-categories.query.js';
 import { MENU_CATEGORY_STATUS } from '../../../domain/types/menu-category-status.js';
-import { GetBranchMenuCategoryByIdResponseDto } from '../dto/get-branch-menu-category-by-id-response.dto.js';
+import { GetBranchMenuCategoryByIdResponseDto } from '../dto/branch-menu-category/get-branch-menu-category-by-id-response.dto.js';
 import { GetBranchMenuCategoryByIdQuery } from '../../../application/queries/get-branch-menu-category-by-id/get-branch-menu-category-by-id.query.js';
 
 @ApiTags('Branch Menu Categories')

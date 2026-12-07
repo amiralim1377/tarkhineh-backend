@@ -29,12 +29,12 @@ import {
   ApiProblemUnauthorizedResponse,
 } from '../../../../../shared/presentation/http/api-problem-response.decorator.js';
 import { CreateBranchMenuItemCommand } from '../../../application/commands/create-branch-menu-item/create-branch-menu-item.command.js';
-import { CreateBranchMenuItemDto } from '../dto/create-branch-menu-item.dto.js';
-import { CreateBranchMenuItemResponseDto } from '../dto/create-branch-menu-item-response.dto.js';
-import { BranchMenuItemParamsDto } from '../dto/branch-menu-item-params.dto.js';
+import { CreateBranchMenuItemDto } from '../dto/branch-menu-item/create-branch-menu-item.dto.js';
+import { CreateBranchMenuItemResponseDto } from '../dto/branch-menu-item/create-branch-menu-item-response.dto.js';
+import { BranchMenuItemParamsDto } from '../dto/branch-menu-item/branch-menu-item-params.dto.js';
 import { ChangeBranchMenuItemPriceOverrideCommand } from '../../../application/commands/change-branch-menu-item-price-override/change-branch-menu-item-price-override.command.js';
-import { ChangeBranchMenuItemPriceOverrideDto } from '../dto/change-branch-menu-item-price-override.dto.js';
-import { BranchMenuItemIdParamsDto } from '../dto/branch-menu-item-id-params.dto.js';
+import { ChangeBranchMenuItemPriceOverrideDto } from '../dto/branch-menu-item/change-branch-menu-item-price-override.dto.js';
+import { BranchMenuItemIdParamsDto } from '../dto/branch-menu-item/branch-menu-item-id-params.dto.js';
 import { ClearBranchMenuItemPriceOverrideCommand } from '../../../application/commands/clear-branch-menu-item-price-override/clear-branch-menu-item-price-override.command.js';
 import { ActivateBranchMenuItemCommand } from '../../../application/commands/activate-branch-menu-item/activate-branch-menu-item.command.js';
 import { DeactivateBranchMenuItemCommand } from '../../../application/commands/deactivate-branch-menu-item/deactivate-branch-menu-item.command.js';

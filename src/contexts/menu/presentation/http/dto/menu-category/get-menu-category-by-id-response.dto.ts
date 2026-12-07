@@ -1,9 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { MenuCategoryReadModel } from '../../../application/queries/menu-category.read-model.js';
+import type { MenuCategoryReadModel } from '../../../../application/queries/menu-category.read-model.js';
 import {
   MENU_CATEGORY_STATUS,
   type MenuCategoryStatus,
-} from '../../../domain/types/menu-category-status.js';
+} from '../../../../domain/types/menu-category-status.js';
 
 export class GetMenuCategoryByIdResponseDto {
   @ApiProperty({

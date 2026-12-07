@@ -26,8 +26,8 @@ import type { AuthenticatedPrincipal } from '../../../../identity-access/present
 import { Auth } from '../../../../identity-access/presentation/http/auth/decorators/auth.decorator.js';
 import { AuthType } from '../../../../identity-access/presentation/http/auth/contracts/auth-type.enum.js';
 import { CreateMenuCategoryCommand } from '../../../application/commands/create-menu-category/create-menu-category.command.js';
-import { CreateMenuCategoryDto } from '../dto/create-menu-category.dto.js';
-import { CreateMenuCategoryResponseDto } from '../dto/create-menu-category-response.dto.js';
+import { CreateMenuCategoryDto } from '../dto/menu-category/create-menu-category.dto.js';
+import { CreateMenuCategoryResponseDto } from '../dto/menu-category/create-menu-category-response.dto.js';
 import {
   ApiProblemBadRequestResponse,
   ApiProblemResponse,
@@ -35,20 +35,20 @@ import {
   ApiProblemUnauthorizedResponse,
 } from '../../../../../shared/presentation/http/api-problem-response.decorator.js';
 import { UpdateMenuCategoryCommand } from '../../../application/commands/update-menu-category/update-menu-category.command.js';
-import { UpdateMenuCategoryDto } from '../dto/update-menu-category.dto.js';
-import { ActivateMenuCategoryParamsDto } from '../dto/activate-menu-category-params.dto.js';
+import { UpdateMenuCategoryDto } from '../dto/menu-category/update-menu-category.dto.js';
+import { ActivateMenuCategoryParamsDto } from '../dto/menu-category/activate-menu-category-params.dto.js';
 import { ActivateMenuCategoryCommand } from '../../../application/commands/activate-menu-category/activate-menu-category.command.js';
-import { DeactivateMenuCategoryParamsDto } from '../dto/deactivate-menu-category-params.dto.js';
+import { DeactivateMenuCategoryParamsDto } from '../dto/menu-category/deactivate-menu-category-params.dto.js';
 import { DeactivateMenuCategoryCommand } from '../../../application/commands/deactivate-menu-category/deactivate-menu-category.command.js';
-import { ArchiveMenuCategoryParamsDto } from '../dto/archive-menu-category-params.dto.js';
+import { ArchiveMenuCategoryParamsDto } from '../dto/menu-category/archive-menu-category-params.dto.js';
 import { ArchiveMenuCategoryCommand } from '../../../application/commands/archive-menu-category/archive-menu-category.command.js';
-import { RestoreMenuCategoryParamsDto } from '../dto/restore-menu-category-params.dto.js';
+import { RestoreMenuCategoryParamsDto } from '../dto/menu-category/restore-menu-category-params.dto.js';
 import { RestoreMenuCategoryCommand } from '../../../application/commands/restore-menu-category/restore-menu-category.command.js';
-import { GetMenuCategoryByIdResponseDto } from '../dto/get-menu-category-by-id-response.dto.js';
-import { GetMenuCategoryByIdParamsDto } from '../dto/get-menu-category-by-id-params.dto.js';
+import { GetMenuCategoryByIdResponseDto } from '../dto/menu-category/get-menu-category-by-id-response.dto.js';
+import { GetMenuCategoryByIdParamsDto } from '../dto/menu-category/get-menu-category-by-id-params.dto.js';
 import { GetMenuCategoryByIdQuery } from '../../../application/queries/get-menu-category-by-id/get-menu-category-by-id.query.js';
-import { GetMenuCategoriesQueryDto } from '../dto/get-menu-categories-query.dto.js';
-import { GetMenuCategoriesResponseDto } from '../dto/get-menu-categories-response.dto.js';
+import { GetMenuCategoriesQueryDto } from '../dto/menu-category/get-menu-categories-query.dto.js';
+import { GetMenuCategoriesResponseDto } from '../dto/menu-category/get-menu-categories-response.dto.js';
 import { GetMenuCategoriesQuery } from '../../../application/queries/get-menu-categories/get-menu-categories.query.js';
 import { MENU_CATEGORY_STATUS } from '../../../domain/types/menu-category-status.js';
 

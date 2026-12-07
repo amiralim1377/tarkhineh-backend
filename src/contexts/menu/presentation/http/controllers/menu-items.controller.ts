@@ -32,23 +32,23 @@ import {
   ApiProblemUnauthorizedResponse,
 } from '../../../../../shared/presentation/http/api-problem-response.decorator.js';
 import { CreateMenuItemCommand } from '../../../application/commands/create-menu-item/create-menu-item.command.js';
-import { CreateMenuItemDto } from '../dto/create-menu-item.dto.js';
-import { CreateMenuItemResponseDto } from '../dto/create-menu-item-response.dto.js';
-import { UpdateMenuItemDto } from '../dto/update-menu-item.dto.js';
+import { CreateMenuItemDto } from '../dto/menu-item/create-menu-item.dto.js';
+import { CreateMenuItemResponseDto } from '../dto/menu-item/create-menu-item-response.dto.js';
+import { UpdateMenuItemDto } from '../dto/menu-item/update-menu-item.dto.js';
 import { UpdateMenuItemCommand } from '../../../application/commands/update-menu-item/update-menu-item.command.js';
 import { ChangeMenuItemBasePriceCommand } from '../../../application/commands/change-menu-item-base-price/change-menu-item-base-price.command.js';
-import { ChangeMenuItemBasePriceDto } from '../dto/change-menu-item-base-price.dto.js';
+import { ChangeMenuItemBasePriceDto } from '../dto/menu-item/change-menu-item-base-price.dto.js';
 import { ActivateMenuItemCommand } from '../../../application/commands/activate-menu-item/activate-menu-item.command.js';
-import { ActivateMenuItemParamsDto } from '../dto/activate-menu-item-params.dto.js';
+import { ActivateMenuItemParamsDto } from '../dto/menu-item/activate-menu-item-params.dto.js';
 import { ArchiveMenuItemCommand } from '../../../application/commands/archive-menu-item/archive-menu-item.command.js';
-import { ArchiveMenuItemParamsDto } from '../dto/archive-menu-item-params.dto.js';
+import { ArchiveMenuItemParamsDto } from '../dto/menu-item/archive-menu-item-params.dto.js';
 import { RestoreMenuItemCommand } from '../../../application/commands/restore-menu-item/restore-menu-item.command.js';
-import { RestoreMenuItemParamsDto } from '../dto/restore-menu-item-params.dto.js';
+import { RestoreMenuItemParamsDto } from '../dto/menu-item/restore-menu-item-params.dto.js';
 import { GetMenuItemByIdQuery } from '../../../application/queries/get-menu-item-by-id/get-menu-item-by-id.query.js';
-import { GetMenuItemByIdParamsDto } from '../dto/get-menu-item-by-id-params.dto.js';
-import { GetMenuItemByIdResponseDto } from '../dto/get-menu-item-by-id-response.dto.js';
-import { GetMenuItemsResponseDto } from '../dto/get-menu-items-response.dto.js';
-import { GetMenuItemsQueryDto } from '../dto/get-menu-items-query.dto.js';
+import { GetMenuItemByIdParamsDto } from '../dto/menu-item/get-menu-item-by-id-params.dto.js';
+import { GetMenuItemByIdResponseDto } from '../dto/menu-item/get-menu-item-by-id-response.dto.js';
+import { GetMenuItemsResponseDto } from '../dto/menu-item/get-menu-items-response.dto.js';
+import { GetMenuItemsQueryDto } from '../dto/menu-item/get-menu-items-query.dto.js';
 import { GetMenuItemsQuery } from '../../../application/queries/get-menu-items/get-menu-items.query.js';
 import { MENU_ITEM_STATUS } from '../../../domain/types/menu-item-status.js';
 

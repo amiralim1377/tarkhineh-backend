@@ -7,11 +7,11 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
-import { OffsetPaginationQueryDto } from '../../../../../shared/presentation/http/dto/offset-pagination-query.dto.js';
+import { OffsetPaginationQueryDto } from '../../../../../../shared/presentation/http/dto/offset-pagination-query.dto.js';
 import {
   MENU_CATEGORY_STATUS,
   type MenuCategoryStatus,
-} from '../../../domain/types/menu-category-status.js';
+} from '../../../../domain/types/menu-category-status.js';
 
 export class GetBranchMenuCategoriesQueryDto extends OffsetPaginationQueryDto {
   @ApiPropertyOptional({

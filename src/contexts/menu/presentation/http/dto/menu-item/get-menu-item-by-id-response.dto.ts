@@ -1,11 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-import type { MenuItemReadModel } from '../../../application/queries/menu-item.read-model.js';
+import type { MenuItemReadModel } from '../../../../application/queries/menu-item.read-model.js';
 
 import {
   MENU_ITEM_STATUS,
   type MenuItemStatus,
-} from '../../../domain/types/menu-item-status.js';
+} from '../../../../domain/types/menu-item-status.js';
 
 export class GetMenuItemByIdResponseDto {
   @ApiProperty({

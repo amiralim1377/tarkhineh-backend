@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { GetMenuItemsResult } from '../../../application/queries/get-menu-items/get-menu-items.query.js';
+import type { GetMenuItemsResult } from '../../../../application/queries/get-menu-items/get-menu-items.query.js';
 import { GetMenuItemByIdResponseDto } from './get-menu-item-by-id-response.dto.js';
-import { PaginationResponseDto } from '../../../../../shared/presentation/http/dto/pagination-response.dto.js';
+import { PaginationResponseDto } from '../../../../../../shared/presentation/http/dto/pagination-response.dto.js';
 
 export class GetMenuItemsResponseDto {
   @ApiProperty({

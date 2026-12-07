@@ -2,17 +2,17 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
-import { OffsetPaginationQueryDto } from '../../../../../shared/presentation/http/dto/offset-pagination-query.dto.js';
+import { OffsetPaginationQueryDto } from '../../../../../../shared/presentation/http/dto/offset-pagination-query.dto.js';
 
 import {
   BRANCH_MENU_ITEM_STATUS,
   type BranchMenuItemStatus,
-} from '../../../domain/types/branch-menu-item-status.js';
+} from '../../../../domain/types/branch-menu-item-status.js';
 
 import {
   BRANCH_MENU_ITEM_AVAILABILITY,
   type BranchMenuItemAvailability,
-} from '../../../domain/types/branch-menu-item-availability.js';
+} from '../../../../domain/types/branch-menu-item-availability.js';
 
 export class GetBranchMenuItemsQueryDto extends OffsetPaginationQueryDto {
   @ApiPropertyOptional({

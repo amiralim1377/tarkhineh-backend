@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { CreateBranchMenuItemResult } from '../../../application/commands/create-branch-menu-item/create-branch-menu-item.command.js';
+import type { CreateBranchMenuItemResult } from '../../../../application/commands/create-branch-menu-item/create-branch-menu-item.command.js';
 
 export class CreateBranchMenuItemResponseDto {
   @ApiProperty({

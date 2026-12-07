@@ -1,17 +1,16 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
-
-import { OffsetPaginationQueryDto } from '../../../../../shared/presentation/http/dto/offset-pagination-query.dto.js';
+import { OffsetPaginationQueryDto } from '../../../../../../shared/presentation/http/dto/offset-pagination-query.dto.js';
 import {
-  MENU_CATEGORY_STATUS,
-  type MenuCategoryStatus,
-} from '../../../domain/types/menu-category-status.js';
+  MENU_ITEM_STATUS,
+  type MenuItemStatus,
+} from '../../../../domain/types/menu-item-status.js';
 
-export class GetMenuCategoriesQueryDto extends OffsetPaginationQueryDto {
+export class GetMenuItemsQueryDto extends OffsetPaginationQueryDto {
   @ApiPropertyOptional({
     description:
-      'Filter categories by branch ID. Use the literal "null" for organization-owned categories.',
+      'Filter menu items by branch ID. Use the literal "null" for organization-owned menu items.',
     format: 'uuid',
     nullable: true,
   })
@@ -27,15 +26,15 @@ export class GetMenuCategoriesQueryDto extends OffsetPaginationQueryDto {
   ownerBranchId?: string | null;
 
   @ApiPropertyOptional({
-    description: 'Filter categories by their status.',
-    enum: Object.values(MENU_CATEGORY_STATUS),
+    description: 'Filter menu items by their status.',
+    enum: Object.values(MENU_ITEM_STATUS),
   })
   @IsOptional()
-  @IsIn(Object.values(MENU_CATEGORY_STATUS))
-  status?: MenuCategoryStatus;
+  @IsIn(Object.values(MENU_ITEM_STATUS))
+  status?: MenuItemStatus;
 
   @ApiPropertyOptional({
-    description: 'Search in Persian and English category names.',
+    description: 'Search in Persian and English menu item names.',
     maxLength: 100,
   })
   @Transform(({ value }) =>

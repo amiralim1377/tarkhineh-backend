@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { CreateMenuItemResult } from '../../../application/commands/create-menu-item/create-menu-item.command.js';
+import type { CreateMenuItemResult } from '../../../../application/commands/create-menu-item/create-menu-item.command.js';
 
 export class CreateMenuItemResponseDto {
   @ApiProperty({

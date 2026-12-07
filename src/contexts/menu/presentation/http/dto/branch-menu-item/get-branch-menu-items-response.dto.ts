@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { GetBranchMenuItemsResult } from '../../../application/queries/get-branch-menu-items/get-branch-menu-items.query.js';
+import type { GetBranchMenuItemsResult } from '../../../../application/queries/get-branch-menu-items/get-branch-menu-items.query.js';
 import { BranchMenuItemReadResponseDto } from './branch-menu-item-read-response.dto.js';
-import { PaginationResponseDto } from '../../../../../shared/presentation/http/dto/pagination-response.dto.js';
+import { PaginationResponseDto } from '../../../../../../shared/presentation/http/dto/pagination-response.dto.js';
 
 export class GetBranchMenuItemsResponseDto {
   @ApiProperty({

@@ -1,17 +1,17 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { BranchMenuItemReadModel } from '../../../application/queries/branch-menu-item.read-model.js';
+import type { BranchMenuItemReadModel } from '../../../../application/queries/branch-menu-item.read-model.js';
 import {
   BRANCH_MENU_ITEM_STATUS,
   type BranchMenuItemStatus,
-} from '../../../domain/types/branch-menu-item-status.js';
+} from '../../../../domain/types/branch-menu-item-status.js';
 import {
   BRANCH_MENU_ITEM_AVAILABILITY,
   type BranchMenuItemAvailability,
-} from '../../../domain/types/branch-menu-item-availability.js';
+} from '../../../../domain/types/branch-menu-item-availability.js';
 import {
   MENU_ITEM_STATUS,
   type MenuItemStatus,
-} from '../../../domain/types/menu-item-status.js';
+} from '../../../../domain/types/menu-item-status.js';
 
 export class BranchMenuItemDetailsResponseDto {
   @ApiProperty({
