@@ -8,13 +8,12 @@ export class BranchMenuItemCategoryAlreadyAssignedDomainError extends DomainErro
   override readonly code = BRANCH_MENU_ITEM_CATEGORY_CODE.ALREADY_ASSIGNED;
 
   constructor(
-    organizationId: string,
     branchId: string,
     branchMenuItemId: string,
     branchMenuCategoryId: string,
   ) {
     super(
-      `Menu item "${branchMenuItemId}" is already assigned to menu category "${branchMenuCategoryId}" in branch "${branchId}" of organization "${organizationId}".`,
+      `Menu item "${branchMenuItemId}" is already assigned to menu category "${branchMenuCategoryId}" in branch "${branchId}".`,
     );
   }
 }

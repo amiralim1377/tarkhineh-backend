@@ -1,9 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '../../../../generated/prisma/client.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
+
 import type { BranchMenuItemCategoryPort } from '../../application/ports/branch-menu-item-category.port.js';
 import type { BranchMenuItemCategory } from '../../domain/entities/branch-menu-item-category.js';
-import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
+
+import { BranchMenuItemCategoryAlreadyAssignedDomainError } from '../../domain/errors/branch-menu-item-category-already-assigned.domain-error.js';
+
 import { PrismaBranchMenuItemCategoryMapper } from './mappers/prisma-branch-menu-item-category.mapper.js';
 
 type BranchMenuItemCategoryPrismaClient = Pick<
@@ -34,13 +38,6 @@ export class PrismaBranchMenuItemCategoryRepository implements BranchMenuItemCat
         },
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw error;
-      }
-
       throw normalizePrismaError(error);
     }
 
@@ -69,13 +66,6 @@ export class PrismaBranchMenuItemCategoryRepository implements BranchMenuItemCat
         },
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw error;
-      }
-
       throw normalizePrismaError(error);
     }
 
@@ -94,13 +84,16 @@ export class PrismaBranchMenuItemCategoryRepository implements BranchMenuItemCat
         data,
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw error;
+      // 1. Handle duplicate branch menu item category assignment.
+      if (this.isBranchMenuItemCategoryUniqueConstraintViolation(error)) {
+        throw new BranchMenuItemCategoryAlreadyAssignedDomainError(
+          assignment.branchId,
+          assignment.branchMenuItemId,
+          assignment.branchMenuCategoryId,
+        );
       }
 
+      // 2. Normalize other Prisma errors.
       throw normalizePrismaError(error);
     }
   }
@@ -121,13 +114,6 @@ export class PrismaBranchMenuItemCategoryRepository implements BranchMenuItemCat
         },
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw error;
-      }
-
       throw normalizePrismaError(error);
     }
   }
@@ -146,14 +132,41 @@ export class PrismaBranchMenuItemCategoryRepository implements BranchMenuItemCat
         },
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw error;
-      }
-
       throw normalizePrismaError(error);
     }
+  }
+
+  private isBranchMenuItemCategoryUniqueConstraintViolation(
+    error: unknown,
+  ): boolean {
+    if (
+      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+      error.code !== 'P2002'
+    ) {
+      return false;
+    }
+
+    const target = error.meta?.target;
+
+    if (Array.isArray(target)) {
+      const fields = target.map((field) => String(field).toLowerCase());
+
+      return (
+        fields.length === 2 &&
+        fields.includes('branchmenuitemid') &&
+        fields.includes('branchmenucategoryid')
+      );
+    }
+
+    if (typeof target === 'string') {
+      const normalizedTarget = target.toLowerCase();
+
+      return (
+        normalizedTarget.includes('branchmenuitemid') &&
+        normalizedTarget.includes('branchmenucategoryid')
+      );
+    }
+
+    return false;
   }
 }
