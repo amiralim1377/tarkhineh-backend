@@ -1,0 +1,134 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Clock } from '../../../../../shared/application/ports/clock.port.js';
+import { Cart } from '../../../domain/entities/cart.js';
+import { CartMenuItemNotAvailableError } from '../../errors/cart-menu-item-not-available.error.js';
+import { GuestCartSessionInvalidError } from '../../errors/guest-cart-session-invalid.error.js';
+import type {
+  CartMenuOffering,
+  CartMenuReadPort,
+} from '../../ports/cart-menu-read.port.js';
+import type { CartUnitOfWork } from '../../ports/cart-unit-of-work.port.js';
+import type { CartRepository } from '../../ports/cart.repository.js';
+import type { GuestCartSessionRepository } from '../../ports/guest-cart-session.repository.js';
+import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
+import { ChangeCartItemQuantityCommand } from './change-cart-item-quantity.command.js';
+import { ChangeCartItemQuantityHandler } from './change-cart-item-quantity.handler.js';
+
+function createOffering(
+  overrides: Partial<CartMenuOffering> = {},
+): CartMenuOffering {
+  return {
+    branchMenuItemId: 'bmi-1',
+    menuItemId: 'mi-1',
+    organizationId: 'org-1',
+    branchId: 'branch-1',
+    isOrganizationActive: true,
+    isBranchActive: true,
+    isBranchMenuItemActive: true,
+    isMenuItemActive: true,
+    isAvailable: true,
+    nameFa: 'کباب',
+    nameEn: 'Kebab',
+    imageId: null,
+    effectivePriceInToman: 200_000,
+    ...overrides,
+  };
+}
+
+describe('ChangeCartItemQuantityHandler', () => {
+  const clock: Clock = { now: () => new Date('2026-12-08T12:00:00.000Z') };
+
+  function createSut(offering: CartMenuOffering) {
+    const cart = Cart.create({
+      owner: { type: 'CUSTOMER', customerId: 'customer-1' },
+    });
+    const added = cart.addItem({
+      branchId: 'branch-1',
+      branchMenuItemId: 'bmi-1',
+      quantity: 3,
+    });
+
+    const cartRepository: CartRepository = {
+      findById: vi.fn(),
+      findActiveByOwner: vi.fn().mockResolvedValue(cart),
+      save: vi.fn(),
+      update: vi.fn().mockResolvedValue(undefined),
+    };
+    const guestCartSessionRepository: GuestCartSessionRepository = {
+      findByTokenHash: vi.fn(),
+      create: vi.fn(),
+      touchLastUsed: vi.fn(),
+      revoke: vi.fn(),
+      revokeByGuestId: vi.fn(),
+    };
+    const unitOfWork: CartUnitOfWork = {
+      execute: async (op) => op({ cartRepository, guestCartSessionRepository }),
+    };
+    const menuReadPort: CartMenuReadPort = {
+      findOfferingById: vi.fn().mockResolvedValue(offering),
+      findOfferingsByIds: vi
+        .fn()
+        .mockResolvedValue(new Map([['bmi-1', offering]])),
+      findBranchSummary: vi.fn().mockResolvedValue(null),
+    };
+
+    const handler = new ChangeCartItemQuantityHandler(
+      unitOfWork,
+      menuReadPort,
+      clock,
+      new CartReadModelAssembler(menuReadPort),
+    );
+
+    return { handler, cart, itemId: added.id, cartRepository };
+  }
+
+  it('rejects NEW_GUEST actors', async () => {
+    const { handler, itemId } = createSut(createOffering());
+
+    await expect(
+      handler.execute(
+        new ChangeCartItemQuantityCommand({
+          actor: { type: 'NEW_GUEST' },
+          cartItemId: itemId,
+          quantity: 2,
+        }),
+      ),
+    ).rejects.toThrow(GuestCartSessionInvalidError);
+  });
+
+  it('allows decreasing quantity even when an item became unavailable', async () => {
+    const { handler, itemId, cart } = createSut(
+      createOffering({ isAvailable: false }),
+    );
+
+    const result = await handler.execute(
+      new ChangeCartItemQuantityCommand({
+        actor: { type: 'CUSTOMER', customerId: 'customer-1' },
+        cartItemId: itemId,
+        quantity: 1,
+      }),
+    );
+
+    expect(cart.items[0].quantity).toBe(1);
+    expect(result.items[0].isOrderable).toBe(false);
+    expect(result.items[0].unavailableReason).toBe('ITEM_UNAVAILABLE');
+  });
+
+  it('rejects increasing quantity when an item became unavailable', async () => {
+    const { handler, itemId, cartRepository } = createSut(
+      createOffering({ isAvailable: false }),
+    );
+
+    await expect(
+      handler.execute(
+        new ChangeCartItemQuantityCommand({
+          actor: { type: 'CUSTOMER', customerId: 'customer-1' },
+          cartItemId: itemId,
+          quantity: 5,
+        }),
+      ),
+    ).rejects.toThrow(CartMenuItemNotAvailableError);
+
+    expect(cartRepository.update).not.toHaveBeenCalled();
+  });
+});

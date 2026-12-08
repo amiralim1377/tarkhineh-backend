@@ -1,0 +1,98 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { CqrsModule } from '@nestjs/cqrs';
+import { PrismaModule } from '../../prisma/prisma.module.js';
+import { SharedModule } from '../../shared/shared.module.js';
+import { IdentityAccessModule } from '../identity-access/identity-access.module.js';
+import { MenuModule } from '../menu/menu.module.js';
+import { AddCartItemHandler } from './application/commands/add-cart-item/add-cart-item.handler.js';
+import { ChangeCartItemQuantityHandler } from './application/commands/change-cart-item-quantity/change-cart-item-quantity.handler.js';
+import { ClaimGuestCartHandler } from './application/commands/claim-guest-cart/claim-guest-cart.handler.js';
+import { ClearCartHandler } from './application/commands/clear-cart/clear-cart.handler.js';
+import { ExpireCartHandler } from './application/commands/expire-cart/expire-cart.handler.js';
+import { MarkCartAbandonedHandler } from './application/commands/mark-cart-abandoned/mark-cart-abandoned.handler.js';
+import { MergeGuestCartHandler } from './application/commands/merge-guest-cart/merge-guest-cart.handler.js';
+import { RemoveCartItemHandler } from './application/commands/remove-cart-item/remove-cart-item.handler.js';
+import { ReplaceCartHandler } from './application/commands/replace-cart/replace-cart.handler.js';
+import { CART_MENU_READ_PORT } from './application/ports/cart-menu-read.port.js';
+import { CART_UNIT_OF_WORK } from './application/ports/cart-unit-of-work.port.js';
+import { CART_REPOSITORY } from './application/ports/cart.repository.js';
+import {
+  GUEST_CART_SESSION_POLICY,
+  type GuestCartSessionPolicy,
+} from './application/ports/guest-cart-session-policy.port.js';
+import { GUEST_CART_SESSION_REPOSITORY } from './application/ports/guest-cart-session.repository.js';
+import { GetActiveCartHandler } from './application/queries/get-active-cart/get-active-cart.handler.js';
+import { GetCartByIdHandler } from './application/queries/get-cart-by-id/get-cart-by-id.handler.js';
+import { CartReadModelAssembler } from './application/services/cart-read-model.assembler.js';
+import { GuestCartSessionAuthenticator } from './application/services/guest-cart-session-authenticator.service.js';
+import { MenuContextCartMenuReadAdapter } from './infrastructure/menu/menu-context-cart-menu-read.adapter.js';
+import { PrismaCartRepository } from './infrastructure/persistence/prisma-cart.repository.js';
+import { PrismaCartUnitOfWork } from './infrastructure/persistence/prisma-cart.unit-of-work.js';
+import { PrismaGuestCartSessionRepository } from './infrastructure/persistence/prisma-guest-cart-session.repository.js';
+import { CartActorResolver } from './presentation/http/auth/cart-actor.resolver.js';
+import { CartController } from './presentation/http/controllers/cart.controller.js';
+
+@Module({
+  imports: [
+    ConfigModule,
+    CqrsModule,
+    PrismaModule,
+    SharedModule,
+    IdentityAccessModule,
+    MenuModule,
+  ],
+  controllers: [CartController],
+  providers: [
+    // Application services
+    CartReadModelAssembler,
+    GuestCartSessionAuthenticator,
+
+    // Presentation helpers
+    CartActorResolver,
+
+    // Command handlers
+    AddCartItemHandler,
+    ChangeCartItemQuantityHandler,
+    RemoveCartItemHandler,
+    ClearCartHandler,
+    ClaimGuestCartHandler,
+    MergeGuestCartHandler,
+    ReplaceCartHandler,
+    MarkCartAbandonedHandler,
+    ExpireCartHandler,
+
+    // Query handlers
+    GetActiveCartHandler,
+    GetCartByIdHandler,
+
+    // Ports & adapters
+    {
+      provide: CART_REPOSITORY,
+      useClass: PrismaCartRepository,
+    },
+    {
+      provide: GUEST_CART_SESSION_REPOSITORY,
+      useClass: PrismaGuestCartSessionRepository,
+    },
+    {
+      provide: CART_UNIT_OF_WORK,
+      useClass: PrismaCartUnitOfWork,
+    },
+    {
+      provide: CART_MENU_READ_PORT,
+      useClass: MenuContextCartMenuReadAdapter,
+    },
+    {
+      provide: GUEST_CART_SESSION_POLICY,
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService): GuestCartSessionPolicy => ({
+        ttlSeconds: configService.getOrThrow<number>(
+          'GUEST_CART_SESSION_TTL_SECONDS',
+        ),
+      }),
+    },
+  ],
+  exports: [],
+})
+export class CartModule {}

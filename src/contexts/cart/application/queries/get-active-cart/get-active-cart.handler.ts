@@ -1,0 +1,58 @@
+import { Inject } from '@nestjs/common';
+import { QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
+import {
+  CLOCK,
+  type Clock,
+} from '../../../../../shared/application/ports/clock.port.js';
+import {
+  CART_REPOSITORY,
+  type CartRepository,
+} from '../../ports/cart.repository.js';
+import {
+  GUEST_CART_SESSION_REPOSITORY,
+  type GuestCartSessionRepository,
+} from '../../ports/guest-cart-session.repository.js';
+import { toCartOwner } from '../../services/cart-actor.types.js';
+import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
+import type { CartReadModel } from '../cart.read-model.js';
+import { GetActiveCartQuery } from './get-active-cart.query.js';
+
+@QueryHandler(GetActiveCartQuery)
+export class GetActiveCartHandler
+  implements IQueryHandler<GetActiveCartQuery, CartReadModel>
+{
+  constructor(
+    @Inject(CART_REPOSITORY)
+    private readonly cartRepository: CartRepository,
+    @Inject(GUEST_CART_SESSION_REPOSITORY)
+    private readonly guestCartSessionRepository: GuestCartSessionRepository,
+    @Inject(CLOCK)
+    private readonly clock: Clock,
+    private readonly assembler: CartReadModelAssembler,
+  ) {}
+
+  async execute(query: GetActiveCartQuery): Promise<CartReadModel> {
+    const { actor } = query.input;
+
+    if (actor.type === 'NEW_GUEST') {
+      return this.assembler.createEmpty('GUEST');
+    }
+
+    const cart = await this.cartRepository.findActiveByOwner(
+      toCartOwner(actor),
+    );
+
+    if (actor.type === 'GUEST') {
+      await this.guestCartSessionRepository.touchLastUsed(
+        actor.sessionId,
+        this.clock.now(),
+      );
+    }
+
+    if (!cart) {
+      return this.assembler.createEmpty(actor.type);
+    }
+
+    return this.assembler.assemble(cart);
+  }
+}

@@ -119,6 +119,8 @@ import { GetPublicBranchMenuHandler } from './application/queries/get-public-bra
 import { GetPublicBranchMenuCategoryItemsHandler } from './application/queries/get-public-branch-menu-category-items/get-public-branch-menu-category-items.handler.js';
 import { PUBLIC_MENU_READ_PORT } from './application/ports/public-menu-read.port.js';
 import { PrismaPublicMenuReadRepository } from './infrastructure/persistence/prisma-public-menu-read.repository.js';
+import { PUBLIC_BRANCH_MENU_ITEM_LOOKUP } from './contracts/public-branch-menu-item-lookup.contract.js';
+import { PrismaPublicBranchMenuItemLookupRepository } from './infrastructure/persistence/prisma-public-branch-menu-item-lookup.repository.js';
 @Module({
   imports: [CqrsModule, PrismaModule, AccessControlModule, SharedModule],
   controllers: [
@@ -346,7 +348,11 @@ import { PrismaPublicMenuReadRepository } from './infrastructure/persistence/pri
       provide: PUBLIC_MENU_READ_PORT,
       useClass: PrismaPublicMenuReadRepository,
     },
+    {
+      provide: PUBLIC_BRANCH_MENU_ITEM_LOOKUP,
+      useClass: PrismaPublicBranchMenuItemLookupRepository,
+    },
   ],
-  exports: [],
+  exports: [PUBLIC_BRANCH_MENU_ITEM_LOOKUP],
 })
 export class MenuModule {}
