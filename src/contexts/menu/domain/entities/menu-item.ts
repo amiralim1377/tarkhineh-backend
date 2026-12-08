@@ -9,17 +9,18 @@ import {
   InvalidMenuItemDataError,
   MENU_ITEM_CODE,
 } from '../errors/invalid-menu-item.error.js';
+import { MenuItemNotArchivedError } from '../errors/menu-item-not-archived.error.js';
 
 export interface MenuItemProps {
   id: UniqueId;
   organizationId: string;
+  ownerBranchId: string | null;
   nameFa: string;
   nameEn: string | null;
   descriptionFa: string | null;
   descriptionEn: string | null;
   imageId: string | null;
   basePrice: MenuPrice;
-  categoryIds: string[];
   status: MenuItemStatus;
   createdAt: Date;
   updatedAt: Date;
@@ -28,25 +29,25 @@ export interface MenuItemProps {
 export interface CreateMenuItemInput {
   id?: string;
   organizationId: string;
+  ownerBranchId?: string | null;
   nameFa: string;
   nameEn?: string | null;
   descriptionFa?: string | null;
   descriptionEn?: string | null;
   imageId?: string | null;
   basePriceInToman: number;
-  categoryIds?: string[];
 }
 
 export interface ReconstituteMenuItemInput {
   id: string;
   organizationId: string;
+  ownerBranchId: string | null;
   nameFa: string;
   nameEn: string | null;
   descriptionFa: string | null;
   descriptionEn: string | null;
   imageId: string | null;
   basePriceInToman: number;
-  categoryIds: string[];
   status: MenuItemStatus;
   createdAt: Date;
   updatedAt: Date;
@@ -63,13 +64,13 @@ export interface UpdateMenuItemInput {
 export class MenuItem extends Entity<UniqueId> {
   private readonly _id: UniqueId;
   private readonly _organizationId: string;
+  private readonly _ownerBranchId: string | null;
   private _nameFa: string;
   private _nameEn: string | null;
   private _descriptionFa: string | null;
   private _descriptionEn: string | null;
   private _imageId: string | null;
   private _basePrice: MenuPrice;
-  private _categoryIds: string[];
   private _status: MenuItemStatus;
   private readonly _createdAt: Date;
   private _updatedAt: Date;
@@ -78,40 +79,42 @@ export class MenuItem extends Entity<UniqueId> {
     super(props.id);
     this._id = props.id;
     this._organizationId = props.organizationId;
+    this._ownerBranchId = props.ownerBranchId;
     this._nameFa = props.nameFa;
     this._nameEn = props.nameEn;
     this._descriptionFa = props.descriptionFa;
     this._descriptionEn = props.descriptionEn;
     this._imageId = props.imageId;
     this._basePrice = props.basePrice;
-    this._categoryIds = [...props.categoryIds];
     this._status = props.status;
     this._createdAt = new Date(props.createdAt);
     this._updatedAt = new Date(props.updatedAt);
   }
 
-  // Create
+  // Factory methods
 
   static create(input: CreateMenuItemInput): MenuItem {
-    if (input.id !== undefined && !input.id.trim()) {
+    const id = input.id?.trim();
+
+    if (input.id !== undefined && !id) {
       throw new InvalidMenuItemDataError(
         MENU_ITEM_CODE.ID_REQUIRED,
-        'Menu item ID cannot be empty.',
+        'Menu item ID is required.',
       );
     }
 
     const now = new Date();
 
     const props: MenuItemProps = {
-      id: new UniqueId(input.id),
+      id: new UniqueId(id),
       organizationId: input.organizationId.trim(),
+      ownerBranchId: this.normalizeOwnerBranchId(input.ownerBranchId),
       nameFa: input.nameFa.trim(),
       nameEn: this.normalizeOptionalText(input.nameEn),
       descriptionFa: this.normalizeOptionalText(input.descriptionFa),
       descriptionEn: this.normalizeOptionalText(input.descriptionEn),
       imageId: this.normalizeOptionalText(input.imageId),
       basePrice: MenuPrice.create(input.basePriceInToman),
-      categoryIds: (input.categoryIds ?? []).map((id) => id.trim()),
       status: MENU_ITEM_STATUS.DRAFT,
       createdAt: now,
       updatedAt: now,
@@ -122,9 +125,10 @@ export class MenuItem extends Entity<UniqueId> {
     return new MenuItem(props);
   }
 
-  // Reconstitute
   static reconstitute(input: ReconstituteMenuItemInput): MenuItem {
-    if (!input.id?.trim()) {
+    const id = input.id?.trim();
+
+    if (!id) {
       throw new InvalidMenuItemDataError(
         MENU_ITEM_CODE.ID_REQUIRED,
         'Menu item ID is required.',
@@ -132,15 +136,15 @@ export class MenuItem extends Entity<UniqueId> {
     }
 
     const props: MenuItemProps = {
-      id: new UniqueId(input.id),
+      id: new UniqueId(id),
       organizationId: input.organizationId.trim(),
+      ownerBranchId: this.normalizeOwnerBranchId(input.ownerBranchId),
       nameFa: input.nameFa.trim(),
       nameEn: this.normalizeOptionalText(input.nameEn),
       descriptionFa: this.normalizeOptionalText(input.descriptionFa),
       descriptionEn: this.normalizeOptionalText(input.descriptionEn),
       imageId: this.normalizeOptionalText(input.imageId),
       basePrice: MenuPrice.create(input.basePriceInToman),
-      categoryIds: [...input.categoryIds].map((id) => id.trim()),
       status: input.status,
       createdAt: input.createdAt,
       updatedAt: input.updatedAt,
@@ -161,6 +165,13 @@ export class MenuItem extends Entity<UniqueId> {
       );
     }
 
+    if (props.ownerBranchId !== null && !props.ownerBranchId.trim()) {
+      throw new InvalidMenuItemDataError(
+        MENU_ITEM_CODE.OWNER_BRANCH_ID_INVALID,
+        'Owner branch ID cannot be empty.',
+      );
+    }
+
     if (!props.nameFa.trim()) {
       throw new InvalidMenuItemDataError(
         MENU_ITEM_CODE.NAME_FA_REQUIRED,
@@ -170,22 +181,6 @@ export class MenuItem extends Entity<UniqueId> {
 
     if (!(props.basePrice instanceof MenuPrice)) {
       throw new TypeError('Menu item base price must be a MenuPrice.');
-    }
-
-    for (const categoryId of props.categoryIds) {
-      if (!categoryId.trim()) {
-        throw new InvalidMenuItemDataError(
-          MENU_ITEM_CODE.CATEGORY_ID_REQUIRED,
-          'Category ID is required.',
-        );
-      }
-    }
-
-    if (new Set(props.categoryIds).size !== props.categoryIds.length) {
-      throw new InvalidMenuItemDataError(
-        MENU_ITEM_CODE.CATEGORY_ID_ALREADY_ASSIGNED,
-        'Duplicate category IDs are not allowed.',
-      );
     }
 
     if (!Object.values(MENU_ITEM_STATUS).includes(props.status)) {
@@ -199,24 +194,17 @@ export class MenuItem extends Entity<UniqueId> {
       !(props.createdAt instanceof Date) ||
       Number.isNaN(props.createdAt.getTime()) ||
       !(props.updatedAt instanceof Date) ||
-      Number.isNaN(props.updatedAt.getTime())
+      Number.isNaN(props.updatedAt.getTime()) ||
+      props.createdAt.getTime() > props.updatedAt.getTime()
     ) {
       throw new InvalidMenuItemDataError(
         MENU_ITEM_CODE.TIMESTAMPS_INVALID,
         'Menu item timestamps are invalid.',
       );
     }
-
-    if (
-      props.status === MENU_ITEM_STATUS.ACTIVE &&
-      props.categoryIds.length === 0
-    ) {
-      throw new InvalidMenuItemDataError(
-        MENU_ITEM_CODE.CATEGORY_REQUIRED_FOR_ACTIVE_ITEM,
-        'Active menu item must have at least one category.',
-      );
-    }
   }
+
+  // Normalization
 
   private static normalizeOptionalText(value?: string | null): string | null {
     if (value === null || value === undefined) {
@@ -227,6 +215,25 @@ export class MenuItem extends Entity<UniqueId> {
 
     return normalized.length > 0 ? normalized : null;
   }
+
+  private static normalizeOwnerBranchId(value?: string | null): string | null {
+    if (value === null || value === undefined) {
+      return null;
+    }
+
+    const normalized = value.trim();
+
+    if (!normalized) {
+      throw new InvalidMenuItemDataError(
+        MENU_ITEM_CODE.OWNER_BRANCH_ID_INVALID,
+        'Owner branch ID cannot be empty.',
+      );
+    }
+
+    return normalized;
+  }
+
+  // Private methods
 
   private assertNotArchived(): void {
     if (this.isArchived()) {
@@ -249,6 +256,10 @@ export class MenuItem extends Entity<UniqueId> {
 
   get organizationId(): string {
     return this._organizationId;
+  }
+
+  get ownerBranchId(): string | null {
+    return this._ownerBranchId;
   }
 
   get nameFa(): string {
@@ -275,10 +286,6 @@ export class MenuItem extends Entity<UniqueId> {
     return this._basePrice;
   }
 
-  get categoryIds(): string[] {
-    return [...this._categoryIds];
-  }
-
   get status(): MenuItemStatus {
     return this._status;
   }
@@ -291,7 +298,17 @@ export class MenuItem extends Entity<UniqueId> {
     return new Date(this._updatedAt);
   }
 
-  // Status Checks
+  // Ownership checks
+
+  isOrganizationOwned(): boolean {
+    return this._ownerBranchId === null;
+  }
+
+  isBranchOwned(): boolean {
+    return this._ownerBranchId !== null;
+  }
+
+  // Status checks
 
   isDraft(): boolean {
     return this._status === MENU_ITEM_STATUS.DRAFT;
@@ -305,7 +322,7 @@ export class MenuItem extends Entity<UniqueId> {
     return this._status === MENU_ITEM_STATUS.ARCHIVED;
   }
 
-  // Behaviors
+  // Domain behaviors
 
   update(input: UpdateMenuItemInput): void {
     this.assertNotArchived();
@@ -376,63 +393,6 @@ export class MenuItem extends Entity<UniqueId> {
     this.touch();
   }
 
-  addCategory(categoryId: string): void {
-    this.assertNotArchived();
-
-    const normalizedCategoryId = categoryId.trim();
-
-    if (!normalizedCategoryId) {
-      throw new InvalidMenuItemDataError(
-        MENU_ITEM_CODE.CATEGORY_ID_REQUIRED,
-        'Category ID is required.',
-      );
-    }
-
-    if (this._categoryIds.includes(normalizedCategoryId)) {
-      throw new InvalidMenuItemDataError(
-        MENU_ITEM_CODE.CATEGORY_ID_ALREADY_ASSIGNED,
-        'Category is already assigned to this menu item.',
-      );
-    }
-
-    this._categoryIds.push(normalizedCategoryId);
-
-    this.touch();
-  }
-
-  removeCategory(categoryId: string): void {
-    this.assertNotArchived();
-
-    const normalizedCategoryId = categoryId.trim();
-
-    if (!normalizedCategoryId) {
-      throw new InvalidMenuItemDataError(
-        MENU_ITEM_CODE.CATEGORY_ID_REQUIRED,
-        'Category ID is required.',
-      );
-    }
-
-    const categoryIndex = this._categoryIds.indexOf(normalizedCategoryId);
-
-    if (categoryIndex === -1) {
-      throw new InvalidMenuItemDataError(
-        MENU_ITEM_CODE.CATEGORY_ID_NOT_ASSIGNED,
-        'Category is not assigned to this menu item.',
-      );
-    }
-
-    if (this.isActive() && this._categoryIds.length === 1) {
-      throw new InvalidMenuItemDataError(
-        MENU_ITEM_CODE.CATEGORY_REQUIRED_FOR_ACTIVE_ITEM,
-        'An active menu item must have at least one category.',
-      );
-    }
-
-    this._categoryIds.splice(categoryIndex, 1);
-
-    this.touch();
-  }
-
   activate(): void {
     if (this.isArchived()) {
       throw new InvalidMenuItemDataError(
@@ -443,13 +403,6 @@ export class MenuItem extends Entity<UniqueId> {
 
     if (this.isActive()) {
       return;
-    }
-
-    if (this._categoryIds.length === 0) {
-      throw new InvalidMenuItemDataError(
-        MENU_ITEM_CODE.CATEGORY_REQUIRED_FOR_ACTIVATION,
-        'Menu item must have at least one category before activation.',
-      );
     }
 
     this._status = MENU_ITEM_STATUS.ACTIVE;
@@ -463,6 +416,16 @@ export class MenuItem extends Entity<UniqueId> {
     }
 
     this._status = MENU_ITEM_STATUS.ARCHIVED;
+
+    this.touch();
+  }
+
+  restore(): void {
+    if (!this.isArchived()) {
+      throw new MenuItemNotArchivedError();
+    }
+
+    this._status = MENU_ITEM_STATUS.DRAFT;
 
     this.touch();
   }

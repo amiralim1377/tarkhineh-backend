@@ -4,12 +4,12 @@ import type { IntegrationTestCleanup } from '../../infrastructure/testing/cleanu
 
 interface CreateMenuCategoryInput {
   organizationId: string;
+  ownerBranchId?: string | null;
   nameFa?: string;
   nameEn?: string | null;
   descriptionFa?: string | null;
   descriptionEn?: string | null;
   imageId?: string | null;
-  displayOrder?: number;
   status?: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
 }
 
@@ -24,12 +24,12 @@ export class MenuCategoryFactory {
       data: {
         id: randomUUID(),
         organizationId: input.organizationId,
+        ownerBranchId: input.ownerBranchId ?? null,
         nameFa: input.nameFa ?? 'دسته‌بندی تست',
         nameEn: input.nameEn === undefined ? 'Test Category' : input.nameEn,
         descriptionFa: input.descriptionFa ?? null,
         descriptionEn: input.descriptionEn ?? null,
         imageId: input.imageId ?? null,
-        displayOrder: input.displayOrder ?? 0,
         status: input.status ?? 'ACTIVE',
       },
     });

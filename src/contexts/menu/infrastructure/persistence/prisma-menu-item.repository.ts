@@ -6,10 +6,7 @@ import { MenuItem } from '../../domain/entities/menu-item.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import { PrismaMenuItemMapper } from './mappers/prisma-menu-item.mapper.js';
 
-type MenuItemPrismaClient = Pick<
-  Prisma.TransactionClient,
-  'menuItem' | 'menuItemCategory'
->;
+type MenuItemPrismaClient = Pick<Prisma.TransactionClient, 'menuItem'>;
 
 @Injectable()
 export class PrismaMenuItemRepository implements MenuItemPort {
@@ -30,13 +27,6 @@ export class PrismaMenuItemRepository implements MenuItemPort {
           id_organizationId: {
             id: menuItemId,
             organizationId,
-          },
-        },
-        include: {
-          menuItemCategories: {
-            select: {
-              categoryId: true,
-            },
           },
         },
       });
@@ -65,25 +55,11 @@ export class PrismaMenuItemRepository implements MenuItemPort {
       await this.prisma.menuItem.create({
         data,
       });
-
-      if (menuItem.categoryIds.length === 0) {
-        return;
-      }
-
-      await this.prisma.menuItemCategory.createMany({
-        data: menuItem.categoryIds.map((categoryId) => ({
-          organizationId: menuItem.organizationId,
-          menuItemId: menuItem.id,
-          categoryId,
-          displayOrder: 0,
-        })),
-      });
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2034'
       ) {
-        // Write Conflict or Deadlock
         throw error;
       }
 
@@ -95,30 +71,6 @@ export class PrismaMenuItemRepository implements MenuItemPort {
     const data = PrismaMenuItemMapper.toPersistence(menuItem);
 
     try {
-      const existingCategories = await this.prisma.menuItemCategory.findMany({
-        where: {
-          organizationId: menuItem.organizationId,
-          menuItemId: menuItem.id,
-        },
-        select: {
-          categoryId: true,
-        },
-      });
-
-      const existingCategoryIds = new Set(
-        existingCategories.map((item) => item.categoryId),
-      );
-
-      const nextCategoryIds = new Set(menuItem.categoryIds);
-
-      const categoryIdsToRemove = [...existingCategoryIds].filter(
-        (categoryId) => !nextCategoryIds.has(categoryId),
-      );
-
-      const categoryIdsToAdd = [...nextCategoryIds].filter(
-        (categoryId) => !existingCategoryIds.has(categoryId),
-      );
-
       await this.prisma.menuItem.update({
         where: {
           id_organizationId: {
@@ -137,29 +89,6 @@ export class PrismaMenuItemRepository implements MenuItemPort {
           updatedAt: data.updatedAt,
         },
       });
-
-      if (categoryIdsToRemove.length > 0) {
-        await this.prisma.menuItemCategory.deleteMany({
-          where: {
-            organizationId: menuItem.organizationId,
-            menuItemId: menuItem.id,
-            categoryId: {
-              in: categoryIdsToRemove,
-            },
-          },
-        });
-      }
-
-      if (categoryIdsToAdd.length > 0) {
-        await this.prisma.menuItemCategory.createMany({
-          data: categoryIdsToAdd.map((categoryId) => ({
-            organizationId: menuItem.organizationId,
-            menuItemId: menuItem.id,
-            categoryId,
-            displayOrder: 0,
-          })),
-        });
-      }
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&

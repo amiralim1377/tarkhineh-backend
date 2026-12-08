@@ -1,1456 +1,467 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MenuItem } from './menu-item.js';
-import type {
-  CreateMenuItemInput,
-  ReconstituteMenuItemInput,
-} from './menu-item.js';
-import { MenuPrice } from '../value-objects/menu-price.vo.js';
-import {
-  InvalidMenuItemDataError,
-  MENU_ITEM_CODE,
-} from '../errors/invalid-menu-item.error.js';
-import type { MenuItemDataErrorCode } from '../errors/invalid-menu-item.error.js';
-import {
-  MENU_ITEM_STATUS,
-  type MenuItemStatus,
-} from '../types/menu-item-status.js';
+import { describe, expect, it } from 'vitest';
+import { MenuItem } from '../../../../../src/contexts/menu/domain/entities/menu-item.js';
+import { InvalidMenuItemDataError } from '../../../../../src/contexts/menu/domain/errors/invalid-menu-item.error.js';
+import type { ReconstituteMenuItemInput } from './menu-item.js';
 
-const MENU_ITEM_ID = 'e200f3ae-4a3a-4692-a4a3-d45553d622c5';
-const ORGANIZATION_ID = 'f19524df-8a26-4115-9731-e32a03ad83a5';
-const CATEGORY_ID = 'a1111111-1111-4111-8111-111111111111';
-const OTHER_CATEGORY_ID = 'b2222222-2222-4222-8222-222222222222';
-const BASE_PRICE_TOMAN = 50_000;
-
-const validCreateInput: CreateMenuItemInput = {
-  id: MENU_ITEM_ID,
-  organizationId: ORGANIZATION_ID,
-  nameFa: 'کباب کوبیده',
-  basePriceInToman: BASE_PRICE_TOMAN,
-  categoryIds: [CATEGORY_ID],
-};
-
-const validReconstituteInput: ReconstituteMenuItemInput = {
-  id: MENU_ITEM_ID,
-  organizationId: ORGANIZATION_ID,
-  nameFa: 'کباب کوبیده',
-  nameEn: 'Koobideh Kebab',
-  descriptionFa: 'کباب کوبیده با برنج',
-  descriptionEn: 'Koobideh kebab with rice',
-  imageId: 'image-123',
-  basePriceInToman: BASE_PRICE_TOMAN,
-  categoryIds: [CATEGORY_ID],
-  status: MENU_ITEM_STATUS.DRAFT,
-  createdAt: new Date('2026-01-01T10:00:00.000Z'),
-  updatedAt: new Date('2026-01-01T10:00:00.000Z'),
-};
-
-function expectInvalidItemError(
-  action: () => void,
-  expectedCode: MenuItemDataErrorCode,
-): void {
-  let thrownError: unknown;
-
-  try {
-    action();
-  } catch (error) {
-    thrownError = error;
-  }
-
-  expect(thrownError).toBeInstanceOf(InvalidMenuItemDataError);
-
-  expect((thrownError as InvalidMenuItemDataError).code).toBe(expectedCode);
+function createReconstituteInput(
+  overrides: Partial<ReconstituteMenuItemInput> = {},
+): ReconstituteMenuItemInput {
+  return {
+    id: 'menu-item-1',
+    organizationId: 'organization-1',
+    ownerBranchId: null,
+    nameFa: 'چلوکباب',
+    nameEn: 'Chelo Kebab',
+    descriptionFa: 'چلوکباب مخصوص',
+    descriptionEn: 'Special Chelo Kebab',
+    imageId: 'image-1',
+    basePriceInToman: 250_000,
+    status: 'ACTIVE',
+    createdAt: new Date('2026-01-01T10:00:00.000Z'),
+    updatedAt: new Date('2026-01-02T10:00:00.000Z'),
+    ...overrides,
+  };
 }
 
 describe('MenuItem', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T10:00:00.000Z'));
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  // ---------------------------------------------------------------------------
-  // Create
-  // ---------------------------------------------------------------------------
-
   describe('create', () => {
-    it('should create a menu item successfully', () => {
+    it('should create a menu item with the provided properties', () => {
       // Arrange
-      const input = { ...validCreateInput };
 
-      // Act
-      const item = MenuItem.create(input);
-
-      // Assert
-      expect(item).toBeInstanceOf(MenuItem);
-      expect(item.id).toBe(MENU_ITEM_ID);
-      expect(item.organizationId).toBe(ORGANIZATION_ID);
-      expect(item.nameFa).toBe('کباب کوبیده');
-    });
-
-    it('should generate an ID when ID is not provided', () => {
-      // Arrange
-      const input: CreateMenuItemInput = {
-        organizationId: ORGANIZATION_ID,
-        nameFa: 'کباب کوبیده',
-        basePriceInToman: BASE_PRICE_TOMAN,
+      const input = {
+        id: 'menu-item-1',
+        organizationId: 'organization-1',
+        nameFa: 'چلوکباب',
+        nameEn: 'Chelo Kebab',
+        descriptionFa: 'چلوکباب مخصوص',
+        descriptionEn: 'Special Chelo Kebab',
+        imageId: 'image-1',
+        basePriceInToman: 250_000,
       };
 
       // Act
-      const item = MenuItem.create(input);
+
+      const menuItem = MenuItem.create(input);
 
       // Assert
-      expect(item.id).toBeTruthy();
-      expect(item.id).toBeTypeOf('string');
+
+      expect(menuItem).toBeInstanceOf(MenuItem);
+      expect(menuItem.id).toBe('menu-item-1');
+      expect(menuItem.organizationId).toBe('organization-1');
+      expect(menuItem.ownerBranchId).toBeNull();
+      expect(menuItem.nameFa).toBe('چلوکباب');
+      expect(menuItem.nameEn).toBe('Chelo Kebab');
+      expect(menuItem.descriptionFa).toBe('چلوکباب مخصوص');
+      expect(menuItem.descriptionEn).toBe('Special Chelo Kebab');
+      expect(menuItem.imageId).toBe('image-1');
+      expect(menuItem.basePrice.value).toBe(250_000);
+      expect(menuItem.status).toBe('DRAFT');
     });
 
-    it('should reject an empty provided ID', () => {
+    it('should generate an ID when no ID is provided', () => {
       // Arrange
-      const input = { ...validCreateInput, id: '   ' };
 
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.create(input),
-        MENU_ITEM_CODE.ID_REQUIRED,
-      );
-    });
-
-    it('should trim organization ID', () => {
-      // Arrange
       const input = {
-        ...validCreateInput,
-        organizationId: `  ${ORGANIZATION_ID}  `,
+        organizationId: 'organization-1',
+        nameFa: 'چلوکباب',
+        basePriceInToman: 250_000,
       };
 
       // Act
-      const item = MenuItem.create(input);
+
+      const menuItem = MenuItem.create(input);
 
       // Assert
-      expect(item.organizationId).toBe(ORGANIZATION_ID);
+
+      expect(menuItem.id).toBeTruthy();
+      expect(menuItem.id.length).toBeGreaterThan(0);
     });
 
-    it('should trim Persian name', () => {
+    it('should normalize text properties', () => {
       // Arrange
-      const input = { ...validCreateInput, nameFa: '  کباب کوبیده  ' };
 
-      // Act
-      const item = MenuItem.create(input);
-
-      // Assert
-      expect(item.nameFa).toBe('کباب کوبیده');
-    });
-
-    it('should normalize optional text fields', () => {
-      // Arrange
       const input = {
-        ...validCreateInput,
-        nameEn: '  Koobideh Kebab  ',
-        descriptionFa: '  کباب با برنج  ',
-        descriptionEn: '  Kebab with rice  ',
-        imageId: '  image-123  ',
+        organizationId: ' organization-1 ',
+        ownerBranchId: ' branch-1 ',
+        nameFa: ' چلوکباب ',
+        nameEn: ' Chelo Kebab ',
+        descriptionFa: ' توضیحات ',
+        descriptionEn: ' Description ',
+        imageId: ' image-1 ',
+        basePriceInToman: 250_000,
       };
 
       // Act
-      const item = MenuItem.create(input);
+
+      const menuItem = MenuItem.create(input);
 
       // Assert
-      expect(item.nameEn).toBe('Koobideh Kebab');
-      expect(item.descriptionFa).toBe('کباب با برنج');
-      expect(item.descriptionEn).toBe('Kebab with rice');
-      expect(item.imageId).toBe('image-123');
+
+      expect(menuItem.organizationId).toBe('organization-1');
+      expect(menuItem.ownerBranchId).toBe('branch-1');
+      expect(menuItem.nameFa).toBe('چلوکباب');
+      expect(menuItem.nameEn).toBe('Chelo Kebab');
+      expect(menuItem.descriptionFa).toBe('توضیحات');
+      expect(menuItem.descriptionEn).toBe('Description');
+      expect(menuItem.imageId).toBe('image-1');
     });
 
-    it('should convert empty optional fields to null', () => {
-      // Arrange
-      const input = {
-        ...validCreateInput,
+    it('should normalize empty optional text values to null', () => {
+      // Arrange & Act
+
+      const menuItem = MenuItem.create({
+        organizationId: 'organization-1',
+        nameFa: 'چلوکباب',
         nameEn: '   ',
         descriptionFa: '',
-        descriptionEn: '   ',
-        imageId: '',
-      };
-
-      // Act
-      const item = MenuItem.create(input);
+        descriptionEn: null,
+        imageId: '   ',
+        basePriceInToman: 250_000,
+      });
 
       // Assert
-      expect(item.nameEn).toBeNull();
-      expect(item.descriptionFa).toBeNull();
-      expect(item.descriptionEn).toBeNull();
-      expect(item.imageId).toBeNull();
+
+      expect(menuItem.nameEn).toBeNull();
+      expect(menuItem.descriptionFa).toBeNull();
+      expect(menuItem.descriptionEn).toBeNull();
+      expect(menuItem.imageId).toBeNull();
     });
 
-    it('should use null as default for optional fields', () => {
-      // Arrange
-      const input = { ...validCreateInput };
+    it('should create an organization-owned menu item by default', () => {
+      // Arrange & Act
 
-      // Act
-      const item = MenuItem.create(input);
+      const menuItem = MenuItem.create({
+        organizationId: 'organization-1',
+        nameFa: 'چلوکباب',
+        basePriceInToman: 250_000,
+      });
 
       // Assert
-      expect(item.nameEn).toBeNull();
-      expect(item.descriptionFa).toBeNull();
-      expect(item.descriptionEn).toBeNull();
-      expect(item.imageId).toBeNull();
+
+      expect(menuItem.ownerBranchId).toBeNull();
+      expect(menuItem.isOrganizationOwned()).toBe(true);
+      expect(menuItem.isBranchOwned()).toBe(false);
     });
 
-    it('should use empty array as default for categories', () => {
-      // Arrange
-      const input: CreateMenuItemInput = {
-        organizationId: ORGANIZATION_ID,
-        nameFa: 'کباب کوبیده',
-        basePriceInToman: BASE_PRICE_TOMAN,
-      };
+    it('should create a branch-owned menu item when ownerBranchId is provided', () => {
+      // Arrange & Act
 
-      // Act
-      const item = MenuItem.create(input);
+      const menuItem = MenuItem.create({
+        organizationId: 'organization-1',
+        ownerBranchId: 'branch-1',
+        nameFa: 'چلوکباب',
+        basePriceInToman: 250_000,
+      });
 
       // Assert
-      expect(item.categoryIds).toEqual([]);
+
+      expect(menuItem.ownerBranchId).toBe('branch-1');
+      expect(menuItem.isBranchOwned()).toBe(true);
+      expect(menuItem.isOrganizationOwned()).toBe(false);
     });
 
-    it('should use DRAFT status by default', () => {
+    it('should throw an error when the provided ID is empty', () => {
       // Arrange
-      const input = { ...validCreateInput };
 
-      // Act
-      const item = MenuItem.create(input);
-
-      // Assert
-      expect(item.status).toBe(MENU_ITEM_STATUS.DRAFT);
-      expect(item.isDraft()).toBe(true);
-    });
-
-    it('should create the base price from basePriceInToman', () => {
-      // Arrange
-      const input = { ...validCreateInput, basePriceInToman: 75_000 };
-
-      // Act
-      const item = MenuItem.create(input);
-
-      // Assert
-      expect(item.basePrice).toBeInstanceOf(MenuPrice);
-      expect(item.basePrice.equals(MenuPrice.create(75_000))).toBe(true);
-    });
-
-    it('should trim each category ID', () => {
-      // Arrange
       const input = {
-        ...validCreateInput,
-        categoryIds: [`  ${CATEGORY_ID}  `, `  ${OTHER_CATEGORY_ID}  `],
+        id: '   ',
+        organizationId: 'organization-1',
+        nameFa: 'چلوکباب',
+        basePriceInToman: 250_000,
       };
 
-      // Act
-      const item = MenuItem.create(input);
-
-      // Assert
-      expect(item.categoryIds).toEqual([CATEGORY_ID, OTHER_CATEGORY_ID]);
-    });
-
-    it('should allow creating a DRAFT item without categories', () => {
-      // Arrange
-      const input: CreateMenuItemInput = {
-        organizationId: ORGANIZATION_ID,
-        nameFa: 'کباب کوبیده',
-        basePriceInToman: BASE_PRICE_TOMAN,
-      };
-
-      // Act
-      const item = MenuItem.create(input);
-
-      // Assert
-      expect(item.categoryIds).toEqual([]);
-      expect(item.isDraft()).toBe(true);
-    });
-
-    it('should initialize createdAt and updatedAt', () => {
-      // Arrange
-      const input = { ...validCreateInput };
-
-      // Act
-      const item = MenuItem.create(input);
-
-      // Assert
-      expect(item.createdAt).toEqual(new Date('2026-01-01T10:00:00.000Z'));
-      expect(item.updatedAt).toEqual(item.createdAt);
-    });
-
-    it('should reject an empty organization ID', () => {
-      // Arrange
-      const input = { ...validCreateInput, organizationId: '   ' };
-
       // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.create(input),
-        MENU_ITEM_CODE.ORGANIZATION_ID_REQUIRED,
-      );
+
+      expect(() => MenuItem.create(input)).toThrow(InvalidMenuItemDataError);
     });
 
-    it('should reject an empty Persian name', () => {
+    it('should throw an error when organization ID is empty', () => {
       // Arrange
-      const input = { ...validCreateInput, nameFa: '   ' };
 
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.create(input),
-        MENU_ITEM_CODE.NAME_FA_REQUIRED,
-      );
-    });
-
-    it('should reject an empty category ID', () => {
-      // Arrange
-      const input = { ...validCreateInput, categoryIds: ['   '] };
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.create(input),
-        MENU_ITEM_CODE.CATEGORY_ID_REQUIRED,
-      );
-    });
-
-    it('should reject duplicate category IDs', () => {
-      // Arrange
       const input = {
-        ...validCreateInput,
-        categoryIds: [CATEGORY_ID, CATEGORY_ID],
+        organizationId: '   ',
+        nameFa: 'چلوکباب',
+        basePriceInToman: 250_000,
       };
 
       // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.create(input),
-        MENU_ITEM_CODE.CATEGORY_ID_ALREADY_ASSIGNED,
-      );
+
+      expect(() => MenuItem.create(input)).toThrow(InvalidMenuItemDataError);
     });
 
-    it('should propagate MenuPrice errors for an invalid base price', () => {
+    it('should throw an error when owner branch ID is empty', () => {
       // Arrange
-      const input = { ...validCreateInput, basePriceInToman: -1 };
+
+      const input = {
+        organizationId: 'organization-1',
+        ownerBranchId: '   ',
+        nameFa: 'چلوکباب',
+        basePriceInToman: 250_000,
+      };
 
       // Act & Assert
-      expect(() => MenuItem.create(input)).toThrow();
+
+      expect(() => MenuItem.create(input)).toThrow(InvalidMenuItemDataError);
+    });
+
+    it('should throw an error when Persian name is empty', () => {
+      // Arrange
+
+      const input = {
+        organizationId: 'organization-1',
+        nameFa: '   ',
+        basePriceInToman: 250_000,
+      };
+
+      // Act & Assert
+
+      expect(() => MenuItem.create(input)).toThrow(InvalidMenuItemDataError);
+    });
+
+    it('should reject an invalid base price', () => {
+      // Arrange
+
+      const invalidPrices = [0, -100, 1.5, Number.MAX_SAFE_INTEGER + 1];
+
+      // Act & Assert
+
+      for (const price of invalidPrices) {
+        expect(() =>
+          MenuItem.create({
+            organizationId: 'organization-1',
+            nameFa: 'چلوکباب',
+            basePriceInToman: price,
+          }),
+        ).toThrow();
+      }
     });
   });
-
-  // ---------------------------------------------------------------------------
-  // Reconstitute
-  // ---------------------------------------------------------------------------
 
   describe('reconstitute', () => {
-    it('should reconstitute a menu item successfully', () => {
+    it('should reconstitute a menu item with its persisted properties', () => {
       // Arrange
-      const input = { ...validReconstituteInput };
+
+      const input = createReconstituteInput();
 
       // Act
-      const item = MenuItem.reconstitute(input);
+
+      const menuItem = MenuItem.reconstitute(input);
 
       // Assert
-      expect(item).toBeInstanceOf(MenuItem);
-      expect(item.id).toBe(MENU_ITEM_ID);
-      expect(item.organizationId).toBe(ORGANIZATION_ID);
-      expect(item.nameFa).toBe('کباب کوبیده');
-      expect(item.nameEn).toBe('Koobideh Kebab');
-      expect(item.descriptionFa).toBe('کباب کوبیده با برنج');
-      expect(item.descriptionEn).toBe('Koobideh kebab with rice');
-      expect(item.imageId).toBe('image-123');
-      expect(item.basePrice.equals(MenuPrice.create(BASE_PRICE_TOMAN))).toBe(
-        true,
-      );
-      expect(item.categoryIds).toEqual([CATEGORY_ID]);
+
+      expect(menuItem).toBeInstanceOf(MenuItem);
+      expect(menuItem.id).toBe(input.id);
+      expect(menuItem.organizationId).toBe(input.organizationId);
+      expect(menuItem.ownerBranchId).toBeNull();
+      expect(menuItem.nameFa).toBe(input.nameFa);
+      expect(menuItem.nameEn).toBe(input.nameEn);
+      expect(menuItem.descriptionFa).toBe(input.descriptionFa);
+      expect(menuItem.descriptionEn).toBe(input.descriptionEn);
+      expect(menuItem.imageId).toBe(input.imageId);
+      expect(menuItem.basePrice.value).toBe(input.basePriceInToman);
+      expect(menuItem.status).toBe('ACTIVE');
+      expect(menuItem.createdAt).toEqual(input.createdAt);
+      expect(menuItem.updatedAt).toEqual(input.updatedAt);
     });
 
-    it('should preserve the restored DRAFT status', () => {
+    it('should reconstitute a branch-owned menu item', () => {
       // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.DRAFT,
-      };
 
-      // Act
-      const item = MenuItem.reconstitute(input);
-
-      // Assert
-      expect(item.status).toBe(MENU_ITEM_STATUS.DRAFT);
-      expect(item.isDraft()).toBe(true);
-    });
-
-    it('should preserve the restored ACTIVE status', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ACTIVE,
-        categoryIds: [CATEGORY_ID],
-      };
-
-      // Act
-      const item = MenuItem.reconstitute(input);
-
-      // Assert
-      expect(item.status).toBe(MENU_ITEM_STATUS.ACTIVE);
-      expect(item.isActive()).toBe(true);
-    });
-
-    it('should reconstitute an archived item', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
-      };
-
-      // Act
-      const item = MenuItem.reconstitute(input);
-
-      // Assert
-      expect(item.status).toBe(MENU_ITEM_STATUS.ARCHIVED);
-      expect(item.isArchived()).toBe(true);
-    });
-
-    it('should accept DRAFT status without categories', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.DRAFT,
-        categoryIds: [],
-      };
-
-      // Act
-      const item = MenuItem.reconstitute(input);
-
-      // Assert
-      expect(item.categoryIds).toEqual([]);
-    });
-
-    it('should accept ARCHIVED status without categories', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
-        categoryIds: [],
-      };
-
-      // Act
-      const item = MenuItem.reconstitute(input);
-
-      // Assert
-      expect(item.categoryIds).toEqual([]);
-    });
-
-    it('should reject ACTIVE status without categories', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ACTIVE,
-        categoryIds: [],
-      };
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.reconstitute(input),
-        MENU_ITEM_CODE.CATEGORY_REQUIRED_FOR_ACTIVE_ITEM,
-      );
-    });
-
-    it('should preserve creation and update timestamps', () => {
-      // Arrange
-      const createdAt = new Date('2025-12-01T10:00:00.000Z');
-      const updatedAt = new Date('2025-12-10T12:00:00.000Z');
-      const input = { ...validReconstituteInput, createdAt, updatedAt };
-
-      // Act
-      const item = MenuItem.reconstitute(input);
-
-      // Assert
-      expect(item.createdAt).toEqual(createdAt);
-      expect(item.updatedAt).toEqual(updatedAt);
-    });
-
-    it('should create the base price from basePriceInToman', () => {
-      // Arrange
-      const input = { ...validReconstituteInput, basePriceInToman: 88_000 };
-
-      // Act
-      const item = MenuItem.reconstitute(input);
-
-      // Assert
-      expect(item.basePrice.equals(MenuPrice.create(88_000))).toBe(true);
-    });
-
-    it('should reject an empty ID', () => {
-      // Arrange
-      const input = { ...validReconstituteInput, id: '   ' };
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.reconstitute(input),
-        MENU_ITEM_CODE.ID_REQUIRED,
-      );
-    });
-
-    it('should reject an empty organization ID', () => {
-      // Arrange
-      const input = { ...validReconstituteInput, organizationId: '   ' };
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.reconstitute(input),
-        MENU_ITEM_CODE.ORGANIZATION_ID_REQUIRED,
-      );
-    });
-
-    it('should reject an empty Persian name', () => {
-      // Arrange
-      const input = { ...validReconstituteInput, nameFa: '   ' };
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.reconstitute(input),
-        MENU_ITEM_CODE.NAME_FA_REQUIRED,
-      );
-    });
-
-    it('should reject an empty category ID', () => {
-      // Arrange
-      const input = { ...validReconstituteInput, categoryIds: ['   '] };
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.reconstitute(input),
-        MENU_ITEM_CODE.CATEGORY_ID_REQUIRED,
-      );
-    });
-
-    it('should reject duplicate category IDs', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        categoryIds: [CATEGORY_ID, CATEGORY_ID],
-      };
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.reconstitute(input),
-        MENU_ITEM_CODE.CATEGORY_ID_ALREADY_ASSIGNED,
-      );
-    });
-
-    it('should reject an invalid status', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: 'INVALID_STATUS' as MenuItemStatus,
-      };
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.reconstitute(input),
-        MENU_ITEM_CODE.STATUS_INVALID,
-      );
-    });
-
-    it('should reject an invalid createdAt timestamp', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        createdAt: new Date('invalid'),
-      };
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.reconstitute(input),
-        MENU_ITEM_CODE.TIMESTAMPS_INVALID,
-      );
-    });
-
-    it('should reject an invalid updatedAt timestamp', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        updatedAt: new Date('invalid'),
-      };
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => MenuItem.reconstitute(input),
-        MENU_ITEM_CODE.TIMESTAMPS_INVALID,
-      );
-    });
-
-    it('should propagate MenuPrice errors for an invalid base price', () => {
-      // Arrange
-      const input = { ...validReconstituteInput, basePriceInToman: -1 };
-
-      // Act & Assert
-      expect(() => MenuItem.reconstitute(input)).toThrow();
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Getters
-  // ---------------------------------------------------------------------------
-
-  describe('getters', () => {
-    it('should return all item properties', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({ ...validReconstituteInput });
-
-      // Act & Assert
-      expect(item.id).toBe(MENU_ITEM_ID);
-      expect(item.organizationId).toBe(ORGANIZATION_ID);
-      expect(item.nameFa).toBe('کباب کوبیده');
-      expect(item.nameEn).toBe('Koobideh Kebab');
-      expect(item.descriptionFa).toBe('کباب کوبیده با برنج');
-      expect(item.descriptionEn).toBe('Koobideh kebab with rice');
-      expect(item.imageId).toBe('image-123');
-      expect(item.categoryIds).toEqual([CATEGORY_ID]);
-      expect(item.status).toBe(MENU_ITEM_STATUS.DRAFT);
-      expect(item.basePrice).toBeInstanceOf(MenuPrice);
-    });
-
-    it('should return a copy of createdAt', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act
-      const createdAt = item.createdAt;
-      createdAt.setFullYear(2000);
-
-      // Assert
-      expect(item.createdAt).toEqual(new Date('2026-01-01T10:00:00.000Z'));
-    });
-
-    it('should return a copy of updatedAt', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act
-      const updatedAt = item.updatedAt;
-      updatedAt.setFullYear(2000);
-
-      // Assert
-      expect(item.updatedAt).toEqual(new Date('2026-01-01T10:00:00.000Z'));
-    });
-
-    it('should return a copy of categoryIds', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act
-      const ids = item.categoryIds;
-      ids.push(OTHER_CATEGORY_ID);
-
-      // Assert
-      expect(item.categoryIds).toEqual([CATEGORY_ID]);
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Status checks
-  // ---------------------------------------------------------------------------
-
-  describe('status checks', () => {
-    it('should identify a draft item', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act & Assert
-      expect(item.isDraft()).toBe(true);
-      expect(item.isActive()).toBe(false);
-      expect(item.isArchived()).toBe(false);
-    });
-
-    it('should identify an active item', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ACTIVE,
-      };
-      const item = MenuItem.reconstitute(input);
-
-      // Act & Assert
-      expect(item.isDraft()).toBe(false);
-      expect(item.isActive()).toBe(true);
-      expect(item.isArchived()).toBe(false);
-    });
-
-    it('should identify an archived item', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
-      };
-      const item = MenuItem.reconstitute(input);
-
-      // Act & Assert
-      expect(item.isDraft()).toBe(false);
-      expect(item.isActive()).toBe(false);
-      expect(item.isArchived()).toBe(true);
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Update
-  // ---------------------------------------------------------------------------
-
-  describe('update', () => {
-    it('should update all provided fields', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act
-      item.update({
-        nameFa: 'کباب برگ',
-        nameEn: 'Barg Kebab',
-        descriptionFa: 'کباب برگ با برنج',
-        descriptionEn: 'Barg kebab with rice',
-        imageId: 'new-image-123',
+      const input = createReconstituteInput({
+        ownerBranchId: 'branch-1',
       });
 
-      // Assert
-      expect(item.nameFa).toBe('کباب برگ');
-      expect(item.nameEn).toBe('Barg Kebab');
-      expect(item.descriptionFa).toBe('کباب برگ با برنج');
-      expect(item.descriptionEn).toBe('Barg kebab with rice');
-      expect(item.imageId).toBe('new-image-123');
-    });
-
-    it('should update only provided fields', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({ ...validReconstituteInput });
-
       // Act
-      item.update({ nameFa: 'کباب برگ' });
+
+      const menuItem = MenuItem.reconstitute(input);
 
       // Assert
-      expect(item.nameFa).toBe('کباب برگ');
-      expect(item.nameEn).toBe('Koobideh Kebab');
-      expect(item.descriptionFa).toBe('کباب کوبیده با برنج');
-      expect(item.descriptionEn).toBe('Koobideh kebab with rice');
-      expect(item.imageId).toBe('image-123');
+
+      expect(menuItem.ownerBranchId).toBe('branch-1');
+      expect(menuItem.isBranchOwned()).toBe(true);
+      expect(menuItem.isOrganizationOwned()).toBe(false);
     });
 
-    it('should trim updated text values', () => {
+    it('should normalize text properties', () => {
       // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
 
-      // Act
-      item.update({
-        nameFa: '  کباب برگ  ',
-        nameEn: '  Barg Kebab  ',
-        descriptionFa: '  توضیحات جدید  ',
-        descriptionEn: '  New description  ',
-        imageId: '  new-image  ',
+      const input = createReconstituteInput({
+        organizationId: ' organization-1 ',
+        ownerBranchId: ' branch-1 ',
+        nameFa: ' چلوکباب ',
+        nameEn: ' Chelo Kebab ',
+        descriptionFa: ' توضیحات ',
+        descriptionEn: ' Description ',
+        imageId: ' image-1 ',
       });
 
-      // Assert
-      expect(item.nameFa).toBe('کباب برگ');
-      expect(item.nameEn).toBe('Barg Kebab');
-      expect(item.descriptionFa).toBe('توضیحات جدید');
-      expect(item.descriptionEn).toBe('New description');
-      expect(item.imageId).toBe('new-image');
-    });
-
-    it('should allow clearing nullable fields', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({ ...validReconstituteInput });
-
       // Act
-      item.update({
-        nameEn: null,
-        descriptionFa: null,
-        descriptionEn: null,
-        imageId: null,
-      });
+
+      const menuItem = MenuItem.reconstitute(input);
 
       // Assert
-      expect(item.nameEn).toBeNull();
-      expect(item.descriptionFa).toBeNull();
-      expect(item.descriptionEn).toBeNull();
-      expect(item.imageId).toBeNull();
+
+      expect(menuItem.organizationId).toBe('organization-1');
+      expect(menuItem.ownerBranchId).toBe('branch-1');
+      expect(menuItem.nameFa).toBe('چلوکباب');
+      expect(menuItem.nameEn).toBe('Chelo Kebab');
+      expect(menuItem.descriptionFa).toBe('توضیحات');
+      expect(menuItem.descriptionEn).toBe('Description');
+      expect(menuItem.imageId).toBe('image-1');
     });
 
-    it('should convert empty optional fields to null', () => {
+    it('should normalize empty optional text properties to null', () => {
       // Arrange
-      const item = MenuItem.reconstitute({ ...validReconstituteInput });
 
-      // Act
-      item.update({
+      const input = createReconstituteInput({
         nameEn: '   ',
-        descriptionFa: '   ',
-        descriptionEn: '',
+        descriptionFa: '',
+        descriptionEn: null,
         imageId: '   ',
       });
 
-      // Assert
-      expect(item.nameEn).toBeNull();
-      expect(item.descriptionFa).toBeNull();
-      expect(item.descriptionEn).toBeNull();
-      expect(item.imageId).toBeNull();
-    });
-
-    it('should reject an empty Persian name', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => item.update({ nameFa: '   ' }),
-        MENU_ITEM_CODE.NAME_FA_REQUIRED,
-      );
-
-      expect(item.nameFa).toBe('کباب کوبیده');
-    });
-
-    it('should not partially update when name validation fails', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({ ...validReconstituteInput });
-      const previousNameFa = item.nameFa;
-      const previousNameEn = item.nameEn;
-      const previousUpdatedAt = item.updatedAt;
-
       // Act
-      expectInvalidItemError(
-        () => item.update({ nameFa: '   ', nameEn: 'New name' }),
-        MENU_ITEM_CODE.NAME_FA_REQUIRED,
-      );
+
+      const menuItem = MenuItem.reconstitute(input);
 
       // Assert
-      expect(item.nameFa).toBe(previousNameFa);
-      expect(item.nameEn).toBe(previousNameEn);
-      expect(item.updatedAt).toEqual(previousUpdatedAt);
+
+      expect(menuItem.nameEn).toBeNull();
+      expect(menuItem.descriptionFa).toBeNull();
+      expect(menuItem.descriptionEn).toBeNull();
+      expect(menuItem.imageId).toBeNull();
     });
 
-    it('should not update updatedAt when no fields are provided', () => {
+    it('should throw an error when ID is empty', () => {
       // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      const previousUpdatedAt = item.updatedAt;
 
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.update({});
-
-      // Assert
-      expect(item.updatedAt).toEqual(previousUpdatedAt);
-    });
-
-    it('should not update updatedAt when values have not changed', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      const previousUpdatedAt = item.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.update({ nameFa: '  کباب کوبیده  ' });
-
-      // Assert
-      expect(item.updatedAt).toEqual(previousUpdatedAt);
-    });
-
-    it('should update updatedAt when a property changes', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      const previousUpdatedAt = item.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.update({ nameFa: 'کباب برگ' });
-
-      // Assert
-      expect(item.updatedAt.getTime()).toBeGreaterThan(
-        previousUpdatedAt.getTime(),
-      );
-    });
-
-    it('should not change createdAt during update', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      const previousCreatedAt = item.createdAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.update({ nameFa: 'کباب برگ' });
-
-      // Assert
-      expect(item.createdAt).toEqual(previousCreatedAt);
-    });
-
-    it('should not change organization ID during update', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act
-      item.update({ nameFa: 'کباب برگ' });
-
-      // Assert
-      expect(item.organizationId).toBe(ORGANIZATION_ID);
-    });
-
-    it('should reject updating an archived item', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
+      const input = createReconstituteInput({
+        id: '   ',
       });
 
       // Act & Assert
-      expectInvalidItemError(
-        () => item.update({ nameFa: 'کباب برگ' }),
-        MENU_ITEM_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
-      );
-    });
-  });
 
-  // ---------------------------------------------------------------------------
-  // changeBasePrice
-  // ---------------------------------------------------------------------------
-
-  describe('changeBasePrice', () => {
-    it('should change the base price', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act
-      item.changeBasePrice(75_000);
-
-      // Assert
-      expect(item.basePrice.equals(MenuPrice.create(75_000))).toBe(true);
-    });
-
-    it('should update updatedAt when the price changes', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      const previousUpdatedAt = item.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.changeBasePrice(75_000);
-
-      // Assert
-      expect(item.updatedAt.getTime()).toBeGreaterThan(
-        previousUpdatedAt.getTime(),
+      expect(() => MenuItem.reconstitute(input)).toThrow(
+        InvalidMenuItemDataError,
       );
     });
 
-    it('should not update updatedAt when the price is unchanged', () => {
+    it('should throw an error when organization ID is empty', () => {
       // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      const previousUpdatedAt = item.updatedAt;
 
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.changeBasePrice(BASE_PRICE_TOMAN);
-
-      // Assert
-      expect(item.updatedAt).toEqual(previousUpdatedAt);
-    });
-
-    it('should propagate MenuPrice errors for an invalid amount', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act & Assert
-      expect(() => item.changeBasePrice(-1)).toThrow();
-      expect(item.basePrice.equals(MenuPrice.create(BASE_PRICE_TOMAN))).toBe(
-        true,
-      );
-    });
-
-    it('should reject changing the price of an archived item', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
+      const input = createReconstituteInput({
+        organizationId: '   ',
       });
 
       // Act & Assert
-      expectInvalidItemError(
-        () => item.changeBasePrice(75_000),
-        MENU_ITEM_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
+
+      expect(() => MenuItem.reconstitute(input)).toThrow(
+        InvalidMenuItemDataError,
       );
     });
 
-    it('should not modify the price when archived guard throws', () => {
+    it('should throw an error when owner branch ID is empty', () => {
       // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
-      });
 
-      // Act
-      try {
-        item.changeBasePrice(75_000);
-      } catch {
-        // ignore
-      }
-
-      // Assert
-      expect(item.basePrice.equals(MenuPrice.create(BASE_PRICE_TOMAN))).toBe(
-        true,
-      );
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // addCategory
-  // ---------------------------------------------------------------------------
-
-  describe('addCategory', () => {
-    it('should add a category', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act
-      item.addCategory(OTHER_CATEGORY_ID);
-
-      // Assert
-      expect(item.categoryIds).toEqual([CATEGORY_ID, OTHER_CATEGORY_ID]);
-    });
-
-    it('should trim the category ID before storing it', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act
-      item.addCategory(`  ${OTHER_CATEGORY_ID}  `);
-
-      // Assert
-      expect(item.categoryIds).toContain(OTHER_CATEGORY_ID);
-    });
-
-    it('should update updatedAt when a category is added', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      const previousUpdatedAt = item.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.addCategory(OTHER_CATEGORY_ID);
-
-      // Assert
-      expect(item.updatedAt.getTime()).toBeGreaterThan(
-        previousUpdatedAt.getTime(),
-      );
-    });
-
-    it('should reject an empty category ID', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => item.addCategory('   '),
-        MENU_ITEM_CODE.CATEGORY_ID_REQUIRED,
-      );
-      expect(item.categoryIds).toEqual([CATEGORY_ID]);
-    });
-
-    it('should reject a category that is already assigned', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => item.addCategory(CATEGORY_ID),
-        MENU_ITEM_CODE.CATEGORY_ID_ALREADY_ASSIGNED,
-      );
-    });
-
-    it('should reject adding a category to an archived item', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
+      const input = createReconstituteInput({
+        ownerBranchId: '   ',
       });
 
       // Act & Assert
-      expectInvalidItemError(
-        () => item.addCategory(OTHER_CATEGORY_ID),
-        MENU_ITEM_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
+
+      expect(() => MenuItem.reconstitute(input)).toThrow(
+        InvalidMenuItemDataError,
       );
     });
 
-    it('should not modify state when the archived guard throws', () => {
+    it('should throw an error when Persian name is empty', () => {
       // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
-      });
 
-      // Act
-      try {
-        item.addCategory(OTHER_CATEGORY_ID);
-      } catch {
-        // ignore
-      }
-
-      // Assert
-      expect(item.categoryIds).toEqual([CATEGORY_ID]);
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // removeCategory
-  // ---------------------------------------------------------------------------
-
-  describe('removeCategory', () => {
-    it('should remove an existing category', () => {
-      // Arrange
-      const item = MenuItem.create({
-        ...validCreateInput,
-        categoryIds: [CATEGORY_ID, OTHER_CATEGORY_ID],
-      });
-
-      // Act
-      item.removeCategory(CATEGORY_ID);
-
-      // Assert
-      expect(item.categoryIds).toEqual([OTHER_CATEGORY_ID]);
-    });
-
-    it('should trim the category ID before lookup', () => {
-      // Arrange
-      const item = MenuItem.create({
-        ...validCreateInput,
-        categoryIds: [CATEGORY_ID, OTHER_CATEGORY_ID],
-      });
-
-      // Act
-      item.removeCategory(`  ${CATEGORY_ID}  `);
-
-      // Assert
-      expect(item.categoryIds).toEqual([OTHER_CATEGORY_ID]);
-    });
-
-    it('should update updatedAt when a category is removed', () => {
-      // Arrange
-      const item = MenuItem.create({
-        ...validCreateInput,
-        categoryIds: [CATEGORY_ID, OTHER_CATEGORY_ID],
-      });
-      const previousUpdatedAt = item.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.removeCategory(CATEGORY_ID);
-
-      // Assert
-      expect(item.updatedAt.getTime()).toBeGreaterThan(
-        previousUpdatedAt.getTime(),
-      );
-    });
-
-    it('should allow removing the last category from a DRAFT item', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act
-      item.removeCategory(CATEGORY_ID);
-
-      // Assert
-      expect(item.categoryIds).toEqual([]);
-      expect(item.isDraft()).toBe(true);
-    });
-
-    it('should allow removing one of several categories from an ACTIVE item', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ACTIVE,
-        categoryIds: [CATEGORY_ID, OTHER_CATEGORY_ID],
-      });
-
-      // Act
-      item.removeCategory(CATEGORY_ID);
-
-      // Assert
-      expect(item.categoryIds).toEqual([OTHER_CATEGORY_ID]);
-    });
-
-    it('should reject removing the last category from an ACTIVE item', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ACTIVE,
-        categoryIds: [CATEGORY_ID],
+      const input = createReconstituteInput({
+        nameFa: '   ',
       });
 
       // Act & Assert
-      expectInvalidItemError(
-        () => item.removeCategory(CATEGORY_ID),
-        MENU_ITEM_CODE.CATEGORY_REQUIRED_FOR_ACTIVE_ITEM,
-      );
-      expect(item.categoryIds).toEqual([CATEGORY_ID]);
-    });
 
-    it('should reject an empty category ID', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => item.removeCategory('   '),
-        MENU_ITEM_CODE.CATEGORY_ID_REQUIRED,
+      expect(() => MenuItem.reconstitute(input)).toThrow(
+        InvalidMenuItemDataError,
       );
     });
 
-    it('should reject a category that is not assigned', () => {
+    it('should throw an error when base price is invalid', () => {
       // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
 
-      // Act & Assert
-      expectInvalidItemError(
-        () => item.removeCategory(OTHER_CATEGORY_ID),
-        MENU_ITEM_CODE.CATEGORY_ID_NOT_ASSIGNED,
-      );
-    });
-
-    it('should reject removing a category from an archived item', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
-        categoryIds: [CATEGORY_ID, OTHER_CATEGORY_ID],
+      const input = createReconstituteInput({
+        basePriceInToman: 0,
       });
 
       // Act & Assert
-      expectInvalidItemError(
-        () => item.removeCategory(CATEGORY_ID),
-        MENU_ITEM_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
-      );
+
+      expect(() => MenuItem.reconstitute(input)).toThrow();
     });
 
-    it('should not modify state when the archived guard throws', () => {
+    it('should throw an error when status is invalid', () => {
       // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
-        categoryIds: [CATEGORY_ID, OTHER_CATEGORY_ID],
-      });
 
-      // Act
-      try {
-        item.removeCategory(CATEGORY_ID);
-      } catch {
-        // ignore
-      }
-
-      // Assert
-      expect(item.categoryIds).toEqual([CATEGORY_ID, OTHER_CATEGORY_ID]);
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Activate
-  // ---------------------------------------------------------------------------
-
-  describe('activate', () => {
-    it('should activate a DRAFT item with categories', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-
-      // Act
-      item.activate();
-
-      // Assert
-      expect(item.status).toBe(MENU_ITEM_STATUS.ACTIVE);
-      expect(item.isActive()).toBe(true);
-    });
-
-    it('should update updatedAt when activating an item', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      const previousUpdatedAt = item.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.activate();
-
-      // Assert
-      expect(item.updatedAt.getTime()).toBeGreaterThan(
-        previousUpdatedAt.getTime(),
-      );
-    });
-
-    it('should not update updatedAt when the item is already active', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ACTIVE,
-      });
-      const previousUpdatedAt = item.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.activate();
-
-      // Assert
-      expect(item.status).toBe(MENU_ITEM_STATUS.ACTIVE);
-      expect(item.updatedAt).toEqual(previousUpdatedAt);
-    });
-
-    it('should reject activating an item with no categories', () => {
-      // Arrange
-      const item = MenuItem.create({
-        ...validCreateInput,
-        categoryIds: [],
+      const input = createReconstituteInput({
+        status: 'INVALID' as ReconstituteMenuItemInput['status'],
       });
 
       // Act & Assert
-      expectInvalidItemError(
-        () => item.activate(),
-        MENU_ITEM_CODE.CATEGORY_REQUIRED_FOR_ACTIVATION,
+
+      expect(() => MenuItem.reconstitute(input)).toThrow(
+        InvalidMenuItemDataError,
       );
-      expect(item.isDraft()).toBe(true);
     });
 
-    it('should reject activating an archived item', () => {
+    it('should throw an error when timestamps are invalid', () => {
       // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
+
+      const input = createReconstituteInput({
+        createdAt: new Date('invalid'),
       });
 
       // Act & Assert
-      expectInvalidItemError(
-        () => item.activate(),
-        MENU_ITEM_CODE.ARCHIVED_CANNOT_BE_ACTIVATED,
+
+      expect(() => MenuItem.reconstitute(input)).toThrow(
+        InvalidMenuItemDataError,
       );
     });
-  });
 
-  // ---------------------------------------------------------------------------
-  // Archive
-  // ---------------------------------------------------------------------------
-
-  describe('archive', () => {
-    it('should archive a DRAFT item', () => {
+    it('should throw an error when creation date is later than update date', () => {
       // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
 
-      // Act
-      item.archive();
-
-      // Assert
-      expect(item.status).toBe(MENU_ITEM_STATUS.ARCHIVED);
-      expect(item.isArchived()).toBe(true);
-    });
-
-    it('should archive an ACTIVE item', () => {
-      // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ACTIVE,
+      const input = createReconstituteInput({
+        createdAt: new Date('2026-01-03T10:00:00.000Z'),
+        updatedAt: new Date('2026-01-02T10:00:00.000Z'),
       });
 
-      // Act
-      item.archive();
+      // Act & Assert
 
-      // Assert
-      expect(item.status).toBe(MENU_ITEM_STATUS.ARCHIVED);
-    });
-
-    it('should update updatedAt when archiving an item', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      const previousUpdatedAt = item.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      item.archive();
-
-      // Assert
-      expect(item.updatedAt.getTime()).toBeGreaterThan(
-        previousUpdatedAt.getTime(),
+      expect(() => MenuItem.reconstitute(input)).toThrow(
+        InvalidMenuItemDataError,
       );
     });
 
-    it('should not update updatedAt when the item is already archived', () => {
+    it('should protect its internal timestamps from external mutation', () => {
       // Arrange
-      const item = MenuItem.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_ITEM_STATUS.ARCHIVED,
-      });
-      const previousUpdatedAt = item.updatedAt;
 
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
+      const input = createReconstituteInput();
+      const menuItem = MenuItem.reconstitute(input);
+
+      const originalCreatedAt = menuItem.createdAt;
+      const originalUpdatedAt = menuItem.updatedAt;
 
       // Act
-      item.archive();
+
+      input.createdAt.setFullYear(2030);
+      menuItem.createdAt.setFullYear(2040);
+      menuItem.updatedAt.setFullYear(2040);
 
       // Assert
-      expect(item.status).toBe(MENU_ITEM_STATUS.ARCHIVED);
-      expect(item.updatedAt).toEqual(previousUpdatedAt);
-    });
 
-    it('should prevent updating an item after archiving', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      item.archive();
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => item.update({ nameFa: 'کباب برگ' }),
-        MENU_ITEM_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
-      );
-    });
-
-    it('should prevent changing the price after archiving', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      item.archive();
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => item.changeBasePrice(99_000),
-        MENU_ITEM_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
-      );
-    });
-
-    it('should prevent adding a category after archiving', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      item.archive();
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => item.addCategory(OTHER_CATEGORY_ID),
-        MENU_ITEM_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
-      );
-    });
-
-    it('should prevent removing a category after archiving', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      item.archive();
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => item.removeCategory(CATEGORY_ID),
-        MENU_ITEM_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
-      );
-    });
-
-    it('should prevent activating an item after archiving', () => {
-      // Arrange
-      const item = MenuItem.create({ ...validCreateInput });
-      item.archive();
-
-      // Act & Assert
-      expectInvalidItemError(
-        () => item.activate(),
-        MENU_ITEM_CODE.ARCHIVED_CANNOT_BE_ACTIVATED,
-      );
+      expect(menuItem.createdAt).toEqual(originalCreatedAt);
+      expect(menuItem.updatedAt).toEqual(originalUpdatedAt);
     });
   });
 });

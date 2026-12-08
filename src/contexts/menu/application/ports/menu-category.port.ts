@@ -1,4 +1,4 @@
-import { MenuCategory } from '../../domain/entities/menu-category.js';
+import type { MenuCategory } from '../../domain/entities/menu-category.js';
 
 export const MENU_CATEGORY_PORT = Symbol('MENU_CATEGORY_PORT');
 

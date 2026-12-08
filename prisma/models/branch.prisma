@@ -20,26 +20,24 @@ model Branch {
   nameEn         String?
   slug           String
   status         BranchStatus @default(ACTIVE)
-
-  phoneNumber String?
-
+  phoneNumber    String?
   addressFa   String
   addressEn   String?
   cityFa      String
   cityEn      String?
   postalCode  String?
-  countryCode String  @db.VarChar(2)
-
-  latitude  Float?
-  longitude Float?
-
-  timeZoneId String
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  countryCode String   @db.VarChar(2)
+  latitude    Float?
+  longitude   Float?
+  timeZoneId  String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   memberships           BranchMembership[]
   menuItems             BranchMenuItem[]
+  menuCategories        BranchMenuCategory[]
+  ownedMenuCategories   MenuCategory[]           @relation("MenuCategoryOwnerBranch")
+  ownedMenuItems        MenuItem[]               @relation("MenuItemOwnerBranch")
   membershipInvitations MembershipInvitation[]
   permissionOverrides   UserPermissionOverride[]
   images                BranchImage[]

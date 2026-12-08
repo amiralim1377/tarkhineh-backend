@@ -2,9 +2,10 @@ import type { IntegrationTestInfrastructure } from '../infrastructure/testing/in
 import { registerIdentityAccessIntegrationTestContext } from '../identity-access/identity-access-integration-test-context.js';
 import { registerOrganizationIntegrationTestContext } from '../organization/organization-integration-test-context.js';
 import {
+  BranchMenuCategoryFactory,
+  BranchMenuItemCategoryFactory,
   BranchMenuItemFactory,
   MenuCategoryFactory,
-  MenuItemCategoryFactory,
   MenuItemFactory,
   MenuTestFixtureFactory,
 } from './factories/index.js';
@@ -12,15 +13,18 @@ import {
 export function registerMenuIntegrationTestContext(
   infrastructure: IntegrationTestInfrastructure,
 ) {
-  const identityAccess = registerIdentityAccessIntegrationTestContext(infrastructure);
-  const organization = registerOrganizationIntegrationTestContext(infrastructure);
+  const identityAccess =
+    registerIdentityAccessIntegrationTestContext(infrastructure);
+  const organization =
+    registerOrganizationIntegrationTestContext(infrastructure);
 
   let factories: {
     fixture: MenuTestFixtureFactory;
     category: MenuCategoryFactory;
     item: MenuItemFactory;
-    itemCategory: MenuItemCategoryFactory;
+    branchMenuCategory: BranchMenuCategoryFactory;
     branchMenuItem: BranchMenuItemFactory;
+    branchMenuItemCategory: BranchMenuItemCategoryFactory;
   } | null = null;
 
   return {
@@ -37,8 +41,12 @@ export function registerMenuIntegrationTestContext(
           ),
           category: new MenuCategoryFactory(prisma, cleanup),
           item: new MenuItemFactory(prisma, cleanup),
-          itemCategory: new MenuItemCategoryFactory(prisma, cleanup),
+          branchMenuCategory: new BranchMenuCategoryFactory(prisma, cleanup),
           branchMenuItem: new BranchMenuItemFactory(prisma, cleanup),
+          branchMenuItemCategory: new BranchMenuItemCategoryFactory(
+            prisma,
+            cleanup,
+          ),
         };
       }
 

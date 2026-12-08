@@ -8,7 +8,6 @@ export interface PrismaBranchMenuItemRecord {
   branchId: string;
   menuItemId: string;
   priceOverride: bigint | null;
-  displayOrder: number;
   status: BranchMenuItemStatus;
   availability: BranchMenuItemAvailability;
   createdAt: Date;
@@ -35,7 +34,6 @@ export class PrismaBranchMenuItemMapper {
       branchId: record.branchId,
       menuItemId: record.menuItemId,
       priceOverrideInToman,
-      displayOrder: record.displayOrder,
       status: record.status,
       availability: record.availability,
       createdAt: record.createdAt,
@@ -53,7 +51,6 @@ export class PrismaBranchMenuItemMapper {
         branchMenuItem.priceOverride === null
           ? null
           : BigInt(branchMenuItem.priceOverride.value),
-      displayOrder: branchMenuItem.displayOrder,
       status: branchMenuItem.status,
       availability: branchMenuItem.availability,
       createdAt: branchMenuItem.createdAt,

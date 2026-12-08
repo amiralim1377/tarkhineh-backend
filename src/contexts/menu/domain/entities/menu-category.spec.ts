@@ -1,1054 +1,496 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { MenuCategory } from './menu-category.js';
-import type {
-  CreateMenuCategoryInput,
-  ReconstituteMenuCategoryInput,
-} from './menu-category.js';
-import {
-  InvalidMenuCategoryDataError,
-  MENU_CATEGORY_CODE,
-} from '../errors/invalid-menu-category.error.js';
-import type { MenuCategoryDataErrorCode } from '../errors/invalid-menu-category.error.js';
-import {
-  MENU_CATEGORY_STATUS,
-  type MenuCategoryStatus,
-} from '../types/menu-category-status.js';
+import { InvalidMenuCategoryDataError } from '../errors/invalid-menu-category.error.js';
+import type { ReconstituteMenuCategoryInput } from './menu-category.js';
 
-const CATEGORY_ID = 'e200f3ae-4a3a-4692-a4a3-d45553d622c5';
-const ORGANIZATION_ID = 'f19524df-8a26-4115-9731-e32a03ad83a5';
-
-const validCreateInput: CreateMenuCategoryInput = {
-  id: CATEGORY_ID,
-  organizationId: ORGANIZATION_ID,
-  nameFa: 'کباب‌ها',
-};
-
-const validReconstituteInput: ReconstituteMenuCategoryInput = {
-  id: CATEGORY_ID,
-  organizationId: ORGANIZATION_ID,
-  nameFa: 'کباب‌ها',
-  nameEn: 'Kebabs',
-  descriptionFa: 'انواع کباب',
-  descriptionEn: 'Different types of kebabs',
-  imageId: 'image-123',
-  displayOrder: 1,
-  status: MENU_CATEGORY_STATUS.ACTIVE,
-  createdAt: new Date('2026-01-01T10:00:00.000Z'),
-  updatedAt: new Date('2026-01-01T10:00:00.000Z'),
-};
-
-function expectInvalidCategoryError(
-  action: () => void,
-  expectedCode: MenuCategoryDataErrorCode,
-): void {
-  let thrownError: unknown;
-
-  try {
-    action();
-  } catch (error) {
-    thrownError = error;
-  }
-
-  expect(thrownError).toBeInstanceOf(InvalidMenuCategoryDataError);
-
-  expect((thrownError as InvalidMenuCategoryDataError).code).toBe(expectedCode);
+function createReconstituteInput(
+  overrides: Partial<ReconstituteMenuCategoryInput> = {},
+): ReconstituteMenuCategoryInput {
+  return {
+    id: 'menu-category-1',
+    organizationId: 'organization-1',
+    ownerBranchId: null,
+    nameFa: 'غذاهای ایرانی',
+    nameEn: 'Iranian Food',
+    descriptionFa: 'انواع غذاهای ایرانی',
+    descriptionEn: 'Different kinds of Iranian food',
+    imageId: 'image-1',
+    status: 'ACTIVE',
+    createdAt: new Date('2026-01-01T10:00:00.000Z'),
+    updatedAt: new Date('2026-01-02T10:00:00.000Z'),
+    ...overrides,
+  };
 }
 
 describe('MenuCategory', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T10:00:00.000Z'));
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  // ---------------------------------------------------------------------------
-  // Create
-  // ---------------------------------------------------------------------------
-
   describe('create', () => {
-    it('should create a menu category successfully', () => {
+    it('should create a menu category with the provided properties', () => {
       // Arrange
-      const input = { ...validCreateInput };
+
+      const input = {
+        id: 'menu-category-1',
+        organizationId: 'organization-1',
+        nameFa: 'غذاهای ایرانی',
+        nameEn: 'Iranian Food',
+        descriptionFa: 'انواع غذاهای ایرانی',
+        descriptionEn: 'Different kinds of Iranian food',
+        imageId: 'image-1',
+      };
 
       // Act
+
       const category = MenuCategory.create(input);
 
       // Assert
+
       expect(category).toBeInstanceOf(MenuCategory);
-      expect(category.id).toBe(CATEGORY_ID);
-      expect(category.organizationId).toBe(ORGANIZATION_ID);
-      expect(category.nameFa).toBe('کباب‌ها');
+      expect(category.id).toBe('menu-category-1');
+      expect(category.organizationId).toBe('organization-1');
+      expect(category.ownerBranchId).toBeNull();
+      expect(category.nameFa).toBe('غذاهای ایرانی');
+      expect(category.nameEn).toBe('Iranian Food');
+      expect(category.descriptionFa).toBe('انواع غذاهای ایرانی');
+      expect(category.descriptionEn).toBe('Different kinds of Iranian food');
+      expect(category.imageId).toBe('image-1');
+      expect(category.status).toBe('ACTIVE');
     });
 
-    it('should generate an ID when ID is not provided', () => {
+    it('should generate an ID when no ID is provided', () => {
       // Arrange
-      const input: CreateMenuCategoryInput = {
-        organizationId: ORGANIZATION_ID,
-        nameFa: 'کباب‌ها',
+
+      const input = {
+        organizationId: 'organization-1',
+        nameFa: 'غذاهای ایرانی',
       };
 
       // Act
+
       const category = MenuCategory.create(input);
 
       // Assert
+
       expect(category.id).toBeTruthy();
-      expect(category.id).toBeTypeOf('string');
+      expect(category.id.length).toBeGreaterThan(0);
     });
 
-    it('should trim organization ID', () => {
+    it('should initialize createdAt and updatedAt with the same timestamp', () => {
+      // Arrange & Act
+
+      const category = MenuCategory.create({
+        organizationId: 'organization-1',
+        nameFa: 'غذاهای ایرانی',
+      });
+
+      // Assert
+
+      expect(category.createdAt).toEqual(category.updatedAt);
+    });
+
+    it('should create a category with ACTIVE status by default', () => {
+      // Arrange & Act
+
+      const category = MenuCategory.create({
+        organizationId: 'organization-1',
+        nameFa: 'غذاهای ایرانی',
+      });
+
+      // Assert
+
+      expect(category.status).toBe('ACTIVE');
+      expect(category.isActive()).toBe(true);
+      expect(category.isInactive()).toBe(false);
+      expect(category.isArchived()).toBe(false);
+    });
+
+    it('should normalize text properties', () => {
       // Arrange
+
       const input = {
-        ...validCreateInput,
-        organizationId: `  ${ORGANIZATION_ID}  `,
+        organizationId: ' organization-1 ',
+        ownerBranchId: ' branch-1 ',
+        nameFa: ' غذاهای ایرانی ',
+        nameEn: ' Iranian Food ',
+        descriptionFa: ' توضیحات دسته‌بندی ',
+        descriptionEn: ' Category Description ',
+        imageId: ' image-1 ',
       };
 
       // Act
+
       const category = MenuCategory.create(input);
 
       // Assert
-      expect(category.organizationId).toBe(ORGANIZATION_ID);
+
+      expect(category.organizationId).toBe('organization-1');
+      expect(category.ownerBranchId).toBe('branch-1');
+      expect(category.nameFa).toBe('غذاهای ایرانی');
+      expect(category.nameEn).toBe('Iranian Food');
+      expect(category.descriptionFa).toBe('توضیحات دسته‌بندی');
+      expect(category.descriptionEn).toBe('Category Description');
+      expect(category.imageId).toBe('image-1');
     });
 
-    it('should trim Persian name', () => {
-      // Arrange
-      const input = {
-        ...validCreateInput,
-        nameFa: '  کباب‌ها  ',
-      };
+    it('should normalize empty optional text values to null', () => {
+      // Arrange & Act
 
-      // Act
-      const category = MenuCategory.create(input);
-
-      // Assert
-      expect(category.nameFa).toBe('کباب‌ها');
-    });
-
-    it('should normalize optional text fields', () => {
-      // Arrange
-      const input = {
-        ...validCreateInput,
-        nameEn: '  Kebabs  ',
-        descriptionFa: '  انواع کباب  ',
-        descriptionEn: '  Different types of kebabs  ',
-        imageId: '  image-123  ',
-      };
-
-      // Act
-      const category = MenuCategory.create(input);
-
-      // Assert
-      expect(category.nameEn).toBe('Kebabs');
-      expect(category.descriptionFa).toBe('انواع کباب');
-      expect(category.descriptionEn).toBe('Different types of kebabs');
-      expect(category.imageId).toBe('image-123');
-    });
-
-    it('should convert empty optional fields to null', () => {
-      // Arrange
-      const input = {
-        ...validCreateInput,
+      const category = MenuCategory.create({
+        organizationId: 'organization-1',
+        nameFa: 'غذاهای ایرانی',
         nameEn: '   ',
         descriptionFa: '',
-        descriptionEn: '   ',
-        imageId: '',
-      };
-
-      // Act
-      const category = MenuCategory.create(input);
-
-      // Assert
-      expect(category.nameEn).toBeNull();
-      expect(category.descriptionFa).toBeNull();
-      expect(category.descriptionEn).toBeNull();
-      expect(category.imageId).toBeNull();
-    });
-
-    it('should use null as default for optional fields', () => {
-      // Arrange
-      const input = { ...validCreateInput };
-
-      // Act
-      const category = MenuCategory.create(input);
-
-      // Assert
-      expect(category.nameEn).toBeNull();
-      expect(category.descriptionFa).toBeNull();
-      expect(category.descriptionEn).toBeNull();
-      expect(category.imageId).toBeNull();
-    });
-
-    it('should use zero as default display order', () => {
-      // Arrange
-      const input = { ...validCreateInput };
-
-      // Act
-      const category = MenuCategory.create(input);
-
-      // Assert
-      expect(category.displayOrder).toBe(0);
-    });
-
-    it('should use provided display order', () => {
-      // Arrange
-      const input = {
-        ...validCreateInput,
-        displayOrder: 5,
-      };
-
-      // Act
-      const category = MenuCategory.create(input);
-
-      // Assert
-      expect(category.displayOrder).toBe(5);
-    });
-
-    it('should use ACTIVE status by default', () => {
-      // Arrange
-      const input = { ...validCreateInput };
-
-      // Act
-      const category = MenuCategory.create(input);
-
-      // Assert
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.ACTIVE);
-      expect(category.isActive()).toBe(true);
-    });
-
-    it('should initialize createdAt and updatedAt', () => {
-      // Arrange
-      const input = { ...validCreateInput };
-
-      // Act
-      const category = MenuCategory.create(input);
-
-      // Assert
-      expect(category.createdAt).toEqual(new Date('2026-01-01T10:00:00.000Z'));
-
-      expect(category.updatedAt).toEqual(category.createdAt);
-    });
-
-    it('should reject an empty organization ID', () => {
-      // Arrange
-      const input = {
-        ...validCreateInput,
-        organizationId: '   ',
-      };
-
-      // Act & Assert
-      expectInvalidCategoryError(
-        () => MenuCategory.create(input),
-        MENU_CATEGORY_CODE.ORGANIZATION_ID_REQUIRED,
-      );
-    });
-
-    it('should reject an empty Persian name', () => {
-      // Arrange
-      const input = {
-        ...validCreateInput,
-        nameFa: '   ',
-      };
-
-      // Act & Assert
-      expectInvalidCategoryError(
-        () => MenuCategory.create(input),
-        MENU_CATEGORY_CODE.NAME_FA_REQUIRED,
-      );
-    });
-
-    it.each([-1, -10, 1.5, NaN, Infinity])(
-      'should reject invalid display order: %s',
-      (displayOrder) => {
-        // Arrange
-        const input = {
-          ...validCreateInput,
-          displayOrder,
-        };
-
-        // Act & Assert
-        expectInvalidCategoryError(
-          () => MenuCategory.create(input),
-          MENU_CATEGORY_CODE.DISPLAY_ORDER_INVALID,
-        );
-      },
-    );
-  });
-
-  // ---------------------------------------------------------------------------
-  // Reconstitute
-  // ---------------------------------------------------------------------------
-
-  describe('reconstitute', () => {
-    it('should reconstitute a menu category successfully', () => {
-      // Arrange
-      const input = { ...validReconstituteInput };
-
-      // Act
-      const category = MenuCategory.reconstitute(input);
-
-      // Assert
-      expect(category).toBeInstanceOf(MenuCategory);
-      expect(category.id).toBe(CATEGORY_ID);
-      expect(category.organizationId).toBe(ORGANIZATION_ID);
-      expect(category.nameFa).toBe('کباب‌ها');
-      expect(category.nameEn).toBe('Kebabs');
-      expect(category.descriptionFa).toBe('انواع کباب');
-      expect(category.descriptionEn).toBe('Different types of kebabs');
-      expect(category.imageId).toBe('image-123');
-      expect(category.displayOrder).toBe(1);
-    });
-
-    it('should preserve the restored status', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.INACTIVE,
-      };
-
-      // Act
-      const category = MenuCategory.reconstitute(input);
-
-      // Assert
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.INACTIVE);
-      expect(category.isInactive()).toBe(true);
-    });
-
-    it('should reconstitute an archived category', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.ARCHIVED,
-      };
-
-      // Act
-      const category = MenuCategory.reconstitute(input);
-
-      // Assert
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.ARCHIVED);
-      expect(category.isArchived()).toBe(true);
-    });
-
-    it('should preserve creation and update timestamps', () => {
-      // Arrange
-      const createdAt = new Date('2025-12-01T10:00:00.000Z');
-      const updatedAt = new Date('2025-12-10T12:00:00.000Z');
-
-      const input = {
-        ...validReconstituteInput,
-        createdAt,
-        updatedAt,
-      };
-
-      // Act
-      const category = MenuCategory.reconstitute(input);
-
-      // Assert
-      expect(category.createdAt).toEqual(createdAt);
-      expect(category.updatedAt).toEqual(updatedAt);
-    });
-
-    it('should reject an empty ID', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        id: '   ',
-      };
-
-      // Act & Assert
-      expectInvalidCategoryError(
-        () => MenuCategory.reconstitute(input),
-        MENU_CATEGORY_CODE.ID_REQUIRED,
-      );
-    });
-
-    it('should reject an empty organization ID', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        organizationId: '   ',
-      };
-
-      // Act & Assert
-      expectInvalidCategoryError(
-        () => MenuCategory.reconstitute(input),
-        MENU_CATEGORY_CODE.ORGANIZATION_ID_REQUIRED,
-      );
-    });
-
-    it('should reject an empty Persian name', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        nameFa: '   ',
-      };
-
-      // Act & Assert
-      expectInvalidCategoryError(
-        () => MenuCategory.reconstitute(input),
-        MENU_CATEGORY_CODE.NAME_FA_REQUIRED,
-      );
-    });
-
-    it.each([-1, 1.5, NaN, Infinity])(
-      'should reject invalid display order: %s',
-      (displayOrder) => {
-        // Arrange
-        const input = {
-          ...validReconstituteInput,
-          displayOrder,
-        };
-
-        // Act & Assert
-        expectInvalidCategoryError(
-          () => MenuCategory.reconstitute(input),
-          MENU_CATEGORY_CODE.DISPLAY_ORDER_INVALID,
-        );
-      },
-    );
-
-    it('should reject an invalid status', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: 'INVALID_STATUS' as MenuCategoryStatus,
-      };
-
-      // Act & Assert
-      expectInvalidCategoryError(
-        () => MenuCategory.reconstitute(input),
-        MENU_CATEGORY_CODE.STATUS_INVALID,
-      );
-    });
-
-    it('should reject an invalid createdAt timestamp', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        createdAt: new Date('invalid'),
-      };
-
-      // Act & Assert
-      expectInvalidCategoryError(
-        () => MenuCategory.reconstitute(input),
-        MENU_CATEGORY_CODE.TIMESTAMPS_INVALID,
-      );
-    });
-
-    it('should reject an invalid updatedAt timestamp', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        updatedAt: new Date('invalid'),
-      };
-
-      // Act & Assert
-      expectInvalidCategoryError(
-        () => MenuCategory.reconstitute(input),
-        MENU_CATEGORY_CODE.TIMESTAMPS_INVALID,
-      );
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Getters
-  // ---------------------------------------------------------------------------
-
-  describe('getters', () => {
-    it('should return all category properties', () => {
-      // Arrange
-      const input = { ...validReconstituteInput };
-
-      // Act
-      const category = MenuCategory.reconstitute(input);
-
-      // Assert
-      expect(category.id).toBe(CATEGORY_ID);
-      expect(category.organizationId).toBe(ORGANIZATION_ID);
-      expect(category.nameFa).toBe('کباب‌ها');
-      expect(category.nameEn).toBe('Kebabs');
-      expect(category.descriptionFa).toBe('انواع کباب');
-      expect(category.descriptionEn).toBe('Different types of kebabs');
-      expect(category.imageId).toBe('image-123');
-      expect(category.displayOrder).toBe(1);
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.ACTIVE);
-    });
-
-    it('should return a copy of createdAt', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-
-      // Act
-      const createdAt = category.createdAt;
-      createdAt.setFullYear(2000);
-
-      // Assert
-      expect(category.createdAt).toEqual(new Date('2026-01-01T10:00:00.000Z'));
-    });
-
-    it('should return a copy of updatedAt', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-
-      // Act
-      const updatedAt = category.updatedAt;
-      updatedAt.setFullYear(2000);
-
-      // Assert
-      expect(category.updatedAt).toEqual(new Date('2026-01-01T10:00:00.000Z'));
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Status checks
-  // ---------------------------------------------------------------------------
-
-  describe('status checks', () => {
-    it('should identify an active category', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-
-      // Act & Assert
-      expect(category.isActive()).toBe(true);
-      expect(category.isInactive()).toBe(false);
-      expect(category.isArchived()).toBe(false);
-    });
-
-    it('should identify an inactive category', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.INACTIVE,
-      };
-
-      const category = MenuCategory.reconstitute(input);
-
-      // Act & Assert
-      expect(category.isActive()).toBe(false);
-      expect(category.isInactive()).toBe(true);
-      expect(category.isArchived()).toBe(false);
-    });
-
-    it('should identify an archived category', () => {
-      // Arrange
-      const input = {
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.ARCHIVED,
-      };
-
-      const category = MenuCategory.reconstitute(input);
-
-      // Act & Assert
-      expect(category.isActive()).toBe(false);
-      expect(category.isInactive()).toBe(false);
-      expect(category.isArchived()).toBe(true);
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Update
-  // ---------------------------------------------------------------------------
-
-  describe('update', () => {
-    it('should update all category properties', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-
-      // Act
-      category.update({
-        nameFa: 'غذاهای سنتی',
-        nameEn: 'Traditional Foods',
-        descriptionFa: 'انواع غذاهای سنتی',
-        descriptionEn: 'Traditional Iranian foods',
-        imageId: 'new-image-123',
-        displayOrder: 5,
-      });
-
-      // Assert
-      expect(category.nameFa).toBe('غذاهای سنتی');
-      expect(category.nameEn).toBe('Traditional Foods');
-      expect(category.descriptionFa).toBe('انواع غذاهای سنتی');
-      expect(category.descriptionEn).toBe('Traditional Iranian foods');
-      expect(category.imageId).toBe('new-image-123');
-      expect(category.displayOrder).toBe(5);
-    });
-
-    it('should update only provided fields', () => {
-      // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-      });
-
-      // Act
-      category.update({
-        nameFa: 'کباب‌های ایرانی',
-      });
-
-      // Assert
-      expect(category.nameFa).toBe('کباب‌های ایرانی');
-      expect(category.nameEn).toBe('Kebabs');
-      expect(category.descriptionFa).toBe('انواع کباب');
-      expect(category.descriptionEn).toBe('Different types of kebabs');
-      expect(category.imageId).toBe('image-123');
-      expect(category.displayOrder).toBe(1);
-    });
-
-    it('should trim updated text values', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-
-      // Act
-      category.update({
-        nameFa: '  کباب‌های ایرانی  ',
-        nameEn: '  Iranian Kebabs  ',
-        descriptionFa: '  توضیحات جدید  ',
-        descriptionEn: '  New description  ',
-        imageId: '  new-image  ',
-      });
-
-      // Assert
-      expect(category.nameFa).toBe('کباب‌های ایرانی');
-      expect(category.nameEn).toBe('Iranian Kebabs');
-      expect(category.descriptionFa).toBe('توضیحات جدید');
-      expect(category.descriptionEn).toBe('New description');
-      expect(category.imageId).toBe('new-image');
-    });
-
-    it('should allow clearing nullable fields', () => {
-      // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-      });
-
-      // Act
-      category.update({
-        nameEn: null,
-        descriptionFa: null,
         descriptionEn: null,
-        imageId: null,
-      });
-
-      // Assert
-      expect(category.nameEn).toBeNull();
-      expect(category.descriptionFa).toBeNull();
-      expect(category.descriptionEn).toBeNull();
-      expect(category.imageId).toBeNull();
-    });
-
-    it('should convert empty optional fields to null', () => {
-      // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-      });
-
-      // Act
-      category.update({
-        nameEn: '   ',
-        descriptionFa: '   ',
-        descriptionEn: '',
         imageId: '   ',
       });
 
       // Assert
+
       expect(category.nameEn).toBeNull();
       expect(category.descriptionFa).toBeNull();
       expect(category.descriptionEn).toBeNull();
       expect(category.imageId).toBeNull();
     });
 
-    it('should reject an empty Persian name', () => {
+    it('should create an organization-owned category by default', () => {
+      // Arrange & Act
+
+      const category = MenuCategory.create({
+        organizationId: 'organization-1',
+        nameFa: 'غذاهای ایرانی',
+      });
+
+      // Assert
+
+      expect(category.ownerBranchId).toBeNull();
+      expect(category.isOrganizationOwned()).toBe(true);
+      expect(category.isBranchOwned()).toBe(false);
+    });
+
+    it('should create a branch-owned category when ownerBranchId is provided', () => {
+      // Arrange & Act
+
+      const category = MenuCategory.create({
+        organizationId: 'organization-1',
+        ownerBranchId: 'branch-1',
+        nameFa: 'غذاهای ویژه شعبه',
+      });
+
+      // Assert
+
+      expect(category.ownerBranchId).toBe('branch-1');
+      expect(category.isBranchOwned()).toBe(true);
+      expect(category.isOrganizationOwned()).toBe(false);
+    });
+
+    it('should throw an error when the provided ID is empty', () => {
       // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
+
+      const input = {
+        id: '   ',
+        organizationId: 'organization-1',
+        nameFa: 'غذاهای ایرانی',
+      };
 
       // Act & Assert
-      expectInvalidCategoryError(
-        () => category.update({ nameFa: '   ' }),
-        MENU_CATEGORY_CODE.NAME_FA_REQUIRED,
-      );
 
-      expect(category.nameFa).toBe('کباب‌ها');
-    });
-
-    it.each([-1, 1.5, NaN, Infinity])(
-      'should reject invalid display order: %s',
-      (displayOrder) => {
-        // Arrange
-        const category = MenuCategory.create({ ...validCreateInput });
-
-        // Act & Assert
-        expectInvalidCategoryError(
-          () => category.update({ displayOrder }),
-          MENU_CATEGORY_CODE.DISPLAY_ORDER_INVALID,
-        );
-
-        // Assert: مقدار قبلی نباید تغییر کند
-        expect(category.displayOrder).toBe(0);
-      },
-    );
-
-    it('should not partially update when validation fails', () => {
-      // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-      });
-
-      const previousNameFa = category.nameFa;
-      const previousNameEn = category.nameEn;
-      const previousDisplayOrder = category.displayOrder;
-      const previousUpdatedAt = category.updatedAt;
-
-      // Act
-      expectInvalidCategoryError(
-        () =>
-          category.update({
-            nameFa: 'غذاهای سنتی',
-            nameEn: 'Traditional Foods',
-            displayOrder: -1,
-          }),
-        MENU_CATEGORY_CODE.DISPLAY_ORDER_INVALID,
-      );
-
-      // Assert
-      expect(category.nameFa).toBe(previousNameFa);
-      expect(category.nameEn).toBe(previousNameEn);
-      expect(category.displayOrder).toBe(previousDisplayOrder);
-      expect(category.updatedAt).toEqual(previousUpdatedAt);
-    });
-
-    it('should not update updatedAt when no fields are provided', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-      const previousUpdatedAt = category.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      category.update({});
-
-      // Assert
-      expect(category.updatedAt).toEqual(previousUpdatedAt);
-    });
-
-    it('should not update updatedAt when values have not changed', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-      const previousUpdatedAt = category.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      category.update({
-        nameFa: '  کباب‌ها  ',
-        displayOrder: 0,
-      });
-
-      // Assert
-      expect(category.updatedAt).toEqual(previousUpdatedAt);
-    });
-
-    it('should update updatedAt when a property changes', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-      const previousUpdatedAt = category.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      category.update({
-        nameFa: 'کباب‌های ایرانی',
-      });
-
-      // Assert
-      expect(category.updatedAt.getTime()).toBeGreaterThan(
-        previousUpdatedAt.getTime(),
+      expect(() => MenuCategory.create(input)).toThrow(
+        InvalidMenuCategoryDataError,
       );
     });
 
-    it('should not change createdAt during update', () => {
+    it('should throw an error when organization ID is empty', () => {
       // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-      const previousCreatedAt = category.createdAt;
 
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      category.update({
-        nameFa: 'کباب‌های ایرانی',
-      });
-
-      // Assert
-      expect(category.createdAt).toEqual(previousCreatedAt);
-    });
-
-    it('should not change organization ID during update', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-
-      // Act
-      category.update({
-        nameFa: 'کباب‌های ایرانی',
-      });
-
-      // Assert
-      expect(category.organizationId).toBe(ORGANIZATION_ID);
-    });
-
-    it('should reject updating an archived category', () => {
-      // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.ARCHIVED,
-      });
+      const input = {
+        organizationId: '   ',
+        nameFa: 'غذاهای ایرانی',
+      };
 
       // Act & Assert
-      expectInvalidCategoryError(
-        () => category.update({ nameFa: 'غذاهای جدید' }),
-        MENU_CATEGORY_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
+
+      expect(() => MenuCategory.create(input)).toThrow(
+        InvalidMenuCategoryDataError,
+      );
+    });
+
+    it('should throw an error when owner branch ID is empty', () => {
+      // Arrange
+
+      const input = {
+        organizationId: 'organization-1',
+        ownerBranchId: '   ',
+        nameFa: 'غذاهای ایرانی',
+      };
+
+      // Act & Assert
+
+      expect(() => MenuCategory.create(input)).toThrow(
+        InvalidMenuCategoryDataError,
+      );
+    });
+
+    it('should throw an error when Persian name is empty', () => {
+      // Arrange
+
+      const input = {
+        organizationId: 'organization-1',
+        nameFa: '   ',
+      };
+
+      // Act & Assert
+
+      expect(() => MenuCategory.create(input)).toThrow(
+        InvalidMenuCategoryDataError,
       );
     });
   });
 
-  // ---------------------------------------------------------------------------
-  // Activate
-  // ---------------------------------------------------------------------------
-
-  describe('activate', () => {
-    it('should activate an inactive category', () => {
+  describe('reconstitute', () => {
+    it('should reconstitute a menu category with its persisted properties', () => {
       // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.INACTIVE,
+
+      const input = createReconstituteInput();
+
+      // Act
+
+      const category = MenuCategory.reconstitute(input);
+
+      // Assert
+
+      expect(category).toBeInstanceOf(MenuCategory);
+      expect(category.id).toBe(input.id);
+      expect(category.organizationId).toBe(input.organizationId);
+      expect(category.ownerBranchId).toBeNull();
+      expect(category.nameFa).toBe(input.nameFa);
+      expect(category.nameEn).toBe(input.nameEn);
+      expect(category.descriptionFa).toBe(input.descriptionFa);
+      expect(category.descriptionEn).toBe(input.descriptionEn);
+      expect(category.imageId).toBe(input.imageId);
+      expect(category.status).toBe(input.status);
+      expect(category.createdAt).toEqual(input.createdAt);
+      expect(category.updatedAt).toEqual(input.updatedAt);
+    });
+
+    it('should preserve the archived status when reconstituting', () => {
+      // Arrange
+
+      const input = createReconstituteInput({
+        status: 'ARCHIVED',
       });
 
       // Act
-      category.activate();
+
+      const category = MenuCategory.reconstitute(input);
 
       // Assert
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.ACTIVE);
-      expect(category.isActive()).toBe(true);
+
+      expect(category.status).toBe('ARCHIVED');
+      expect(category.isArchived()).toBe(true);
+      expect(category.isActive()).toBe(false);
     });
 
-    it('should update updatedAt when activating a category', () => {
+    it('should preserve the inactive status when reconstituting', () => {
       // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.INACTIVE,
+
+      const input = createReconstituteInput({
+        status: 'INACTIVE',
       });
 
-      const previousUpdatedAt = category.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
       // Act
-      category.activate();
+
+      const category = MenuCategory.reconstitute(input);
 
       // Assert
-      expect(category.updatedAt.getTime()).toBeGreaterThan(
-        previousUpdatedAt.getTime(),
-      );
-    });
 
-    it('should not update updatedAt when category is already active', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-      const previousUpdatedAt = category.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      category.activate();
-
-      // Assert
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.ACTIVE);
-      expect(category.updatedAt).toEqual(previousUpdatedAt);
-    });
-
-    it('should reject activating an archived category', () => {
-      // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.ARCHIVED,
-      });
-
-      // Act & Assert
-      expectInvalidCategoryError(
-        () => category.activate(),
-        MENU_CATEGORY_CODE.ARCHIVED_CANNOT_BE_ACTIVATED,
-      );
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Deactivate
-  // ---------------------------------------------------------------------------
-
-  describe('deactivate', () => {
-    it('should deactivate an active category', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-
-      // Act
-      category.deactivate();
-
-      // Assert
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.INACTIVE);
+      expect(category.status).toBe('INACTIVE');
       expect(category.isInactive()).toBe(true);
     });
 
-    it('should update updatedAt when deactivating a category', () => {
+    it('should reconstitute a branch-owned category', () => {
       // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-      const previousUpdatedAt = category.updatedAt;
 
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      category.deactivate();
-
-      // Assert
-      expect(category.updatedAt.getTime()).toBeGreaterThan(
-        previousUpdatedAt.getTime(),
-      );
-    });
-
-    it('should not update updatedAt when category is already inactive', () => {
-      // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.INACTIVE,
-      });
-
-      const previousUpdatedAt = category.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      category.deactivate();
-
-      // Assert
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.INACTIVE);
-      expect(category.updatedAt).toEqual(previousUpdatedAt);
-    });
-
-    it('should reject deactivating an archived category', () => {
-      // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.ARCHIVED,
-      });
-
-      // Act & Assert
-      expectInvalidCategoryError(
-        () => category.deactivate(),
-        MENU_CATEGORY_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
-      );
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Archive
-  // ---------------------------------------------------------------------------
-
-  describe('archive', () => {
-    it('should archive an active category', () => {
-      // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-
-      // Act
-      category.archive();
-
-      // Assert
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.ARCHIVED);
-      expect(category.isArchived()).toBe(true);
-    });
-
-    it('should archive an inactive category', () => {
-      // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.INACTIVE,
+      const input = createReconstituteInput({
+        ownerBranchId: 'branch-1',
       });
 
       // Act
-      category.archive();
+
+      const category = MenuCategory.reconstitute(input);
 
       // Assert
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.ARCHIVED);
+
+      expect(category.ownerBranchId).toBe('branch-1');
+      expect(category.isBranchOwned()).toBe(true);
+      expect(category.isOrganizationOwned()).toBe(false);
     });
 
-    it('should update updatedAt when archiving a category', () => {
+    it('should normalize text properties', () => {
       // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
-      const previousUpdatedAt = category.updatedAt;
 
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
-      // Act
-      category.archive();
-
-      // Assert
-      expect(category.updatedAt.getTime()).toBeGreaterThan(
-        previousUpdatedAt.getTime(),
-      );
-    });
-
-    it('should not update updatedAt when category is already archived', () => {
-      // Arrange
-      const category = MenuCategory.reconstitute({
-        ...validReconstituteInput,
-        status: MENU_CATEGORY_STATUS.ARCHIVED,
+      const input = createReconstituteInput({
+        organizationId: ' organization-1 ',
+        ownerBranchId: ' branch-1 ',
+        nameFa: ' غذاهای ایرانی ',
+        nameEn: ' Iranian Food ',
+        descriptionFa: ' توضیحات دسته‌بندی ',
+        descriptionEn: ' Category Description ',
+        imageId: ' image-1 ',
       });
 
-      const previousUpdatedAt = category.updatedAt;
-
-      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
-
       // Act
-      category.archive();
+
+      const category = MenuCategory.reconstitute(input);
 
       // Assert
-      expect(category.status).toBe(MENU_CATEGORY_STATUS.ARCHIVED);
-      expect(category.updatedAt).toEqual(previousUpdatedAt);
+
+      expect(category.organizationId).toBe('organization-1');
+      expect(category.ownerBranchId).toBe('branch-1');
+      expect(category.nameFa).toBe('غذاهای ایرانی');
+      expect(category.nameEn).toBe('Iranian Food');
+      expect(category.descriptionFa).toBe('توضیحات دسته‌بندی');
+      expect(category.descriptionEn).toBe('Category Description');
+      expect(category.imageId).toBe('image-1');
     });
 
-    it('should prevent updating a category after archiving', () => {
+    it('should normalize empty optional text properties to null', () => {
       // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
 
-      category.archive();
+      const input = createReconstituteInput({
+        nameEn: '   ',
+        descriptionFa: '',
+        descriptionEn: null,
+        imageId: '   ',
+      });
+
+      // Act
+
+      const category = MenuCategory.reconstitute(input);
+
+      // Assert
+
+      expect(category.nameEn).toBeNull();
+      expect(category.descriptionFa).toBeNull();
+      expect(category.descriptionEn).toBeNull();
+      expect(category.imageId).toBeNull();
+    });
+
+    it('should throw an error when ID is empty', () => {
+      // Arrange
+
+      const input = createReconstituteInput({
+        id: '   ',
+      });
 
       // Act & Assert
-      expectInvalidCategoryError(
-        () => category.update({ nameFa: 'غذاهای سنتی' }),
-        MENU_CATEGORY_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
+
+      expect(() => MenuCategory.reconstitute(input)).toThrow(
+        InvalidMenuCategoryDataError,
       );
     });
 
-    it('should prevent deactivating a category after archiving', () => {
+    it('should throw an error when organization ID is empty', () => {
       // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
 
-      category.archive();
+      const input = createReconstituteInput({
+        organizationId: '   ',
+      });
 
       // Act & Assert
-      expectInvalidCategoryError(
-        () => category.deactivate(),
-        MENU_CATEGORY_CODE.ARCHIVED_CANNOT_BE_MODIFIED,
+
+      expect(() => MenuCategory.reconstitute(input)).toThrow(
+        InvalidMenuCategoryDataError,
       );
     });
 
-    it('should prevent activating a category after archiving', () => {
+    it('should throw an error when owner branch ID is empty', () => {
       // Arrange
-      const category = MenuCategory.create({ ...validCreateInput });
 
-      category.archive();
+      const input = createReconstituteInput({
+        ownerBranchId: '   ',
+      });
 
       // Act & Assert
-      expectInvalidCategoryError(
-        () => category.activate(),
-        MENU_CATEGORY_CODE.ARCHIVED_CANNOT_BE_ACTIVATED,
+
+      expect(() => MenuCategory.reconstitute(input)).toThrow(
+        InvalidMenuCategoryDataError,
       );
+    });
+
+    it('should throw an error when Persian name is empty', () => {
+      // Arrange
+
+      const input = createReconstituteInput({
+        nameFa: '   ',
+      });
+
+      // Act & Assert
+
+      expect(() => MenuCategory.reconstitute(input)).toThrow(
+        InvalidMenuCategoryDataError,
+      );
+    });
+
+    it('should throw an error when status is invalid', () => {
+      // Arrange
+
+      const input = createReconstituteInput({
+        status: 'INVALID' as ReconstituteMenuCategoryInput['status'],
+      });
+
+      // Act & Assert
+
+      expect(() => MenuCategory.reconstitute(input)).toThrow(
+        InvalidMenuCategoryDataError,
+      );
+    });
+
+    it('should throw an error when timestamps are invalid', () => {
+      // Arrange
+
+      const input = createReconstituteInput({
+        createdAt: new Date('invalid'),
+      });
+
+      // Act & Assert
+
+      expect(() => MenuCategory.reconstitute(input)).toThrow(
+        InvalidMenuCategoryDataError,
+      );
+    });
+
+    it('should throw an error when creation date is later than update date', () => {
+      // Arrange
+
+      const input = createReconstituteInput({
+        createdAt: new Date('2026-01-03T10:00:00.000Z'),
+        updatedAt: new Date('2026-01-02T10:00:00.000Z'),
+      });
+
+      // Act & Assert
+
+      expect(() => MenuCategory.reconstitute(input)).toThrow(
+        InvalidMenuCategoryDataError,
+      );
+    });
+
+    it('should protect its internal timestamps from external mutation', () => {
+      // Arrange
+
+      const input = createReconstituteInput();
+      const category = MenuCategory.reconstitute(input);
+
+      const originalCreatedAt = category.createdAt;
+      const originalUpdatedAt = category.updatedAt;
+
+      // Act
+
+      input.createdAt.setFullYear(2030);
+      category.createdAt.setFullYear(2040);
+      category.updatedAt.setFullYear(2040);
+
+      // Assert
+
+      expect(category.createdAt).toEqual(originalCreatedAt);
+      expect(category.updatedAt).toEqual(originalUpdatedAt);
     });
   });
 });

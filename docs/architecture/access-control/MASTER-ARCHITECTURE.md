@@ -5,8 +5,8 @@
 | Attribute                    | Value                                                                                                                                                              |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Document                     | Master Architecture & Implementation Specification                                                                                                                 |
-| Version                      | 1.17                                                                                                                                                               |
-| Last updated                 | 2026-11-08                                                                                                                                                         |
+| Version                      | 1.18                                                                                                                                                               |
+| Last updated                 | 2026-12-01                                                                                                                                                         |
 | Architecture                 | Clean Architecture + DDD + Scoped RBAC                                                                                                                             |
 | Architecture status          | Approved by project owner                                                                                                                                          |
 | Repository audit             | PHASE 0 completed                                                                                                                                                  |
@@ -390,36 +390,62 @@ An override is scoped to one OrganizationMembership, one Branch, and one Permiss
 
 The existing `UserPermissionOverride` relation to `BranchMembership` is incompatible with this approved behavior and must be redesigned in PHASE 2.
 
-## 4.9 Controlled delegation
+## 4.9 Role assignment administration and controlled Permission delegation
 
-No actor may grant a role or permission that they are not authorized to delegate.
+Role assignment and Permission delegation are separate administrative operations. Access Control must not require an actor to possess the operational Permissions of a Role merely to assign that existing Role to an eligible membership.
 
-For Role assignment, two independent checks are required:
+### User-to-Role assignment (URA)
 
-1. The actor is authorized to perform the assignment operation in the requested Organization or Branch target context.
-2. The actor is authorized to delegate every permission contained in the target Role.
+The actor must hold the assignment-management Permission in the exact requested target context:
 
-Conceptual rule:
+| Target membership | Required effective Permission |
+| ------------------ | ----------------------------- |
+| OrganizationMembership | `organization.roles.assign`, evaluated in the requested Organization |
+| BranchMembership | `branch.roles.assign`, evaluated in the exact requested Organization and Branch |
 
-```text
-Permissions(Role being assigned)
-    ⊆
-Actor's Delegable Effective Permissions
-```
+The actor does **not** need to hold the Permissions contained in the target Role. Assigning a Role grants its capabilities only to the target membership; it does not add those Permissions to the assigner's effective permissions.
 
-Delegation checks apply to:
+For v1, the assignment range of each management Permission is all Roles that satisfy every condition below:
 
-- Creating a custom Role.
-- Adding permissions to a Role.
-- Updating a Role's permission set.
-- Assigning a Role.
-- Creating an ALLOW override.
+- The Role is ACTIVE and `isAssignable = true`.
+- Its `assignmentTarget` matches the target membership type.
+- A SYSTEM Role is registered in the System Role Catalog and eligible for the generic workflow.
+- An Organization-defined Role belongs to the exact target Organization.
+- The target membership is active and belongs to the same Organization; a BranchMembership must reference the exact requested active Branch.
+- The assignment is not already active for the same Role and target membership.
 
-A Role's permissions must be known registry permissions, scope-compatible, and delegable to the actor for the target operation. DENY overrides require permission to manage overrides in the relevant scope; they reduce access and must not grant new access.
+The generic workflow must continue to reject reserved/non-assignable Roles, including `ORGANIZATION_OWNER`. Owner creation and transfer remain dedicated workflows.
 
-Sensitive system roles such as `ORGANIZATION_OWNER` are reserved and cannot be assigned through generic assignment workflows. Owner creation/transfer is a separate workflow.
+The v1 assignment range is target-scoped rather than per-Role. Therefore, `branch.roles.assign` authorizes assigning any active, assignable BRANCH-target Role in that exact Branch; `organization.roles.assign` authorizes assigning any active, assignable ORGANIZATION-target Role in that Organization. These are high-impact administrative Permissions and must be granted only to trusted role administrators.
 
-Delegation is an Application-level use-case rule supported by Domain policies; it is not implemented only in a controller or guard.
+**Current Seed consequence:** `BRANCH_MANAGER` currently includes `branch.roles.assign`. Under this policy, a Branch Manager is also a Branch-role administrator in their effective Branch context and may assign other eligible Branch Roles. Keep this grant only if that behavior is intended. Removing or narrowing it requires a separately reviewed Seed/policy change.
+
+If the product later needs an administrator to assign only a subset of Roles (for example, a deputy may assign `BRANCH_MANAGER` but not a Finance Administrator Role), introduce an explicit administrative can-assign range/policy. Do not approximate that restriction by requiring the administrator to possess the target Role's operational Permissions.
+
+### Permission-to-Role delegation (PRA)
+
+Controlled Permission delegation remains mandatory when defining or changing a Role's capabilities:
+
+- Creating an Organization-defined Role.
+- Adding, removing, or replacing Permissions in an Organization-defined Role.
+- Any future workflow that changes a SYSTEM Role's Permission set outside the source-controlled release process.
+- Creating an ALLOW Permission Override.
+
+For Role creation/update, the actor must have the relevant management Permission and must be authorized to delegate every Permission in the resulting Permission set. Every Permission must remain known, delegable where required, and compatible with the Role's assignment target/resource level.
+
+A Role is permission-approved when its Permission set is created or changed by an authorized workflow. Assigning that already-defined Role is a separate administrative act.
+
+DENY overrides remain restrictive and require the existing override-management authority; they do not grant new access.
+
+### Enforcement requirements
+
+- Assignment authorization is enforced in the Application use case, not only in the Controller or HTTP Guard.
+- Resolve the actor's effective assignment-management Permission from a current authorization snapshot for the exact target context and inside the same Access Control Unit of Work as the assignment write.
+- Check Role eligibility, assignment target, Organization ownership, active membership, Branch/Organization consistency, duplicate assignment, and reserved-role restrictions before persistence.
+- Preserve database uniqueness and tenant-consistency constraints as the final concurrency and integrity boundary.
+- Successful Role assignment must be included in the Access Control audit trail when the Audit writer is implemented. Authorization denials must follow the selected-denial policy in ADR-025.
+
+The distinction follows the separate User-Role and Permission-Role assignment relations in the NIST RBAC model and the separate administrative functions in ARBAC97. The implementation remains scoped RBAC and does not introduce role hierarchy or a general-purpose policy engine.
 
 ## 4.10 Role lifecycle
 
@@ -757,22 +783,28 @@ This HTTP implementation is partial and was added while PHASE 7 remained active.
 
 # 8. Delegation Requirements
 
-For every privileged mutation, validate both management authority and delegation authority.
+For every privileged mutation, validate the authority appropriate to that operation. Permission delegation is required only when an operation creates or changes granted capabilities; Role assignment uses its separate assignment-management authority.
 
-### Role assignment
+### Role assignment (User-to-Role assignment)
 
-- Actor can perform role assignment at the requested assignment target context.
-- Actor can delegate every permission contained in the target role.
-- Target membership and role must belong to compatible scopes and the same tenant.
-- Archived or non-assignable/reserved roles cannot be assigned through generic workflows.
+- Actor must hold `organization.roles.assign` for OrganizationMembership targets or `branch.roles.assign` for BranchMembership targets, evaluated in the exact Organization/Branch context.
+- Actor does not need to hold any operational Permission contained in the target Role.
+- The target Role must be ACTIVE, `isAssignable = true`, and have an `assignmentTarget` compatible with the membership.
+- SYSTEM Roles must be registered and eligible for the generic workflow. Organization-defined Roles must belong to the exact target Organization.
+- The target OrganizationMembership/BranchMembership must be active and tenant-consistent; the target Branch must be active.
+- Duplicate active assignments are rejected and database constraints remain authoritative.
+- The actor's assignment-management Permission is a high-impact administrative grant. In v1 it covers all active, assignable Roles of the matching assignment target in that context.
+- The assigner does not receive the target Role's capabilities; only the assigned membership receives them.
+- Reserved Roles such as `ORGANIZATION_OWNER` remain unavailable through generic assignment workflows.
 
-### Role creation/update
+### Role Permission composition/update (Permission-to-Role assignment)
 
-- Actor can create/manage a role in the organization.
-- All permissions are known registry entries.
+- Actor can create/manage a Role in the Organization.
+- All Permissions are known Registry entries.
 - All Permissions have resource levels compatible with the Role assignment target.
-- All assigned permissions are delegable by the actor for this operation.
-- Adding a permission to an existing role must re-run delegation validation.
+- All assigned Permissions are delegable by the actor for this operation.
+- Adding/removing/replacing a Permission in a Role must re-run delegation validation.
+- This delegation check is not repeated merely because an already-defined Role is assigned to a membership.
 
 ### ALLOW override
 

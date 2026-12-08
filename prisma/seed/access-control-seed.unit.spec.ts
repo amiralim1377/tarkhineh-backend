@@ -10,6 +10,7 @@ const EXPECTED_OWNER_PERMISSIONS = [
   'organization.branches.update',
   'organization.branches.suspend',
   'organization.members.read',
+  'organization.members.add',
   'organization.members.invite',
   'organization.members.update',
   'organization.members.remove',
@@ -21,11 +22,13 @@ const EXPECTED_OWNER_PERMISSIONS = [
   'organization.members.permissions.manage',
   'branch.dashboard.read',
   'branch.staff.read',
+  'branch.staff.add',
   'branch.staff.invite',
   'branch.staff.update',
   'branch.staff.suspend',
   'branch.staff.remove',
   'branch.roles.assign',
+  'organization.menu.categories.create',
 ] as const;
 
 const EXPECTED_BRANCH_MANAGER_PERMISSIONS = [
@@ -36,6 +39,7 @@ const EXPECTED_BRANCH_MANAGER_PERMISSIONS = [
   'branch.staff.suspend',
   'branch.staff.remove',
   'branch.roles.assign',
+  'branch.menu.categories.create',
 ] as const;
 
 function expectExactPermissionSet(
@@ -48,14 +52,14 @@ function expectExactPermissionSet(
 }
 
 describe('Access Control System Role Permission Sets', () => {
-  it('keeps ORGANIZATION_OWNER limited to the exact approved 23 permissions', () => {
+  it('keeps ORGANIZATION_OWNER limited to the exact approved 26 permissions', () => {
     expectExactPermissionSet(
       SYSTEM_ROLE_PERMISSION_SETS.ORGANIZATION_OWNER,
       EXPECTED_OWNER_PERMISSIONS,
     );
   });
 
-  it('keeps BRANCH_MANAGER limited to the exact approved 7 branch permissions', () => {
+  it('keeps BRANCH_MANAGER limited to the exact approved 8 branch permissions', () => {
     expectExactPermissionSet(
       SYSTEM_ROLE_PERMISSION_SETS.BRANCH_MANAGER,
       EXPECTED_BRANCH_MANAGER_PERMISSIONS,

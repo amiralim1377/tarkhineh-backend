@@ -12,7 +12,9 @@ let automaticallyCleanedRecordIds:
       branchId: string;
       categoryId: string;
       itemId: string;
+      branchMenuCategoryId: string;
       branchMenuItemId: string;
+      branchMenuItemCategoryId: string;
     }
   | undefined;
 
@@ -27,8 +29,9 @@ describe('MenuIntegrationTestContext', () => {
     expect(factories.fixture).toBeDefined();
     expect(factories.category).toBeDefined();
     expect(factories.item).toBeDefined();
-    expect(factories.itemCategory).toBeDefined();
+    expect(factories.branchMenuCategory).toBeDefined();
     expect(factories.branchMenuItem).toBeDefined();
+    expect(factories.branchMenuItemCategory).toBeDefined();
   });
 
   it('should reuse the same menu factory instances', () => {
@@ -36,8 +39,12 @@ describe('MenuIntegrationTestContext', () => {
     const second = menuContext.factories;
 
     expect(first).toBe(second);
+    expect(first.fixture).toBe(second.fixture);
     expect(first.category).toBe(second.category);
     expect(first.item).toBe(second.item);
+    expect(first.branchMenuCategory).toBe(second.branchMenuCategory);
+    expect(first.branchMenuItem).toBe(second.branchMenuItem);
+    expect(first.branchMenuItemCategory).toBe(second.branchMenuItemCategory);
   });
 
   it('should compose a menu fixture from identity and organization factories', async () => {
@@ -57,10 +64,11 @@ describe('MenuIntegrationTestContext', () => {
       status: 'ACTIVE',
     });
 
-    const itemCategory = await factories.itemCategory.create({
+    const branchMenuCategory = await factories.branchMenuCategory.create({
       organizationId: context.organization.id,
-      menuItemId: item.id,
-      categoryId: category.id,
+      branchId: context.branch.id,
+      menuCategoryId: category.id,
+      displayOrder: 1,
     });
 
     const branchMenuItem = await factories.branchMenuItem.create({
@@ -70,14 +78,33 @@ describe('MenuIntegrationTestContext', () => {
       priceOverride: 130_000n,
     });
 
+    const branchMenuItemCategory =
+      await factories.branchMenuItemCategory.create({
+        organizationId: context.organization.id,
+        branchId: context.branch.id,
+        branchMenuItemId: branchMenuItem.id,
+        branchMenuCategoryId: branchMenuCategory.id,
+        displayOrder: 2,
+      });
+
     expect(context.organization.ownerUserId).toBe(context.user.id);
+
     expect(category.organizationId).toBe(context.organization.id);
     expect(item.organizationId).toBe(context.organization.id);
-    expect(itemCategory.menuItemId).toBe(item.id);
-    expect(itemCategory.categoryId).toBe(category.id);
+
+    expect(branchMenuCategory.branchId).toBe(context.branch.id);
+    expect(branchMenuCategory.menuCategoryId).toBe(category.id);
+
     expect(branchMenuItem.branchId).toBe(context.branch.id);
     expect(branchMenuItem.menuItemId).toBe(item.id);
     expect(branchMenuItem.priceOverride).toBe(130_000n);
+
+    expect(branchMenuItemCategory.branchId).toBe(context.branch.id);
+    expect(branchMenuItemCategory.branchMenuItemId).toBe(branchMenuItem.id);
+    expect(branchMenuItemCategory.branchMenuCategoryId).toBe(
+      branchMenuCategory.id,
+    );
+    expect(branchMenuItemCategory.displayOrder).toBe(2);
   });
 
   it('should remove all created records during cleanup', async () => {
@@ -92,10 +119,10 @@ describe('MenuIntegrationTestContext', () => {
       organizationId: context.organization.id,
     });
 
-    await factories.itemCategory.create({
+    const branchMenuCategory = await factories.branchMenuCategory.create({
       organizationId: context.organization.id,
-      menuItemId: item.id,
-      categoryId: category.id,
+      branchId: context.branch.id,
+      menuCategoryId: category.id,
     });
 
     const branchMenuItem = await factories.branchMenuItem.create({
@@ -104,25 +131,36 @@ describe('MenuIntegrationTestContext', () => {
       menuItemId: item.id,
     });
 
+    const branchMenuItemCategory =
+      await factories.branchMenuItemCategory.create({
+        organizationId: context.organization.id,
+        branchId: context.branch.id,
+        branchMenuItemId: branchMenuItem.id,
+        branchMenuCategoryId: branchMenuCategory.id,
+      });
+
     await infrastructure.cleanup.clean();
 
     const prisma = infrastructure.database.client;
 
     const [
+      branchMenuItemCategoryCount,
       branchMenuItemCount,
-      itemCategoryCount,
+      branchMenuCategoryCount,
       itemCount,
       categoryCount,
       branchCount,
       organizationCount,
       userCount,
     ] = await Promise.all([
-      prisma.branchMenuItem.count({ where: { id: branchMenuItem.id } }),
-      prisma.menuItemCategory.count({
-        where: {
-          menuItemId: item.id,
-          categoryId: category.id,
-        },
+      prisma.branchMenuItemCategory.count({
+        where: { id: branchMenuItemCategory.id },
+      }),
+      prisma.branchMenuItem.count({
+        where: { id: branchMenuItem.id },
+      }),
+      prisma.branchMenuCategory.count({
+        where: { id: branchMenuCategory.id },
       }),
       prisma.menuItem.count({ where: { id: item.id } }),
       prisma.menuCategory.count({ where: { id: category.id } }),
@@ -139,14 +177,15 @@ describe('MenuIntegrationTestContext', () => {
     ]);
 
     expect([
+      branchMenuItemCategoryCount,
       branchMenuItemCount,
-      itemCategoryCount,
+      branchMenuCategoryCount,
       itemCount,
       categoryCount,
       branchCount,
       organizationCount,
       userCount,
-    ]).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    ]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
   it('should automatically clean up records after each test', async () => {
@@ -161,10 +200,10 @@ describe('MenuIntegrationTestContext', () => {
       organizationId: context.organization.id,
     });
 
-    await factories.itemCategory.create({
+    const branchMenuCategory = await factories.branchMenuCategory.create({
       organizationId: context.organization.id,
-      menuItemId: item.id,
-      categoryId: category.id,
+      branchId: context.branch.id,
+      menuCategoryId: category.id,
     });
 
     const branchMenuItem = await factories.branchMenuItem.create({
@@ -173,13 +212,23 @@ describe('MenuIntegrationTestContext', () => {
       menuItemId: item.id,
     });
 
+    const branchMenuItemCategory =
+      await factories.branchMenuItemCategory.create({
+        organizationId: context.organization.id,
+        branchId: context.branch.id,
+        branchMenuItemId: branchMenuItem.id,
+        branchMenuCategoryId: branchMenuCategory.id,
+      });
+
     automaticallyCleanedRecordIds = {
       userId: context.user.id,
       organizationId: context.organization.id,
       branchId: context.branch.id,
       categoryId: category.id,
       itemId: item.id,
+      branchMenuCategoryId: branchMenuCategory.id,
       branchMenuItemId: branchMenuItem.id,
+      branchMenuItemCategoryId: branchMenuItemCategory.id,
     };
   });
 
@@ -190,15 +239,23 @@ describe('MenuIntegrationTestContext', () => {
     const prisma = infrastructure.database.client;
 
     const [
+      branchMenuItemCategoryCount,
       branchMenuItemCount,
+      branchMenuCategoryCount,
       itemCount,
       categoryCount,
       branchCount,
       organizationCount,
       userCount,
     ] = await Promise.all([
+      prisma.branchMenuItemCategory.count({
+        where: { id: ids.branchMenuItemCategoryId },
+      }),
       prisma.branchMenuItem.count({
         where: { id: ids.branchMenuItemId },
+      }),
+      prisma.branchMenuCategory.count({
+        where: { id: ids.branchMenuCategoryId },
       }),
       prisma.menuItem.count({ where: { id: ids.itemId } }),
       prisma.menuCategory.count({ where: { id: ids.categoryId } }),
@@ -215,12 +272,14 @@ describe('MenuIntegrationTestContext', () => {
     ]);
 
     expect([
+      branchMenuItemCategoryCount,
       branchMenuItemCount,
+      branchMenuCategoryCount,
       itemCount,
       categoryCount,
       branchCount,
       organizationCount,
       userCount,
-    ]).toEqual([0, 0, 0, 0, 0, 0]);
+    ]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
   });
 });

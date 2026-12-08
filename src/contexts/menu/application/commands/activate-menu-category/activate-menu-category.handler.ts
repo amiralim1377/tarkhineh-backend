@@ -1,0 +1,84 @@
+import { Inject } from '@nestjs/common';
+import { CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
+import {
+  LOGGER_PORT,
+  type LoggerPort,
+} from '../../../../../shared/application/ports/logger.port.js';
+import {
+  MENU_CATEGORY_PORT,
+  type MenuCategoryPort,
+} from '../../ports/menu-category.port.js';
+import {
+  MENU_CATEGORY_STATUS_AUTHORIZATION_PORT,
+  type MenuCategoryStatusAuthorizationPort,
+} from '../../ports/menu-category-status-authorization.port.js';
+import { MenuCategoryActorRequiredError } from '../../errors/menu-category-actor-required.error.js';
+import { MenuCategoryForbiddenError } from '../../errors/menu-category-forbidden.error.js';
+import { MenuCategoryNotFoundError } from '../../errors/menu-category-not-found.error.js';
+import { ActivateMenuCategoryCommand } from './activate-menu-category.command.js';
+
+@CommandHandler(ActivateMenuCategoryCommand)
+export class ActivateMenuCategoryHandler implements ICommandHandler<
+  ActivateMenuCategoryCommand,
+  void
+> {
+  constructor(
+    @Inject(MENU_CATEGORY_PORT)
+    private readonly menuCategoryPort: MenuCategoryPort,
+    @Inject(MENU_CATEGORY_STATUS_AUTHORIZATION_PORT)
+    private readonly menuCategoryStatusAuthorizationPort: MenuCategoryStatusAuthorizationPort,
+    @Inject(LOGGER_PORT)
+    private readonly logger: LoggerPort,
+  ) {}
+
+  async execute(command: ActivateMenuCategoryCommand): Promise<void> {
+    const actorUserId = command.actorUserId?.trim();
+    const { organizationId, menuCategoryId } = command.input;
+
+    // // 1. Validate actor.
+    if (!actorUserId) {
+      throw new MenuCategoryActorRequiredError();
+    }
+
+    // 2. Retrieve category within the organization.
+    const category = await this.menuCategoryPort.findById(
+      organizationId,
+      menuCategoryId,
+    );
+
+    if (!category) {
+      throw new MenuCategoryNotFoundError(organizationId, menuCategoryId);
+    }
+
+    // 3. Check authorization using persisted ownership information.
+    const isAuthorized =
+      await this.menuCategoryStatusAuthorizationPort.canManageMenuCategoryStatus(
+        {
+          actorUserId,
+          organizationId: category.organizationId,
+          ownerBranchId: category.ownerBranchId,
+        },
+      );
+
+    if (!isAuthorized) {
+      throw new MenuCategoryForbiddenError();
+    }
+
+    // 4. Execute domain behavior.
+    // The domain entity prevents activation of archived categories.
+    category.activate();
+
+    // 5. Persist the updated category.
+    await this.menuCategoryPort.update(category);
+
+    // 6. Log successful activation.
+    this.logger.info('Menu category activated', {
+      event: 'menu.category.activated',
+      context: 'menu',
+      menuCategoryId: category.id,
+      organizationId: category.organizationId,
+      ownerBranchId: category.ownerBranchId,
+      actorUserId,
+    });
+  }
+}

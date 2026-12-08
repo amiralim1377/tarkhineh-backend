@@ -1,12 +1,8 @@
-import { beforeEach, describe, it } from 'vitest';
-
+import { beforeEach, describe, expect, it } from 'vitest';
 import { PrismaMenuCategoryRepository } from '../../../src/contexts/menu/infrastructure/persistence/prisma-menu-category.repository.js';
-
 import { registerIntegrationTestInfrastructure } from '../infrastructure/testing/integration-test-infrastructure.js';
 import { registerMenuIntegrationTestContext } from './menu-integration-test-context.js';
 import { MenuCategory } from '../../../src/contexts/menu/domain/entities/menu-category.js';
-import { input } from 'zod';
-import { normalizePrismaError } from '../../../src/prisma/errors/prisma-error-translator.js';
 
 const infrastructure = registerIntegrationTestInfrastructure();
 const menuContext = registerMenuIntegrationTestContext(infrastructure);
@@ -26,69 +22,75 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
 
   describe('findById', () => {
     it('should return a menu category when it exists', async () => {
-      // arrange
-      //fixture
+      // Arrange
+
       const { organization } = await menuContext.factories.fixture.create();
-      // use factory
+
       const category = await menuContext.factories.category.create({
         organizationId: organization.id,
         nameFa: 'کباب',
         nameEn: 'Kebab',
         descriptionFa: 'انواع کباب',
-        displayOrder: 1,
       });
 
-      //   act
+      // Act
+
       const actual = await repository.findById(organization.id, category.id);
 
-      //   assert
+      // Assert
+
       expect(actual).not.toBeNull();
       expect(actual?.id).toBe(category.id);
       expect(actual?.organizationId).toBe(organization.id);
+      expect(actual?.ownerBranchId).toBeNull();
       expect(actual?.nameFa).toBe('کباب');
       expect(actual?.nameEn).toBe('Kebab');
       expect(actual?.descriptionFa).toBe('انواع کباب');
-      expect(actual?.displayOrder).toBe(1);
       expect(actual).toBeInstanceOf(MenuCategory);
     });
 
     it('should return null when the menu category does not exist', async () => {
-      // arrange
+      // Arrange
 
       const { organization } = await menuContext.factories.fixture.create();
-
       const nonExistingCategoryId = 'non-existing-id';
 
-      //   act
+      // Act
+
       const actual = await repository.findById(
         organization.id,
         nonExistingCategoryId,
       );
 
-      //   assert
+      // Assert
+
       expect(actual).toBeNull();
     });
 
     it('should not return a category belonging to another organization', async () => {
-      // arrange
+      // Arrange
+
       const { organization } = await menuContext.factories.fixture.create();
+
       const { organization: otherOrganization } =
         await menuContext.factories.fixture.create();
+
       const category = await menuContext.factories.category.create({
         organizationId: organization.id,
         nameFa: 'کباب',
         nameEn: 'Kebab',
         descriptionFa: 'انواع کباب',
-        displayOrder: 1,
       });
 
-      //   act
+      // Act
+
       const actual = await repository.findById(
         otherOrganization.id,
         category.id,
       );
 
-      //   assert
+      // Assert
+
       expect(actual).toBeNull();
     });
   });
@@ -99,42 +101,50 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
 
   describe('findByIds', () => {
     it('should return an empty array when category IDs are empty', async () => {
+      // Arrange
+
       const { organization } = await menuContext.factories.fixture.create();
       const categoryIds = [] as const;
 
-      //   act
+      // Act
+
       const actual = await repository.findByIds(organization.id, categoryIds);
 
-      //   assert
+      // Assert
+
       expect(actual).toEqual([]);
     });
 
     it('should return all matching categories', async () => {
-      // arrange
+      // Arrange
+
       const { organization } = await menuContext.factories.fixture.create();
+
       const kebabCat = await menuContext.factories.category.create({
         organizationId: organization.id,
         nameFa: 'کباب',
         nameEn: 'Kebab',
         descriptionFa: 'انواع کباب',
-        displayOrder: 1,
       });
+
       const pizzaCat = await menuContext.factories.category.create({
         organizationId: organization.id,
         nameFa: 'پیتزا',
-        nameEn: 'pizza',
+        nameEn: 'Pizza',
         descriptionFa: 'انواع پیتزا',
-        displayOrder: 2,
       });
 
-      //   act
+      // Act
+
       const actual = await repository.findByIds(organization.id, [
         pizzaCat.id,
         kebabCat.id,
       ]);
 
-      //   assert
+      // Assert
+
       expect(actual).toHaveLength(2);
+
       expect(actual.map((cat) => cat.id)).toEqual(
         expect.arrayContaining([kebabCat.id, pizzaCat.id]),
       );
@@ -149,14 +159,15 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
           expect.objectContaining({
             id: pizzaCat.id,
             nameFa: 'پیتزا',
-            nameEn: 'pizza',
+            nameEn: 'Pizza',
           }),
         ]),
       );
     });
 
     it('should return only categories belonging to the specified organization', async () => {
-      // arrange
+      // Arrange
+
       const { organization: firstOrg } =
         await menuContext.factories.fixture.create();
 
@@ -168,7 +179,6 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
         nameFa: 'کباب',
         nameEn: 'Kebab',
         descriptionFa: 'انواع کباب',
-        displayOrder: 1,
       });
 
       const pizzaCat = await menuContext.factories.category.create({
@@ -176,29 +186,32 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
         nameFa: 'پیتزا',
         nameEn: 'Pizza',
         descriptionFa: 'انواع پیتزا',
-        displayOrder: 2,
       });
 
-      // act
+      // Act
+
       const actual = await repository.findByIds(firstOrg.id, [
         kebabCat.id,
         pizzaCat.id,
       ]);
 
-      //   assert
+      // Assert
+
       expect(actual).toHaveLength(1);
       expect(actual[0].id).toBe(kebabCat.id);
       expect(actual[0].organizationId).toBe(firstOrg.id);
     });
 
     it('should ignore category IDs that do not exist', async () => {
+      // Arrange
+
       const { organization } = await menuContext.factories.fixture.create();
+
       const kebabCat = await menuContext.factories.category.create({
         organizationId: organization.id,
         nameFa: 'کباب',
         nameEn: 'Kebab',
         descriptionFa: 'انواع کباب',
-        displayOrder: 1,
       });
 
       const pizzaCat = await menuContext.factories.category.create({
@@ -206,18 +219,20 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
         nameFa: 'پیتزا',
         nameEn: 'Pizza',
         descriptionFa: 'انواع پیتزا',
-        displayOrder: 2,
       });
+
       const burgerCat = { id: 'fake-id' };
 
-      //   act
+      // Act
+
       const actual = await repository.findByIds(organization.id, [
         kebabCat.id,
         pizzaCat.id,
         burgerCat.id,
       ]);
 
-      //   assert
+      // Assert
+
       expect(actual).toHaveLength(2);
     });
   });
@@ -228,20 +243,24 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
 
   describe('save', () => {
     it('should persist a menu category in the database', async () => {
+      // Arrange
+
       const { organization } = await menuContext.factories.fixture.create();
+
       const menuCategory = MenuCategory.create({
         organizationId: organization.id,
         nameFa: 'پیتزا',
         nameEn: 'Pizza',
         descriptionFa: 'انواع پیتزا',
         descriptionEn: 'just a pizza',
-        displayOrder: 2,
       });
 
-      //   act
+      // Act
+
       await repository.save(menuCategory);
 
-      //   assert
+      // Assert
+
       const actual =
         await infrastructure.database.client.menuCategory.findUnique({
           where: {
@@ -260,19 +279,24 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
     });
 
     it('should persist all menu category properties correctly', async () => {
-      //   arrange
-      const { organization } = await menuContext.factories.fixture.create();
+      // Arrange
+
+      const { organization, branch } =
+        await menuContext.factories.fixture.create();
+
       const menuCategory = MenuCategory.create({
         organizationId: organization.id,
+        ownerBranchId: branch.id,
         nameFa: 'پیتزا',
         nameEn: 'Pizza',
         descriptionFa: 'انواع پیتزا',
         descriptionEn: 'just a pizza',
-        displayOrder: 2,
       });
 
-      //   act
+      // Act
+
       await repository.save(menuCategory);
+
       const actual =
         await infrastructure.database.client.menuCategory.findUnique({
           where: {
@@ -283,18 +307,18 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
           },
         });
 
-      //   assert
-      expect(actual?.displayOrder).toBe(2);
+      // Assert
+
       expect(actual).not.toBeNull();
 
       expect(actual).toMatchObject({
         id: menuCategory.id,
         organizationId: organization.id,
+        ownerBranchId: branch.id,
         nameFa: 'پیتزا',
         nameEn: 'Pizza',
         descriptionFa: 'انواع پیتزا',
         descriptionEn: 'just a pizza',
-        displayOrder: 2,
         imageId: null,
         status: menuCategory.status,
         createdAt: menuCategory.createdAt,
@@ -318,7 +342,6 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
         nameFa: 'کباب',
         nameEn: 'Kebab',
         descriptionFa: 'انواع کباب',
-        displayOrder: 1,
       });
 
       const category = await repository.findById(
@@ -369,7 +392,6 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
         nameEn: 'Kebab',
         descriptionFa: 'انواع کباب',
         descriptionEn: 'Different kinds of kebab',
-        displayOrder: 1,
       });
 
       const category = await repository.findById(
@@ -389,7 +411,6 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
         descriptionFa: 'انواع پیتزا',
         descriptionEn: 'Different kinds of pizza',
         imageId: 'updated-image-id',
-        displayOrder: 5,
       });
 
       category.deactivate();
@@ -418,16 +439,16 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
         descriptionFa: 'انواع پیتزا',
         descriptionEn: 'Different kinds of pizza',
         imageId: 'updated-image-id',
-        displayOrder: 5,
+        ownerBranchId: null,
         status: 'INACTIVE',
         updatedAt: category.updatedAt,
       });
     });
 
-    it('should not modify the category identity or organization ownership', async () => {
+    it('should not modify the category identity or ownership', async () => {
       // Arrange
 
-      const { organization: firstOrganization } =
+      const { organization: firstOrganization, branch } =
         await menuContext.factories.fixture.create();
 
       const { organization: secondOrganization } =
@@ -435,10 +456,10 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
 
       const createdCategory = await menuContext.factories.category.create({
         organizationId: firstOrganization.id,
+        ownerBranchId: branch.id,
         nameFa: 'کباب',
         nameEn: 'Kebab',
         descriptionFa: 'انواع کباب',
-        displayOrder: 1,
       });
 
       const category = await repository.findById(
@@ -485,9 +506,11 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
       expect(actual).not.toBeNull();
       expect(actual?.id).toBe(createdCategory.id);
       expect(actual?.organizationId).toBe(firstOrganization.id);
+      expect(actual?.ownerBranchId).toBe(branch.id);
 
       expect(categoryUnderOtherOrganization).toBeNull();
     });
+
     it('should throw an error when updating a non-existing menu category', async () => {
       // Arrange
 
@@ -497,8 +520,6 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
         organizationId: organization.id,
         nameFa: 'کباب',
         nameEn: 'Kebab',
-        descriptionFa: 'انواع کباب',
-        displayOrder: 1,
       });
 
       const menuCat = await repository.findById(
@@ -513,6 +534,7 @@ describe('PrismaMenuCategoryRepository (Integration)', () => {
       }
 
       // Delete the database record
+
       await infrastructure.database.client.menuCategory.delete({
         where: {
           id_organizationId: {

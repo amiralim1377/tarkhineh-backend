@@ -204,6 +204,7 @@ function createSut(role: Role | null = createOrganizationRole()) {
       return {
         snapshot: {},
         permissionCodes: [
+          'organization.roles.assign',
           'organization.read',
           'branch.roles.assign',
           'branch.dashboard.read',
@@ -246,20 +247,20 @@ describe('AssignRoleHandler', () => {
     sut = createSut();
   });
 
-  it('assigns an Organization Role inside one Unit of Work after management and delegation checks', async () => {
+  it('assigns an Organization Role inside one Unit of Work after assignment-authority validation', async () => {
     const result = await sut.handler.execute(createCommand());
 
     expect(result.assignmentId).toEqual(expect.any(String));
     expect(sut.execute).toHaveBeenCalledOnce();
 
-    expect(sut.getEffectiveDelegationPermissionCodes).toHaveBeenCalledWith(
+    expect(sut.getEffectiveAuthorizationContext).toHaveBeenCalledWith(
       {
         userId: 'actor-1',
         organizationId: 'org-1',
-        assignmentTarget: 'ORGANIZATION',
       },
       sut.transactionReader,
     );
+    expect(sut.getEffectiveDelegationPermissionCodes).not.toHaveBeenCalled();
 
     expect(sut.findAssignableById).toHaveBeenCalledWith('org-1', 'role-1');
 
@@ -328,8 +329,12 @@ describe('AssignRoleHandler', () => {
     expect(sut.isTransactionActive()).toBe(false);
   });
 
-  it('allows an assignable System Branch Role within an Organization', async () => {
+  it('assigns a System Branch Role when the actor has assignment authority but none of its operational Permissions', async () => {
     sut = createSut(createBranchRole({ organizationId: null }));
+    sut.getEffectiveAuthorizationContext.mockResolvedValueOnce({
+      snapshot: {},
+      permissionCodes: ['branch.roles.assign'],
+    });
 
     await expect(
       sut.handler.execute(createCommand({ target: 'BRANCH' })),
@@ -337,6 +342,7 @@ describe('AssignRoleHandler', () => {
       assignmentId: expect.any(String),
     });
 
+    expect(sut.getEffectiveDelegationPermissionCodes).not.toHaveBeenCalled();
     expect(sut.saveAssignment).toHaveBeenCalledOnce();
   });
 
@@ -399,9 +405,10 @@ describe('AssignRoleHandler', () => {
   });
 
   it('requires Organization role-assignment authority before Role lookup', async () => {
-    sut.getEffectiveDelegationPermissionCodes.mockResolvedValueOnce([
-      'organization.read',
-    ]);
+    sut.getEffectiveAuthorizationContext.mockResolvedValueOnce({
+      snapshot: {},
+      permissionCodes: ['organization.read'],
+    });
 
     await expect(sut.handler.execute(createCommand())).rejects.toBeInstanceOf(
       AccessControlForbiddenError,
@@ -452,17 +459,23 @@ describe('AssignRoleHandler', () => {
     expect(sut.isTransactionActive()).toBe(false);
   });
 
-  it('rejects a Role permission the actor cannot delegate', async () => {
-    sut.getEffectiveDelegationPermissionCodes.mockResolvedValueOnce([
-      'organization.roles.assign',
-    ]);
-
-    await expect(sut.handler.execute(createCommand())).rejects.toBeInstanceOf(
-      AccessControlForbiddenError,
+  it('assigns a Role even when the actor does not hold its operational Permissions', async () => {
+    sut = createSut(
+      createOrganizationRole({
+        permissionCodes: ['organization.read', 'branch.dashboard.read'],
+      }),
     );
+    sut.getEffectiveAuthorizationContext.mockResolvedValueOnce({
+      snapshot: {},
+      permissionCodes: ['organization.roles.assign'],
+    });
 
-    expect(sut.findActiveOrganizationMembership).not.toHaveBeenCalled();
-    expect(sut.saveAssignment).not.toHaveBeenCalled();
+    await expect(sut.handler.execute(createCommand())).resolves.toMatchObject({
+      assignmentId: expect.any(String),
+    });
+
+    expect(sut.getEffectiveDelegationPermissionCodes).not.toHaveBeenCalled();
+    expect(sut.saveAssignment).toHaveBeenCalledOnce();
     expect(sut.isTransactionActive()).toBe(false);
   });
 
@@ -534,7 +547,7 @@ describe('AssignRoleHandler', () => {
   });
 
   it('propagates authorization snapshot failures without repository reads', async () => {
-    sut.getEffectiveDelegationPermissionCodes.mockRejectedValueOnce(
+    sut.getEffectiveAuthorizationContext.mockRejectedValueOnce(
       new Error('Authorization snapshot unavailable'),
     );
 

@@ -20,7 +20,6 @@ export interface BranchMenuItemProps {
   branchId: string;
   menuItemId: string;
   priceOverride: MenuPrice | null;
-  displayOrder: number;
   status: BranchMenuItemStatus;
   availability: BranchMenuItemAvailability;
   createdAt: Date;
@@ -33,7 +32,6 @@ export interface CreateBranchMenuItemInput {
   branchId: string;
   menuItemId: string;
   priceOverrideInToman?: number | null;
-  displayOrder?: number;
 }
 
 export interface ReconstituteBranchMenuItemInput {
@@ -42,7 +40,6 @@ export interface ReconstituteBranchMenuItemInput {
   branchId: string;
   menuItemId: string;
   priceOverrideInToman: number | null;
-  displayOrder: number;
   status: BranchMenuItemStatus;
   availability: BranchMenuItemAvailability;
   createdAt: Date;
@@ -55,7 +52,6 @@ export class BranchMenuItem extends Entity<UniqueId> {
   private readonly _branchId: string;
   private readonly _menuItemId: string;
   private _priceOverride: MenuPrice | null;
-  private _displayOrder: number;
   private _status: BranchMenuItemStatus;
   private _availability: BranchMenuItemAvailability;
   private readonly _createdAt: Date;
@@ -68,27 +64,27 @@ export class BranchMenuItem extends Entity<UniqueId> {
     this._branchId = props.branchId;
     this._menuItemId = props.menuItemId;
     this._priceOverride = props.priceOverride;
-    this._displayOrder = props.displayOrder;
     this._status = props.status;
     this._availability = props.availability;
     this._createdAt = new Date(props.createdAt);
     this._updatedAt = new Date(props.updatedAt);
   }
 
-  // Create
-
+  // Creates a new menu item offering for a branch.
   static create(input: CreateBranchMenuItemInput): BranchMenuItem {
-    if (input.id !== undefined && !input.id.trim()) {
+    const id = input.id?.trim();
+
+    if (input.id !== undefined && !id) {
       throw new InvalidBranchMenuItemDataError(
         BRANCH_MENU_ITEM_CODE.ID_REQUIRED,
-        'Branch menu item ID cannot be empty.',
+        'Branch menu item ID is required.',
       );
     }
 
     const now = new Date();
 
     const props: BranchMenuItemProps = {
-      id: new UniqueId(input.id),
+      id: new UniqueId(id),
       organizationId: input.organizationId.trim(),
       branchId: input.branchId.trim(),
       menuItemId: input.menuItemId.trim(),
@@ -97,7 +93,6 @@ export class BranchMenuItem extends Entity<UniqueId> {
         input.priceOverrideInToman === undefined
           ? null
           : MenuPrice.create(input.priceOverrideInToman),
-      displayOrder: input.displayOrder ?? 0,
       status: BRANCH_MENU_ITEM_STATUS.ACTIVE,
       availability: BRANCH_MENU_ITEM_AVAILABILITY.AVAILABLE,
       createdAt: now,
@@ -109,10 +104,11 @@ export class BranchMenuItem extends Entity<UniqueId> {
     return new BranchMenuItem(props);
   }
 
-  // Reconstitute
-
+  // Restores an existing branch menu item from persisted data.
   static reconstitute(input: ReconstituteBranchMenuItemInput): BranchMenuItem {
-    if (!input.id?.trim()) {
+    const id = input.id?.trim();
+
+    if (!id) {
       throw new InvalidBranchMenuItemDataError(
         BRANCH_MENU_ITEM_CODE.ID_REQUIRED,
         'Branch menu item ID is required.',
@@ -120,7 +116,7 @@ export class BranchMenuItem extends Entity<UniqueId> {
     }
 
     const props: BranchMenuItemProps = {
-      id: new UniqueId(input.id),
+      id: new UniqueId(id),
       organizationId: input.organizationId.trim(),
       branchId: input.branchId.trim(),
       menuItemId: input.menuItemId.trim(),
@@ -128,7 +124,6 @@ export class BranchMenuItem extends Entity<UniqueId> {
         input.priceOverrideInToman === null
           ? null
           : MenuPrice.create(input.priceOverrideInToman),
-      displayOrder: input.displayOrder,
       status: input.status,
       availability: input.availability,
       createdAt: input.createdAt,
@@ -140,8 +135,7 @@ export class BranchMenuItem extends Entity<UniqueId> {
     return new BranchMenuItem(props);
   }
 
-  // Validation
-
+  // Validates the branch menu item's domain invariants.
   private static validate(props: BranchMenuItemProps): void {
     if (!props.organizationId.trim()) {
       throw new InvalidBranchMenuItemDataError(
@@ -164,11 +158,11 @@ export class BranchMenuItem extends Entity<UniqueId> {
       );
     }
 
-    if (!Number.isInteger(props.displayOrder) || props.displayOrder < 0) {
-      throw new InvalidBranchMenuItemDataError(
-        BRANCH_MENU_ITEM_CODE.DISPLAY_ORDER_INVALID,
-        'Display order must be a non-negative integer.',
-      );
+    if (
+      props.priceOverride !== null &&
+      !(props.priceOverride instanceof MenuPrice)
+    ) {
+      throw new TypeError('Price override must be a MenuPrice.');
     }
 
     if (!Object.values(BRANCH_MENU_ITEM_STATUS).includes(props.status)) {
@@ -191,20 +185,12 @@ export class BranchMenuItem extends Entity<UniqueId> {
       !(props.createdAt instanceof Date) ||
       Number.isNaN(props.createdAt.getTime()) ||
       !(props.updatedAt instanceof Date) ||
-      Number.isNaN(props.updatedAt.getTime())
+      Number.isNaN(props.updatedAt.getTime()) ||
+      props.createdAt.getTime() > props.updatedAt.getTime()
     ) {
       throw new InvalidBranchMenuItemDataError(
         BRANCH_MENU_ITEM_CODE.TIMESTAMPS_INVALID,
         'Branch menu item timestamps are invalid.',
-      );
-    }
-  }
-
-  private assertValidDisplayOrder(displayOrder: number): void {
-    if (!Number.isInteger(displayOrder) || displayOrder < 0) {
-      throw new InvalidBranchMenuItemDataError(
-        BRANCH_MENU_ITEM_CODE.DISPLAY_ORDER_INVALID,
-        'Display order must be a non-negative integer.',
       );
     }
   }
@@ -235,10 +221,6 @@ export class BranchMenuItem extends Entity<UniqueId> {
     return this._priceOverride;
   }
 
-  get displayOrder(): number {
-    return this._displayOrder;
-  }
-
   get status(): BranchMenuItemStatus {
     return this._status;
   }
@@ -255,7 +237,7 @@ export class BranchMenuItem extends Entity<UniqueId> {
     return new Date(this._updatedAt);
   }
 
-  // Status Checks
+  // Status checks
 
   isActive(): boolean {
     return this._status === BRANCH_MENU_ITEM_STATUS.ACTIVE;
@@ -273,7 +255,7 @@ export class BranchMenuItem extends Entity<UniqueId> {
     return this._availability === BRANCH_MENU_ITEM_AVAILABILITY.UNAVAILABLE;
   }
 
-  // Behaviors
+  // Domain behaviors
 
   changePriceOverride(amountInToman: number): void {
     const newPrice = MenuPrice.create(amountInToman);
@@ -283,7 +265,6 @@ export class BranchMenuItem extends Entity<UniqueId> {
     }
 
     this._priceOverride = newPrice;
-
     this.touch();
   }
 
@@ -293,24 +274,11 @@ export class BranchMenuItem extends Entity<UniqueId> {
     }
 
     this._priceOverride = null;
-
     this.touch();
   }
 
   getEffectivePrice(basePrice: MenuPrice): MenuPrice {
     return this._priceOverride ?? basePrice;
-  }
-
-  updateDisplayOrder(displayOrder: number): void {
-    this.assertValidDisplayOrder(displayOrder);
-
-    if (this._displayOrder === displayOrder) {
-      return;
-    }
-
-    this._displayOrder = displayOrder;
-
-    this.touch();
   }
 
   activate(): void {
@@ -319,7 +287,6 @@ export class BranchMenuItem extends Entity<UniqueId> {
     }
 
     this._status = BRANCH_MENU_ITEM_STATUS.ACTIVE;
-
     this.touch();
   }
 
@@ -329,7 +296,6 @@ export class BranchMenuItem extends Entity<UniqueId> {
     }
 
     this._status = BRANCH_MENU_ITEM_STATUS.INACTIVE;
-
     this.touch();
   }
 
@@ -339,7 +305,6 @@ export class BranchMenuItem extends Entity<UniqueId> {
     }
 
     this._availability = BRANCH_MENU_ITEM_AVAILABILITY.AVAILABLE;
-
     this.touch();
   }
 
@@ -349,7 +314,6 @@ export class BranchMenuItem extends Entity<UniqueId> {
     }
 
     this._availability = BRANCH_MENU_ITEM_AVAILABILITY.UNAVAILABLE;
-
     this.touch();
   }
 }

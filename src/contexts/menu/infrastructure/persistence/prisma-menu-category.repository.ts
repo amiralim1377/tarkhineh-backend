@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '../../../../generated/prisma/client.js';
+import { PrismaService } from '../../../../prisma/prisma.service.js';
 import type { MenuCategoryPort } from '../../application/ports/menu-category.port.js';
 import { MenuCategory } from '../../domain/entities/menu-category.js';
-import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
-import { Prisma } from '../../../../generated/prisma/client.js';
+import { PrismaMenuCategoryMapper } from './mappers/prisma-menu-category.mapper.js';
 
 type MenuCategoryPrismaClient = Pick<Prisma.TransactionClient, 'menuCategory'>;
 
@@ -37,7 +38,7 @@ export class PrismaMenuCategoryRepository implements MenuCategoryPort {
       return null;
     }
 
-    return MenuCategory.reconstitute(categoryRecord);
+    return PrismaMenuCategoryMapper.toDomain(categoryRecord);
   }
 
   async findByIds(
@@ -64,26 +65,16 @@ export class PrismaMenuCategoryRepository implements MenuCategoryPort {
     }
 
     return categoryRecords.map((category) =>
-      MenuCategory.reconstitute(category),
+      PrismaMenuCategoryMapper.toDomain(category),
     );
   }
 
   async save(category: MenuCategory): Promise<void> {
+    const data = PrismaMenuCategoryMapper.toPersistence(category);
+
     try {
       await this.prisma.menuCategory.create({
-        data: {
-          id: category.id,
-          organizationId: category.organizationId,
-          nameFa: category.nameFa,
-          nameEn: category.nameEn,
-          descriptionFa: category.descriptionFa,
-          descriptionEn: category.descriptionEn,
-          imageId: category.imageId,
-          displayOrder: category.displayOrder,
-          status: category.status,
-          createdAt: category.createdAt,
-          updatedAt: category.updatedAt,
-        },
+        data,
       });
     } catch (error) {
       throw normalizePrismaError(error);
@@ -91,6 +82,8 @@ export class PrismaMenuCategoryRepository implements MenuCategoryPort {
   }
 
   async update(category: MenuCategory): Promise<void> {
+    const data = PrismaMenuCategoryMapper.toPersistence(category);
+
     try {
       await this.prisma.menuCategory.update({
         where: {
@@ -100,14 +93,13 @@ export class PrismaMenuCategoryRepository implements MenuCategoryPort {
           },
         },
         data: {
-          nameFa: category.nameFa,
-          nameEn: category.nameEn,
-          descriptionFa: category.descriptionFa,
-          descriptionEn: category.descriptionEn,
-          imageId: category.imageId,
-          displayOrder: category.displayOrder,
-          status: category.status,
-          updatedAt: category.updatedAt,
+          nameFa: data.nameFa,
+          nameEn: data.nameEn,
+          descriptionFa: data.descriptionFa,
+          descriptionEn: data.descriptionEn,
+          imageId: data.imageId,
+          status: data.status,
+          updatedAt: data.updatedAt,
         },
       });
     } catch (error) {

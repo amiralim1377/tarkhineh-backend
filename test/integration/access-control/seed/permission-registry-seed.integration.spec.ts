@@ -354,16 +354,16 @@ describe('Access Control Registry Seed Integration', () => {
 
       const firstResult = await synchronizeAccessControlRegistry(tx);
 
-      expect(firstResult.permissionCount).toBe(23);
+      expect(firstResult.permissionCount).toBe(30);
 
       expect(firstResult.roles).toEqual([
         {
           code: 'ORGANIZATION_OWNER',
-          permissionCount: 23,
+          permissionCount: 26,
         },
         {
           code: 'BRANCH_MANAGER',
-          permissionCount: 7,
+          permissionCount: 8,
         },
       ]);
 
@@ -477,8 +477,8 @@ describe('Access Control Registry Seed Integration', () => {
 
       expect(preservedLegacyPermission).not.toBeNull();
 
-      // All 23 current Registry codes must exist.
-      // Do not assert that the whole Permission table contains only 23 rows.
+      // All 30 current Registry codes must exist.
+      // Do not assert that the whole Permission table contains only 30 rows.
 
       const persistedRegistryPermissions = await tx.permission.findMany({
         where: {

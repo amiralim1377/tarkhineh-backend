@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '../../../../generated/prisma/client.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import type { BranchMenuItemPort } from '../../application/ports/branch-menu-item.port.js';
 import { BranchMenuItem } from '../../domain/entities/branch-menu-item.js';
-import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
+import { BranchMenuItemAlreadyAssignedDomainError } from '../../domain/errors/branch-menu-item-already-assigned.domain-error.js';
 import { PrismaBranchMenuItemMapper } from './mappers/prisma-branch-menu-item.mapper.js';
 
 type BranchMenuItemPrismaClient = Pick<
@@ -20,6 +21,7 @@ export class PrismaBranchMenuItemRepository implements BranchMenuItemPort {
 
   async findById(
     organizationId: string,
+    branchId: string,
     branchMenuItemId: string,
   ): Promise<BranchMenuItem | null> {
     let branchMenuItemRecord;
@@ -29,16 +31,10 @@ export class PrismaBranchMenuItemRepository implements BranchMenuItemPort {
         where: {
           id: branchMenuItemId,
           organizationId,
+          branchId,
         },
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw error;
-      }
-
       throw normalizePrismaError(error);
     }
 
@@ -65,13 +61,6 @@ export class PrismaBranchMenuItemRepository implements BranchMenuItemPort {
         },
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw error;
-      }
-
       throw normalizePrismaError(error);
     }
 
@@ -90,13 +79,16 @@ export class PrismaBranchMenuItemRepository implements BranchMenuItemPort {
         data,
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw error;
+      // 1. Handle duplicate assignment.
+      if (this.isBranchMenuItemUniqueConstraintViolation(error)) {
+        throw new BranchMenuItemAlreadyAssignedDomainError(
+          branchMenuItem.organizationId,
+          branchMenuItem.branchId,
+          branchMenuItem.menuItemId,
+        );
       }
 
+      // 2. Normalize other Prisma errors.
       throw normalizePrismaError(error);
     }
   }
@@ -109,24 +101,43 @@ export class PrismaBranchMenuItemRepository implements BranchMenuItemPort {
         where: {
           id: branchMenuItem.id,
           organizationId: branchMenuItem.organizationId,
+          branchId: branchMenuItem.branchId,
         },
         data: {
           priceOverride: data.priceOverride,
-          displayOrder: data.displayOrder,
           status: data.status,
           availability: data.availability,
           updatedAt: data.updatedAt,
         },
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw error;
-      }
-
       throw normalizePrismaError(error);
     }
+  }
+
+  private isBranchMenuItemUniqueConstraintViolation(
+    error: unknown,
+  ): error is Prisma.PrismaClientKnownRequestError {
+    if (
+      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+      error.code !== 'P2002'
+    ) {
+      return false;
+    }
+
+    const target = error.meta?.target;
+
+    const normalizedTarget = (
+      Array.isArray(target)
+        ? target.join('_')
+        : typeof target === 'string'
+          ? target
+          : ''
+    ).toLowerCase();
+
+    return (
+      normalizedTarget.includes('branchid') &&
+      normalizedTarget.includes('menuitemid')
+    );
   }
 }
