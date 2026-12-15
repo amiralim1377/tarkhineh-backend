@@ -6,7 +6,7 @@ import {
   CART_CODE,
   type CartDataErrorCode,
 } from '../errors/invalid-cart-data.error.js';
-import { CartItemQuantityDecreaseExceedsCurrentDomainError } from '../errors/cart-item-quantity-decrease-exceeds-current.error.js';
+import { CartItemQuantityWouldBecomeNonPositiveDomainError } from '../errors/cart-item-quantity-would-become-non-positive.error.js';
 
 export interface CartItemProps {
   readonly id: UniqueId;
@@ -17,7 +17,6 @@ export interface CartItemProps {
 }
 
 export interface CreateCartItemInput {
-  readonly id?: string;
   readonly branchMenuItemId: string;
   readonly quantity: number;
 }
@@ -48,12 +47,11 @@ export class CartItem extends Entity<UniqueId> {
   }
 
   // Factory methods
-
   static create(input: CreateCartItemInput): CartItem {
     const now = new Date();
 
     const props: CartItemProps = {
-      id: this.createId(input.id),
+      id: new UniqueId(),
       branchMenuItemId: this.normalizeRequiredText(
         input.branchMenuItemId,
         CART_CODE.BRANCH_MENU_ITEM_ID_REQUIRED,
@@ -87,16 +85,6 @@ export class CartItem extends Entity<UniqueId> {
     return new CartItem(props);
   }
 
-  // ID management
-
-  private static createId(id?: string): UniqueId {
-    if (id === undefined) {
-      return new UniqueId();
-    }
-
-    return this.requireId(id);
-  }
-
   private static requireId(id: string): UniqueId {
     if (typeof id !== 'string' || id.trim().length === 0) {
       throw new InvalidCartDataError(
@@ -109,7 +97,6 @@ export class CartItem extends Entity<UniqueId> {
   }
 
   // Normalization
-
   private static normalizeRequiredText(
     value: string,
     code: CartDataErrorCode,
@@ -123,7 +110,6 @@ export class CartItem extends Entity<UniqueId> {
   }
 
   // Validation
-
   private static validate(props: CartItemProps): void {
     if (!(props.quantity instanceof CartQuantity)) {
       throw new TypeError('Cart item quantity must be a CartQuantity.');
@@ -148,7 +134,6 @@ export class CartItem extends Entity<UniqueId> {
   }
 
   // Getters
-
   get id(): string {
     return this._id.getValue();
   }
@@ -170,7 +155,6 @@ export class CartItem extends Entity<UniqueId> {
   }
 
   // Identity checks
-
   isForBranchMenuItem(branchMenuItemId: string): boolean {
     const normalizedId = branchMenuItemId.trim();
 
@@ -178,7 +162,6 @@ export class CartItem extends Entity<UniqueId> {
   }
 
   // Domain behaviors
-
   changeQuantity(quantity: number): void {
     const newQuantity = CartQuantity.create(quantity);
 
@@ -204,7 +187,7 @@ export class CartItem extends Entity<UniqueId> {
     const newQuantity = currentQuantity - decrement.getValue();
 
     if (newQuantity <= 0) {
-      throw new CartItemQuantityDecreaseExceedsCurrentDomainError(
+      throw new CartItemQuantityWouldBecomeNonPositiveDomainError(
         currentQuantity,
         decrement.getValue(),
       );
