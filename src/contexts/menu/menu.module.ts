@@ -113,7 +113,6 @@ import { RemoveBranchMenuItemCategoryHandler } from './application/commands/remo
 import { BRANCH_MENU_ITEM_CATEGORY_READ_PORT } from './application/ports/branch-menu-item-category-read.port.js';
 import { PrismaBranchMenuItemCategoryReadRepository } from './infrastructure/persistence/prisma-branch-menu-item-category-read.repository.js';
 import { GetBranchMenuItemCategoriesHandler } from './application/queries/get-branch-menu-item-categories/get-branch-menu-item-categories.handler.js';
-
 import { PublicMenuController } from './presentation/http/controllers/public-menu.controller.js';
 import { GetPublicBranchMenuHandler } from './application/queries/get-public-branch-menu/get-public-branch-menu.handler.js';
 import { GetPublicBranchMenuCategoryItemsHandler } from './application/queries/get-public-branch-menu-category-items/get-public-branch-menu-category-items.handler.js';
