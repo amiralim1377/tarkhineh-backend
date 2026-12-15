@@ -19,7 +19,7 @@ import { CartOwnerMismatchDomainError } from '../errors/cart-owner-mismatch.erro
 import { CartOwnerType } from '../enums/cart-owner-type.enum.js';
 import { CartItemQuantityWouldBecomeNonPositiveDomainError } from '../errors/cart-item-quantity-would-become-non-positive.error.js';
 
-export interface CartProps {
+interface CartProps {
   readonly id: UniqueId;
   readonly owner: CartOwner;
   readonly branchId: string | null;
@@ -115,6 +115,13 @@ export class Cart extends Entity<UniqueId> {
   }
 
   static reconstitute(input: ReconstituteCartInput): Cart {
+    if (!Array.isArray(input.items)) {
+      throw new InvalidCartDataError(
+        CART_CODE.ITEMS_INVALID,
+        'Cart items must be an array.',
+      );
+    }
+
     const props: CartProps = {
       id: this.requireId(input.id),
       owner: this.normalizeOwner(input.owner),
@@ -246,8 +253,6 @@ export class Cart extends Entity<UniqueId> {
     if (!(props.id instanceof UniqueId)) {
       throw new TypeError('Cart ID must be a UniqueId.');
     }
-
-    this.normalizeOwner(props.owner);
 
     if (!Object.values(CartStatus).includes(props.status)) {
       throw new InvalidCartDataError(
@@ -467,7 +472,7 @@ export class Cart extends Entity<UniqueId> {
     return normalizedId;
   }
 
-  private assertStatusTransition(targetStatus: CartStatus): void {
+  private throwStatusTransitionNotAllowed(targetStatus: CartStatus): never {
     throw new CartStatusTransitionNotAllowedDomainError(
       this._status,
       targetStatus,
@@ -534,8 +539,15 @@ export class Cart extends Entity<UniqueId> {
     return new Date(this._lastActivityAt);
   }
 
-  get itemCount(): number {
+  get lineCount(): number {
     return this._items.length;
+  }
+
+  get totalQuantity(): number {
+    return this._items.reduce(
+      (total, item) => total + item.quantity.getValue(),
+      0,
+    );
   }
 
   // State checks
@@ -648,7 +660,6 @@ export class Cart extends Entity<UniqueId> {
   }
 
   changeItemQuantity(cartItemId: string, quantity: number): void {
-    // check if cart is active or not ?
     this.assertActive();
 
     const index = this.findItemIndex(cartItemId);
@@ -702,7 +713,6 @@ export class Cart extends Entity<UniqueId> {
   }
 
   clear(): void {
-    // check is cart is active or not ?
     this.assertActive();
 
     if (this.isEmpty()) {
@@ -765,7 +775,7 @@ export class Cart extends Entity<UniqueId> {
     this.assertActive();
 
     if (!sourceCart.isActive()) {
-      sourceCart.assertStatusTransition(CartStatus.MERGED);
+      sourceCart.throwStatusTransitionNotAllowed(CartStatus.MERGED);
     }
 
     if (
@@ -813,7 +823,7 @@ export class Cart extends Entity<UniqueId> {
     }
 
     if (!this.isActive()) {
-      this.assertStatusTransition(CartStatus.CONVERTED);
+      this.throwStatusTransitionNotAllowed(CartStatus.CONVERTED);
     }
 
     if (this.isEmpty()) {
@@ -841,11 +851,11 @@ export class Cart extends Entity<UniqueId> {
         return;
       }
 
-      this.assertStatusTransition(CartStatus.MERGED);
+      this.throwStatusTransitionNotAllowed(CartStatus.MERGED);
     }
 
     if (!this.isActive()) {
-      this.assertStatusTransition(CartStatus.MERGED);
+      this.throwStatusTransitionNotAllowed(CartStatus.MERGED);
     }
 
     const normalizedTargetId = this.normalizeTargetCartId(targetCartId);
@@ -865,11 +875,11 @@ export class Cart extends Entity<UniqueId> {
         return;
       }
 
-      this.assertStatusTransition(CartStatus.REPLACED);
+      this.throwStatusTransitionNotAllowed(CartStatus.REPLACED);
     }
 
     if (!this.isActive()) {
-      this.assertStatusTransition(CartStatus.REPLACED);
+      this.throwStatusTransitionNotAllowed(CartStatus.REPLACED);
     }
 
     const normalizedTargetId = this.normalizeTargetCartId(replacementCartId);
@@ -889,7 +899,7 @@ export class Cart extends Entity<UniqueId> {
       this._status !== CartStatus.ACTIVE &&
       this._status !== CartStatus.ABANDONED
     ) {
-      this.assertStatusTransition(CartStatus.EXPIRED);
+      this.throwStatusTransitionNotAllowed(CartStatus.EXPIRED);
     }
 
     this._status = CartStatus.EXPIRED;
@@ -903,7 +913,7 @@ export class Cart extends Entity<UniqueId> {
     }
 
     if (!this.isActive()) {
-      this.assertStatusTransition(CartStatus.ABANDONED);
+      this.throwStatusTransitionNotAllowed(CartStatus.ABANDONED);
     }
 
     this._status = CartStatus.ABANDONED;
@@ -917,7 +927,7 @@ export class Cart extends Entity<UniqueId> {
     }
 
     if (this._status !== CartStatus.ABANDONED) {
-      this.assertStatusTransition(CartStatus.ACTIVE);
+      this.throwStatusTransitionNotAllowed(CartStatus.ACTIVE);
     }
 
     this._status = CartStatus.ACTIVE;
