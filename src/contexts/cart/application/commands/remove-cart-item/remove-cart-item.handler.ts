@@ -11,14 +11,15 @@ import {
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import type { CartReadModel } from '../../queries/cart.read-model.js';
-import { toCartOwner } from '../../services/cart-actor.types.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { RemoveCartItemCommand } from './remove-cart-item.command.js';
+import { toCartOwner } from '../../converters/cart-owner.converter.js';
 
 @CommandHandler(RemoveCartItemCommand)
-export class RemoveCartItemHandler
-  implements ICommandHandler<RemoveCartItemCommand, CartReadModel>
-{
+export class RemoveCartItemHandler implements ICommandHandler<
+  RemoveCartItemCommand,
+  CartReadModel
+> {
   constructor(
     @Inject(CART_UNIT_OF_WORK)
     private readonly unitOfWork: CartUnitOfWork,
