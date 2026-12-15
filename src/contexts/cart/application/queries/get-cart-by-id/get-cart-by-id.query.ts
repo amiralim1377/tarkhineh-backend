@@ -1,4 +1,4 @@
-import type { ResolvedCartActor } from '../../services/cart-actor.types.js';
+import type { ResolvedCartActor } from '../../types/cart-actor.types.js';
 
 export interface GetCartByIdQueryInput {
   readonly cartId: string;
