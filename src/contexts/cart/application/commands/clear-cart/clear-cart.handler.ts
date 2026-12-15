@@ -4,20 +4,20 @@ import {
   CLOCK,
   type Clock,
 } from '../../../../../shared/application/ports/clock.port.js';
-import { GuestCartSessionInvalidError } from '../../errors/guest-cart-session-invalid.error.js';
 import {
   CART_UNIT_OF_WORK,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import type { CartReadModel } from '../../queries/cart.read-model.js';
-import { toCartOwner } from '../../services/cart-actor.types.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { ClearCartCommand } from './clear-cart.command.js';
+import { toCartOwner } from '../../converters/cart-owner.converter.js';
 
 @CommandHandler(ClearCartCommand)
-export class ClearCartHandler
-  implements ICommandHandler<ClearCartCommand, CartReadModel>
-{
+export class ClearCartHandler implements ICommandHandler<
+  ClearCartCommand,
+  CartReadModel
+> {
   constructor(
     @Inject(CART_UNIT_OF_WORK)
     private readonly unitOfWork: CartUnitOfWork,
@@ -29,26 +29,11 @@ export class ClearCartHandler
   async execute(command: ClearCartCommand): Promise<CartReadModel> {
     const { actor } = command.input;
 
-    if (actor.type === 'NEW_GUEST') {
-      throw new GuestCartSessionInvalidError();
-    }
-
     const clearedCart = await this.unitOfWork.execute(
       async ({ cartRepository, guestCartSessionRepository }) => {
         const cart = await cartRepository.findActiveByOwner(toCartOwner(actor));
 
-        if (!cart) {
-          if (actor.type === 'GUEST') {
-            await guestCartSessionRepository.touchLastUsed(
-              actor.sessionId,
-              this.clock.now(),
-            );
-          }
-
-          return null;
-        }
-
-        if (!cart.isEmpty()) {
+        if (cart && !cart.isEmpty()) {
           cart.clear();
           await cartRepository.update(cart);
         }
