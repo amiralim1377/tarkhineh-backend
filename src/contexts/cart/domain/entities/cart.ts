@@ -756,61 +756,6 @@ export class Cart extends Entity<UniqueId> {
     this.touch();
   }
 
-  /**
-   * Merges all items from an active source cart (same branch or empty) into
-   * this active target cart and transitions the source cart to MERGED.
-   */
-  mergeFrom(sourceCart: Cart): void {
-    if (!(sourceCart instanceof Cart)) {
-      throw new TypeError('Source cart must be a Cart.');
-    }
-
-    if (sourceCart.id === this.id) {
-      throw new InvalidCartDataError(
-        CART_CODE.TARGET_CART_ID_INVALID,
-        'A cart cannot be merged into itself.',
-      );
-    }
-
-    this.assertActive();
-
-    if (!sourceCart.isActive()) {
-      sourceCart.throwStatusTransitionNotAllowed(CartStatus.MERGED);
-    }
-
-    if (
-      sourceCart.hasItems() &&
-      this._branchId !== null &&
-      sourceCart.branchId !== this._branchId
-    ) {
-      throw new CartBranchMismatchDomainError(
-        this._branchId,
-        sourceCart.branchId!,
-      );
-    }
-
-    // Pre-validate every quantity addition so an overflow leaves both carts untouched.
-    for (const sourceItem of sourceCart.items) {
-      const existingItem = this._items.find((item) =>
-        item.isForBranchMenuItem(sourceItem.branchMenuItemId),
-      );
-
-      if (existingItem) {
-        existingItem.quantity.add(CartQuantity.create(sourceItem.quantity));
-      }
-    }
-
-    for (const sourceItem of sourceCart.items) {
-      this.addItem({
-        branchId: sourceCart.branchId!,
-        branchMenuItemId: sourceItem.branchMenuItemId,
-        quantity: sourceItem.quantity,
-      });
-    }
-
-    sourceCart.markAsMerged(this.id);
-  }
-
   // Lifecycle transitions
 
   markAsConverted(orderId: string): void {
