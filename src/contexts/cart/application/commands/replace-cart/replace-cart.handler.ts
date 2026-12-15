@@ -20,11 +20,13 @@ import {
   type ReplaceCartOutcome,
   type ReplaceCartResult,
 } from './replace-cart.command.js';
+import { CartOwnerType } from '../../../domain/enums/cart-owner-type.enum.js';
 
 @CommandHandler(ReplaceCartCommand)
-export class ReplaceCartHandler
-  implements ICommandHandler<ReplaceCartCommand, ReplaceCartResult>
-{
+export class ReplaceCartHandler implements ICommandHandler<
+  ReplaceCartCommand,
+  ReplaceCartResult
+> {
   constructor(
     @Inject(CART_UNIT_OF_WORK)
     private readonly unitOfWork: CartUnitOfWork,
@@ -45,8 +47,14 @@ export class ReplaceCartHandler
     const txResult = await this.unitOfWork.execute(
       async ({ cartRepository, guestCartSessionRepository }) => {
         const [customerCart, guestCart] = await Promise.all([
-          cartRepository.findActiveByOwner({ type: 'CUSTOMER', customerId }),
-          cartRepository.findActiveByOwner({ type: 'GUEST', guestId }),
+          cartRepository.findActiveByOwner({
+            type: CartOwnerType.CUSTOMER,
+            customerId,
+          }),
+          cartRepository.findActiveByOwner({
+            type: CartOwnerType.GUEST,
+            guestId,
+          }),
         ]);
 
         if (!guestCart) {
