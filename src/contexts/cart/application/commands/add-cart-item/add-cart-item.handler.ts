@@ -19,18 +19,20 @@ import {
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import type { IssuedGuestCartSession } from '../../queries/cart.read-model.js';
-import { toCartOwner } from '../../services/cart-actor.types.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { GuestCartSessionAuthenticator } from '../../services/guest-cart-session-authenticator.service.js';
 import {
   AddCartItemCommand,
   type AddCartItemResult,
 } from './add-cart-item.command.js';
+import { toCartOwner } from '../../converters/cart-owner.converter.js';
+import { CartOwnerType } from '../../../domain/enums/cart-owner-type.enum.js';
 
 @CommandHandler(AddCartItemCommand)
-export class AddCartItemHandler
-  implements ICommandHandler<AddCartItemCommand, AddCartItemResult>
-{
+export class AddCartItemHandler implements ICommandHandler<
+  AddCartItemCommand,
+  AddCartItemResult
+> {
   constructor(
     @Inject(CART_UNIT_OF_WORK)
     private readonly unitOfWork: CartUnitOfWork,
@@ -65,7 +67,10 @@ export class AddCartItemHandler
           await guestCartSessionRepository.create(preparedSession.recordInput);
 
           const cart = Cart.create({
-            owner: { type: 'GUEST', guestId: preparedSession.guestId },
+            owner: {
+              type: CartOwnerType.GUEST,
+              guestId: preparedSession.guestId,
+            },
           });
 
           cart.addItem({
