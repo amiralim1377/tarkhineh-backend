@@ -1,0 +1,76 @@
+enum CartOwnerType {
+  CUSTOMER
+  GUEST
+}
+
+enum CartStatus {
+  ACTIVE
+  CONVERTED
+  MERGED
+  REPLACED
+  EXPIRED
+  ABANDONED
+}
+
+enum GuestCartSessionRevocationReason {
+  CLAIMED
+  MERGED
+  REPLACED
+  EXPIRED
+}
+
+model GuestCartSession {
+  id               String                            @id
+  guestId          String                            @unique
+  tokenHash        String                            @unique
+  csrfTokenHash    String
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  revocationReason GuestCartSessionRevocationReason?
+  lastUsedAt       DateTime?
+  createdAt        DateTime                          @default(now())
+  updatedAt        DateTime                          @updatedAt
+
+  @@index([expiresAt])
+  @@index([revokedAt, expiresAt])
+}
+
+model Cart {
+  id                 String        @id
+  ownerType          CartOwnerType
+  customerId         String?
+  guestId            String?
+  branchId           String?
+  status             CartStatus    @default(ACTIVE)
+  convertedToOrderId String?
+  mergedIntoCartId   String?
+  replacedByCartId   String?
+  version            Int           @default(1)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  lastActivityAt     DateTime      @default(now())
+
+  items CartItem[]
+
+  @@unique([customerId], where: raw("\"ownerType\" = 'CUSTOMER' AND \"customerId\" IS NOT NULL AND \"status\" = 'ACTIVE'"))
+  @@unique([guestId], where: raw("\"ownerType\" = 'GUEST' AND \"guestId\" IS NOT NULL AND \"status\" = 'ACTIVE'"))
+  @@index([customerId, status])
+  @@index([guestId, status])
+  @@index([branchId, status])
+  @@index([status, lastActivityAt])
+}
+
+model CartItem {
+  id               String   @id
+  cartId           String
+  branchMenuItemId String
+  quantity         Int
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, branchMenuItemId])
+  @@index([cartId, createdAt])
+  @@index([branchMenuItemId])
+}

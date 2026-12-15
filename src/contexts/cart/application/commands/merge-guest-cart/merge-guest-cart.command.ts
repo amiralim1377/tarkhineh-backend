@@ -1,0 +1,17 @@
+import type { CartReadModel } from '../../queries/cart.read-model.js';
+import type { GuestCartTransferOutcome } from '../../services/guest-cart-transfer.helper.js';
+
+export interface MergeGuestCartCommandInput {
+  readonly customerId: string;
+  readonly guestId: string | null;
+  readonly guestSessionId: string | null;
+}
+
+export interface MergeGuestCartResult {
+  readonly outcome: Exclude<GuestCartTransferOutcome, 'NO_GUEST_CART'>;
+  readonly cart: CartReadModel;
+}
+
+export class MergeGuestCartCommand {
+  constructor(public readonly input: MergeGuestCartCommandInput) {}
+}

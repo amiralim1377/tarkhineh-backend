@@ -1,0 +1,45 @@
+import { DomainError } from '../../../../shared/domain/errors/domain-error.js';
+
+export const CART_CODE = {
+  ID_REQUIRED: 'CART.ID_REQUIRED',
+  CART_ID_REQUIRED: 'CART.CART_ID_REQUIRED',
+
+  OWNER_ID_REQUIRED: 'CART.OWNER_ID_REQUIRED',
+
+  OWNER_TYPE_INVALID: 'CART.OWNER_TYPE_INVALID',
+
+  BRANCH_ID_REQUIRED: 'CART.BRANCH_ID_REQUIRED',
+
+  BRANCH_MENU_ITEM_ID_REQUIRED: 'CART.BRANCH_MENU_ITEM_ID_REQUIRED',
+
+  QUANTITY_INVALID: 'CART.QUANTITY_INVALID',
+
+  QUANTITY_DECREASE_EXCEEDS_CURRENT: 'CART.QUANTITY_DECREASE_EXCEEDS_CURRENT',
+
+  ORDER_ID_REQUIRED: 'CART.ORDER_ID_REQUIRED',
+
+  TARGET_CART_ID_REQUIRED: 'CART.TARGET_CART_ID_REQUIRED',
+
+  STATUS_INVALID: 'CART.STATUS_INVALID',
+
+  ITEMS_INVALID: 'CART.ITEMS_INVALID',
+
+  DUPLICATE_ITEM: 'CART.DUPLICATE_ITEM',
+
+  TIMESTAMPS_INVALID: 'CART.TIMESTAMPS_INVALID',
+
+  LAST_ACTIVITY_AT_INVALID: 'CART.LAST_ACTIVITY_AT_INVALID',
+
+  TARGET_CART_ID_INVALID: 'CART.TARGET_CART_ID_INVALID',
+} as const;
+
+export type CartDataErrorCode = (typeof CART_CODE)[keyof typeof CART_CODE];
+
+export class InvalidCartDataError extends DomainError {
+  override readonly code: CartDataErrorCode;
+
+  constructor(code: CartDataErrorCode, internalMessage: string) {
+    super(internalMessage);
+    this.code = code;
+  }
+}
