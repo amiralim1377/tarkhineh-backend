@@ -1,10 +1,12 @@
+import { CartOwnerType } from '../enums/cart-owner-type.enum.js';
+
 export type CustomerCartOwner = {
-  readonly type: 'CUSTOMER';
+  readonly type: CartOwnerType.CUSTOMER;
   readonly customerId: string;
 };
 
 export type GuestCartOwner = {
-  readonly type: 'GUEST';
+  readonly type: CartOwnerType.GUEST;
   readonly guestId: string;
 };
 
