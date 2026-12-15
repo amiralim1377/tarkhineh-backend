@@ -1,7 +1,7 @@
-import type { ResolvedCartActor } from '../../types/cart-actor.types.js';
+import type { CartActor } from '../../types/cart-actor.types.js';
 
 export interface ClearCartCommandInput {
-  readonly actor: ResolvedCartActor;
+  readonly actor: CartActor;
 }
 
 export class ClearCartCommand {
