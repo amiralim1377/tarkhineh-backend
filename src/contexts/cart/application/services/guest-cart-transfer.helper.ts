@@ -1,8 +1,10 @@
 import { Cart } from '../../domain/entities/cart.js';
+import { CartQuantity } from '../../domain/value-objects/cart-quantity.vo.js';
 import { CartBranchConflictResolutionRequiredError } from '../errors/cart-branch-conflict-resolution-required.error.js';
 import { GuestCartNotFoundError } from '../errors/guest-cart-not-found.error.js';
 import type { CartRepository } from '../ports/cart.repository.js';
 import type { GuestCartSessionRepository } from '../ports/guest-cart-session.repository.js';
+import { CartOwnerType } from '../../domain/enums/cart-owner-type.enum.js';
 
 export type GuestCartTransferOutcome = 'CLAIMED' | 'MERGED' | 'NO_GUEST_CART';
 
@@ -35,7 +37,7 @@ export async function transferGuestCartToCustomer(
   } = input;
 
   const customerCart = await cartRepository.findActiveByOwner({
-    type: 'CUSTOMER',
+    type: CartOwnerType.CUSTOMER,
     customerId,
   });
 
@@ -51,7 +53,7 @@ export async function transferGuestCartToCustomer(
   }
 
   const guestCart = await cartRepository.findActiveByOwner({
-    type: 'GUEST',
+    type: CartOwnerType.GUEST,
     guestId,
   });
 
@@ -84,7 +86,31 @@ export async function transferGuestCartToCustomer(
     customerCart.isEmpty() ||
     customerCart.branchId === guestCart.branchId
   ) {
-    customerCart.mergeFrom(guestCart);
+    // Pre-validate quantity additions before mutating either cart.
+    for (const sourceItem of guestCart.items) {
+      const targetItem = customerCart.items.find(
+        (item) => item.branchMenuItemId === sourceItem.branchMenuItemId,
+      );
+
+      if (targetItem) {
+        CartQuantity.create(targetItem.quantity).add(
+          CartQuantity.create(sourceItem.quantity),
+        );
+      }
+    }
+
+    // Transfer guest cart items into the customer cart.
+    for (const sourceItem of guestCart.items) {
+      customerCart.addItem({
+        branchId: guestCart.branchId!,
+        branchMenuItemId: sourceItem.branchMenuItemId,
+        quantity: sourceItem.quantity,
+      });
+    }
+
+    // Transition the source cart to MERGED.
+    guestCart.markAsMerged(customerCart.id);
+
     await cartRepository.update(customerCart);
     await cartRepository.update(guestCart);
     await guestCartSessionRepository.revoke(guestSessionId, 'MERGED', now);
@@ -98,7 +124,7 @@ export async function transferGuestCartToCustomer(
   throw new CartBranchConflictResolutionRequiredError({
     customerBranchId: customerCart.branchId!,
     guestBranchId: guestCart.branchId!,
-    customerItemCount: customerCart.itemCount,
-    guestItemCount: guestCart.itemCount,
+    customerItemCount: customerCart.lineCount,
+    guestItemCount: guestCart.lineCount,
   });
 }
