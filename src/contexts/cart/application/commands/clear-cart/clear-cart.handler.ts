@@ -12,6 +12,7 @@ import type { CartReadModel } from '../../queries/cart.read-model.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { ClearCartCommand } from './clear-cart.command.js';
 import { toCartOwner } from '../../converters/cart-owner.converter.js';
+import { GuestCartSessionInvalidError } from '../../errors/guest-cart-session-invalid.error.js';
 
 @CommandHandler(ClearCartCommand)
 export class ClearCartHandler implements ICommandHandler<
@@ -28,6 +29,10 @@ export class ClearCartHandler implements ICommandHandler<
 
   async execute(command: ClearCartCommand): Promise<CartReadModel> {
     const { actor } = command.input;
+
+    if (actor.type === 'NEW_GUEST') {
+      throw new GuestCartSessionInvalidError();
+    }
 
     const clearedCart = await this.unitOfWork.execute(
       async ({ cartRepository, guestCartSessionRepository }) => {
