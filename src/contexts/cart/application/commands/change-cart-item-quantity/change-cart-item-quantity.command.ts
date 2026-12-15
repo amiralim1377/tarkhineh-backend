@@ -1,4 +1,4 @@
-import type { CartActor } from '../../services/cart-actor.types.js';
+import type { CartActor } from '../../types/cart-actor.types.js';
 
 export interface ChangeCartItemQuantityCommandInput {
   readonly actor: CartActor;
