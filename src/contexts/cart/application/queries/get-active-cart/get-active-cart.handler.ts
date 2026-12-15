@@ -12,15 +12,16 @@ import {
   GUEST_CART_SESSION_REPOSITORY,
   type GuestCartSessionRepository,
 } from '../../ports/guest-cart-session.repository.js';
-import { toCartOwner } from '../../services/cart-actor.types.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import type { CartReadModel } from '../cart.read-model.js';
 import { GetActiveCartQuery } from './get-active-cart.query.js';
+import { toCartOwner } from '../../converters/cart-owner.converter.js';
 
 @QueryHandler(GetActiveCartQuery)
-export class GetActiveCartHandler
-  implements IQueryHandler<GetActiveCartQuery, CartReadModel>
-{
+export class GetActiveCartHandler implements IQueryHandler<
+  GetActiveCartQuery,
+  CartReadModel
+> {
   constructor(
     @Inject(CART_REPOSITORY)
     private readonly cartRepository: CartRepository,
