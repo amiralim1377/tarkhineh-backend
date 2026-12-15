@@ -3,6 +3,7 @@ import {
   CartStatus as PrismaCartStatus,
 } from '../../../../../generated/prisma/enums.js';
 import { Cart } from '../../../domain/entities/cart.js';
+import { CartOwnerType } from '../../../domain/enums/cart-owner-type.enum.js';
 import { CartStatus } from '../../../domain/enums/cart-status.enum.js';
 import type { CartOwner } from '../../../domain/types/cart-owner.type.js';
 
@@ -35,13 +36,13 @@ export interface PrismaCartRecord {
 function mapOwnerToDomain(record: PrismaCartRecord): CartOwner {
   if (record.ownerType === PrismaCartOwnerType.CUSTOMER) {
     return {
-      type: 'CUSTOMER',
+      type: CartOwnerType.CUSTOMER,
       customerId: record.customerId ?? '',
     };
   }
 
   return {
-    type: 'GUEST',
+    type: CartOwnerType.GUEST,
     guestId: record.guestId ?? '',
   };
 }
