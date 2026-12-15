@@ -17,14 +17,15 @@ import {
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import type { CartReadModel } from '../../queries/cart.read-model.js';
-import { toCartOwner } from '../../services/cart-actor.types.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { ChangeCartItemQuantityCommand } from './change-cart-item-quantity.command.js';
+import { toCartOwner } from '../../converters/cart-owner.converter.js';
 
 @CommandHandler(ChangeCartItemQuantityCommand)
-export class ChangeCartItemQuantityHandler
-  implements ICommandHandler<ChangeCartItemQuantityCommand, CartReadModel>
-{
+export class ChangeCartItemQuantityHandler implements ICommandHandler<
+  ChangeCartItemQuantityCommand,
+  CartReadModel
+> {
   constructor(
     @Inject(CART_UNIT_OF_WORK)
     private readonly unitOfWork: CartUnitOfWork,
