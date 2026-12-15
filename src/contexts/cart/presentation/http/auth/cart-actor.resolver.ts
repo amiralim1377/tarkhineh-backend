@@ -8,13 +8,13 @@ import { AuthType } from '../../../../identity-access/presentation/http/auth/con
 import { ACCESS_TOKEN_COOKIE_NAME } from '../../../../identity-access/presentation/http/auth/strategies/cookie-jwt.strategy.js';
 import type { GuestCartSessionRecord } from '../../../application/ports/guest-cart-session.repository.js';
 import type { IssuedGuestCartSession } from '../../../application/queries/cart.read-model.js';
-import type { CartActor } from '../../../application/services/cart-actor.types.js';
 import { GuestCartSessionAuthenticator } from '../../../application/services/guest-cart-session-authenticator.service.js';
 import {
   CART_COOKIE_PATH,
   CART_GUEST_CSRF_COOKIE_NAME,
   CART_GUEST_SESSION_COOKIE_NAME,
 } from './cart-cookie.constants.js';
+import type { CartActor } from '../../../application/types/cart-actor.types.js';
 
 function extractSingleCookie(
   cookieHeader: string | undefined,
@@ -65,7 +65,9 @@ function extractSingleCookie(
   return { present: found, value };
 }
 
-function getHeaderString(value: string | string[] | undefined): string | undefined {
+function getHeaderString(
+  value: string | string[] | undefined,
+): string | undefined {
   if (typeof value === 'string') {
     return value;
   }
@@ -185,10 +187,7 @@ export class CartActorResolver {
     issuedSession: IssuedGuestCartSession,
   ): void {
     const isProduction = process.env.NODE_ENV === 'production';
-    const maxAge = Math.max(
-      0,
-      issuedSession.expiresAt.getTime() - Date.now(),
-    );
+    const maxAge = Math.max(0, issuedSession.expiresAt.getTime() - Date.now());
 
     response.cookie(
       CART_GUEST_SESSION_COOKIE_NAME,
@@ -203,18 +202,14 @@ export class CartActorResolver {
       },
     );
 
-    response.cookie(
-      CART_GUEST_CSRF_COOKIE_NAME,
-      issuedSession.rawCsrfToken,
-      {
-        httpOnly: false,
-        secure: isProduction,
-        sameSite: 'lax',
-        path: CART_COOKIE_PATH,
-        expires: issuedSession.expiresAt,
-        maxAge,
-      },
-    );
+    response.cookie(CART_GUEST_CSRF_COOKIE_NAME, issuedSession.rawCsrfToken, {
+      httpOnly: false,
+      secure: isProduction,
+      sameSite: 'lax',
+      path: CART_COOKIE_PATH,
+      expires: issuedSession.expiresAt,
+      maxAge,
+    });
 
     response.setHeader('X-CSRF-Token', issuedSession.rawCsrfToken);
   }
