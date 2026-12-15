@@ -77,7 +77,7 @@ export class Cart extends Entity<UniqueId> {
     super(props.id);
 
     this._id = props.id;
-    this._owner = Cart.copyOwner(props.owner);
+    this._owner = props.owner;
     this._branchId = props.branchId;
     this._items = [...props.items];
     this._status = props.status;
