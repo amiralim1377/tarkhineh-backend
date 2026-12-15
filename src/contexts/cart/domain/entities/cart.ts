@@ -1,27 +1,23 @@
 import { Entity } from '../../../../shared/domain/entities/entity.js';
 import { UniqueId } from '../../../../shared/domain/value-objects/unique-id.vo.js';
-
-import { CartItem } from './cart-item.js';
-
-import type { CartOwner } from '../types/cart-owner.type.js';
+import { CartItem, type ReconstituteCartItemInput } from './cart-item.js';
+import { type CartOwner } from '../types/cart-owner.type.js';
 import type { CartItemSnapshot } from '../types/cart-item-snapshot.type.js';
-
 import { CartQuantity } from '../value-objects/cart-quantity.vo.js';
 import { CartStatus } from '../enums/cart-status.enum.js';
-
 import {
   InvalidCartDataError,
   CART_CODE,
   type CartDataErrorCode,
 } from '../errors/invalid-cart-data.error.js';
-
 import { CartNotActiveDomainError } from '../errors/cart-not-active.error.js';
 import { CartBranchMismatchDomainError } from '../errors/cart-branch-mismatch.error.js';
 import { CartItemNotFoundDomainError } from '../errors/cart-item-not-found.error.js';
 import { CartCannotConvertEmptyDomainError } from '../errors/cart-cannot-convert-empty.error.js';
 import { CartStatusTransitionNotAllowedDomainError } from '../errors/cart-status-transition-not-allowed.error.js';
 import { CartOwnerMismatchDomainError } from '../errors/cart-owner-mismatch.error.js';
-import { CartItemQuantityDecreaseExceedsCurrentDomainError } from '../errors/cart-item-quantity-decrease-exceeds-current.error.js';
+import { CartOwnerType } from '../enums/cart-owner-type.enum.js';
+import { CartItemQuantityWouldBecomeNonPositiveDomainError } from '../errors/cart-item-quantity-would-become-non-positive.error.js';
 
 export interface CartProps {
   readonly id: UniqueId;
@@ -39,7 +35,6 @@ export interface CartProps {
 }
 
 export interface CreateCartInput {
-  readonly id?: string;
   readonly owner: CartOwner;
 }
 
@@ -47,13 +42,7 @@ export interface ReconstituteCartInput {
   readonly id: string;
   readonly owner: CartOwner;
   readonly branchId: string | null;
-  readonly items: readonly {
-    readonly id: string;
-    readonly branchMenuItemId: string;
-    readonly quantity: number;
-    readonly createdAt: Date;
-    readonly updatedAt: Date;
-  }[];
+  readonly items: readonly ReconstituteCartItemInput[];
   readonly status: CartStatus;
   readonly convertedToOrderId: string | null;
   readonly mergedIntoCartId: string | null;
@@ -76,12 +65,10 @@ export class Cart extends Entity<UniqueId> {
   private _branchId: string | null;
   private readonly _items: CartItem[];
   private _status: CartStatus;
-
   private _convertedToOrderId: string | null;
   private _mergedIntoCartId: string | null;
   private _replacedByCartId: string | null;
   private readonly _version: number;
-
   private readonly _createdAt: Date;
   private _updatedAt: Date;
   private _lastActivityAt: Date;
@@ -94,24 +81,21 @@ export class Cart extends Entity<UniqueId> {
     this._branchId = props.branchId;
     this._items = [...props.items];
     this._status = props.status;
-
     this._convertedToOrderId = props.convertedToOrderId;
     this._mergedIntoCartId = props.mergedIntoCartId;
     this._replacedByCartId = props.replacedByCartId;
     this._version = props.version;
-
     this._createdAt = new Date(props.createdAt);
     this._updatedAt = new Date(props.updatedAt);
     this._lastActivityAt = new Date(props.lastActivityAt);
   }
 
   // Factory methods
-
   static create(input: CreateCartInput): Cart {
     const now = new Date();
 
     const props: CartProps = {
-      id: this.createId(input.id),
+      id: new UniqueId(),
       owner: this.normalizeOwner(input.owner),
       branchId: null,
       items: [],
@@ -168,15 +152,6 @@ export class Cart extends Entity<UniqueId> {
   }
 
   // ID management
-
-  private static createId(id?: string): UniqueId {
-    if (id === undefined) {
-      return new UniqueId();
-    }
-
-    return this.requireId(id);
-  }
-
   private static requireId(id: string): UniqueId {
     if (typeof id !== 'string' || id.trim().length === 0) {
       throw new InvalidCartDataError(
@@ -189,17 +164,16 @@ export class Cart extends Entity<UniqueId> {
   }
 
   // Owner management
-
   private static copyOwner(owner: CartOwner): CartOwner {
-    if (owner.type === 'CUSTOMER') {
+    if (owner.type === CartOwnerType.CUSTOMER) {
       return Object.freeze({
-        type: 'CUSTOMER',
+        type: CartOwnerType.CUSTOMER,
         customerId: owner.customerId,
       });
     }
 
     return Object.freeze({
-      type: 'GUEST',
+      type: CartOwnerType.GUEST,
       guestId: owner.guestId,
     });
   }
@@ -212,9 +186,9 @@ export class Cart extends Entity<UniqueId> {
       );
     }
 
-    if (owner.type === 'CUSTOMER') {
+    if (owner.type === CartOwnerType.CUSTOMER) {
       return Object.freeze({
-        type: 'CUSTOMER',
+        type: CartOwnerType.CUSTOMER,
         customerId: this.normalizeRequiredText(
           owner.customerId,
           CART_CODE.OWNER_ID_REQUIRED,
@@ -223,9 +197,9 @@ export class Cart extends Entity<UniqueId> {
       });
     }
 
-    if (owner.type === 'GUEST') {
+    if (owner.type === CartOwnerType.GUEST) {
       return Object.freeze({
-        type: 'GUEST',
+        type: CartOwnerType.GUEST,
         guestId: this.normalizeRequiredText(
           owner.guestId,
           CART_CODE.OWNER_ID_REQUIRED,
@@ -347,28 +321,14 @@ export class Cart extends Entity<UniqueId> {
       );
     }
 
-    if (
-      !(props.createdAt instanceof Date) ||
-      Number.isNaN(props.createdAt.getTime()) ||
-      !(props.updatedAt instanceof Date) ||
-      Number.isNaN(props.updatedAt.getTime()) ||
-      !(props.lastActivityAt instanceof Date) ||
-      Number.isNaN(props.lastActivityAt.getTime()) ||
-      props.createdAt.getTime() > props.updatedAt.getTime() ||
-      props.createdAt.getTime() > props.lastActivityAt.getTime() ||
-      props.lastActivityAt.getTime() > props.updatedAt.getTime()
-    ) {
-      throw new InvalidCartDataError(
-        CART_CODE.TIMESTAMPS_INVALID,
-        'Cart timestamps are invalid.',
-      );
-    }
+    this.validateTimestamps(props);
   }
 
   private static validateLifecycleReferences(props: CartProps): void {
     switch (props.status) {
       case CartStatus.CONVERTED:
         if (
+          props.items.length === 0 ||
           props.convertedToOrderId === null ||
           props.mergedIntoCartId !== null ||
           props.replacedByCartId !== null
@@ -419,6 +379,29 @@ export class Cart extends Entity<UniqueId> {
             'Cart lifecycle references do not match its status.',
           );
         }
+    }
+  }
+
+  private static validateTimestamps(
+    timestamps: Pick<CartProps, 'createdAt' | 'updatedAt' | 'lastActivityAt'>,
+  ): void {
+    const { createdAt, updatedAt, lastActivityAt } = timestamps;
+
+    if (
+      !(createdAt instanceof Date) ||
+      Number.isNaN(createdAt.getTime()) ||
+      !(updatedAt instanceof Date) ||
+      Number.isNaN(updatedAt.getTime()) ||
+      !(lastActivityAt instanceof Date) ||
+      Number.isNaN(lastActivityAt.getTime()) ||
+      createdAt.getTime() > updatedAt.getTime() ||
+      createdAt.getTime() > lastActivityAt.getTime() ||
+      lastActivityAt.getTime() > updatedAt.getTime()
+    ) {
+      throw new InvalidCartDataError(
+        CART_CODE.TIMESTAMPS_INVALID,
+        'Cart timestamps are invalid.',
+      );
     }
   }
 
@@ -551,6 +534,10 @@ export class Cart extends Entity<UniqueId> {
     return new Date(this._lastActivityAt);
   }
 
+  get itemCount(): number {
+    return this._items.length;
+  }
+
   // State checks
 
   isActive(): boolean {
@@ -565,19 +552,31 @@ export class Cart extends Entity<UniqueId> {
     return this._items.length === 0;
   }
 
-  hasItems(): boolean {
-    return this._items.length > 0;
+  isConverted(): boolean {
+    return this._status === CartStatus.CONVERTED;
   }
 
-  get itemCount(): number {
-    return this._items.length;
+  isMerged(): boolean {
+    return this._status === CartStatus.MERGED;
+  }
+
+  isReplaced(): boolean {
+    return this._status === CartStatus.REPLACED;
+  }
+
+  isExpired(): boolean {
+    return this._status === CartStatus.EXPIRED;
+  }
+
+  hasItems(): boolean {
+    return this._items.length > 0;
   }
 
   // Ownership checks
 
   isOwnedByCustomer(customerId: string): boolean {
     return (
-      this._owner.type === 'CUSTOMER' &&
+      this._owner.type === CartOwnerType.CUSTOMER &&
       typeof customerId === 'string' &&
       this._owner.customerId === customerId.trim()
     );
@@ -585,7 +584,7 @@ export class Cart extends Entity<UniqueId> {
 
   isOwnedByGuest(guestId: string): boolean {
     return (
-      this._owner.type === 'GUEST' &&
+      this._owner.type === CartOwnerType.GUEST &&
       typeof guestId === 'string' &&
       this._owner.guestId === guestId.trim()
     );
@@ -649,6 +648,7 @@ export class Cart extends Entity<UniqueId> {
   }
 
   changeItemQuantity(cartItemId: string, quantity: number): void {
+    // check if cart is active or not ?
     this.assertActive();
 
     const index = this.findItemIndex(cartItemId);
@@ -686,7 +686,7 @@ export class Cart extends Entity<UniqueId> {
     const decrementAmount = decrement.getValue();
 
     if (decrementAmount > currentQuantity) {
-      throw new CartItemQuantityDecreaseExceedsCurrentDomainError(
+      throw new CartItemQuantityWouldBecomeNonPositiveDomainError(
         currentQuantity,
         decrementAmount,
       );
@@ -702,6 +702,7 @@ export class Cart extends Entity<UniqueId> {
   }
 
   clear(): void {
+    // check is cart is active or not ?
     this.assertActive();
 
     if (this.isEmpty()) {
@@ -715,7 +716,6 @@ export class Cart extends Entity<UniqueId> {
   }
 
   // Ownership transition
-
   claimByCustomer(customerId: string): void {
     const normalizedCustomerId = Cart.normalizeRequiredText(
       customerId,
@@ -723,7 +723,7 @@ export class Cart extends Entity<UniqueId> {
       'Customer ID is required.',
     );
 
-    if (this._owner.type === 'CUSTOMER') {
+    if (this._owner.type === CartOwnerType.CUSTOMER) {
       if (this._owner.customerId === normalizedCustomerId) {
         return;
       }
@@ -739,7 +739,7 @@ export class Cart extends Entity<UniqueId> {
     }
 
     this._owner = Object.freeze({
-      type: 'CUSTOMER',
+      type: CartOwnerType.CUSTOMER,
       customerId: normalizedCustomerId,
     });
 
