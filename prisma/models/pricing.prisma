@@ -1,0 +1,159 @@
+enum PricingCurrency {
+  TOMAN
+}
+
+enum PricingRoundingMode {
+  HALF_UP
+  HALF_EVEN
+  FLOOR
+  CEIL
+}
+
+enum PricingTaxCalculationBasis {
+  ITEMS_SUBTOTAL
+  SUBTOTAL_AND_TAXABLE_CHARGES
+}
+
+enum PricingChargeType {
+  PACKAGING
+  DELIVERY
+  SERVICE
+  OTHER
+}
+
+enum PricingChargeApplicability {
+  ALWAYS
+  DELIVERY_ONLY
+  PICKUP_ONLY
+  DINE_IN_ONLY
+  EXPLICIT_ONLY
+}
+
+enum PricingFulfillmentType {
+  UNSPECIFIED
+  DELIVERY
+  PICKUP
+  DINE_IN
+}
+
+enum PricingQuotePurpose {
+  CART_PREVIEW
+  ORDER_CHECKOUT
+  MANUAL_QUOTE
+}
+
+enum PricingQuoteStatus {
+  CALCULATED
+  ISSUED
+}
+
+enum PricingPriceSource {
+  BASE_PRICE
+  BRANCH_OVERRIDE
+}
+
+model BranchPricingPolicy {
+  id                  String                     @id
+  organizationId      String
+  branchId            String                     @unique
+  currency            PricingCurrency            @default(TOMAN)
+  taxRateBps          Int                        @default(0)
+  taxCalculationBasis PricingTaxCalculationBasis @default(ITEMS_SUBTOTAL)
+  roundingMode        PricingRoundingMode        @default(HALF_UP)
+  version             Int                        @default(1)
+  createdAt           DateTime                   @default(now())
+  updatedAt           DateTime                   @updatedAt
+
+  chargeRules BranchPricingChargeRule[]
+
+  @@unique([organizationId, branchId])
+  @@index([organizationId])
+}
+
+model BranchPricingChargeRule {
+  id            String                     @id
+  policyId      String
+  code          String
+  type          PricingChargeType
+  label         String
+  amountInToman BigInt
+  applicability PricingChargeApplicability
+  taxable       Boolean                    @default(false)
+  isEnabled     Boolean                    @default(true)
+  createdAt     DateTime                   @default(now())
+  updatedAt     DateTime                   @updatedAt
+
+  policy BranchPricingPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@unique([policyId, code])
+  @@index([policyId])
+}
+
+model PriceQuote {
+  id                    String                     @id
+  organizationId        String?
+  branchId              String?
+  purpose               PricingQuotePurpose
+  fulfillmentType       PricingFulfillmentType
+  requestedByUserId     String?
+  cartId                String?
+  status                PricingQuoteStatus
+  currency              PricingCurrency            @default(TOMAN)
+  itemsSubtotalInToman  BigInt
+  chargesTotalInToman   BigInt
+  taxRateBps            Int
+  taxCalculationBasis   PricingTaxCalculationBasis
+  roundingMode          PricingRoundingMode
+  taxableAmountInToman  BigInt
+  taxAmountInToman      BigInt
+  finalTotalInToman     BigInt
+  orderableItemsCount   Int
+  unavailableItemsCount Int
+  totalQuantity         Int
+  createdAt             DateTime                   @default(now())
+
+  lines   PriceQuoteLine[]
+  charges PriceQuoteCharge[]
+
+  @@index([branchId, createdAt])
+  @@index([cartId, createdAt])
+  @@index([requestedByUserId, createdAt])
+}
+
+model PriceQuoteLine {
+  id                         String              @id
+  quoteId                    String
+  branchMenuItemId           String
+  menuItemId                 String?
+  quantity                   Int
+  basePriceInToman           BigInt?
+  branchOverridePriceInToman BigInt?
+  effectiveUnitPriceInToman  BigInt?
+  priceSource                PricingPriceSource?
+  lineTotalInToman           BigInt?
+  isOrderable                Boolean
+  includedInSubtotal         Boolean
+  unavailableReason          String?
+  lineOrder                  Int
+
+  quote PriceQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@unique([quoteId, branchMenuItemId])
+  @@index([quoteId, lineOrder])
+}
+
+model PriceQuoteCharge {
+  id            String            @id
+  quoteId       String
+  code          String
+  type          PricingChargeType
+  label         String
+  amountInToman BigInt
+  taxable       Boolean
+  chargeOrder   Int
+
+  quote PriceQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@unique([quoteId, code])
+  @@index([quoteId, chargeOrder])
+}

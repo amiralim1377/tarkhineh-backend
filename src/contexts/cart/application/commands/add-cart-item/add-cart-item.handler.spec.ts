@@ -9,6 +9,7 @@ import type {
   CartMenuOffering,
   CartMenuReadPort,
 } from '../../ports/cart-menu-read.port.js';
+import type { CartPricingPort } from '../../ports/cart-pricing.port.js';
 import type {
   CartUnitOfWork,
   CartUnitOfWorkContext,
@@ -36,7 +37,6 @@ function createOffering(
     nameFa: 'کباب',
     nameEn: 'Kebab',
     imageId: null,
-    effectivePriceInToman: 300_000,
     ...overrides,
   };
 }
@@ -98,7 +98,50 @@ describe('AddCartItemHandler', () => {
       hash: vi.fn((raw) => `hash:${raw}`),
     };
 
-    const assembler = new CartReadModelAssembler(menuReadPort);
+    const pricingPort: CartPricingPort = {
+      createEmptyPricing: vi.fn().mockReturnValue({
+        summary: {
+          quoteId: 'quote-empty',
+          currency: 'TOMAN',
+          subtotalInToman: 0,
+          chargesTotalInToman: 0,
+          taxInToman: 0,
+          totalInToman: 0,
+          charges: [],
+          tax: {
+            rateBasisPoints: 0,
+            basis: 'ITEMS_SUBTOTAL',
+            roundingMode: 'HALF_UP',
+            taxableAmountInToman: 0,
+            taxAmountInToman: 0,
+          },
+        },
+        linesByBranchMenuItemId: new Map(),
+      }),
+      calculateCartPricing: vi.fn().mockResolvedValue({
+        summary: {
+          quoteId: 'quote-1',
+          currency: 'TOMAN',
+          subtotalInToman: 600_000,
+          chargesTotalInToman: 0,
+          taxInToman: 0,
+          totalInToman: 600_000,
+          charges: [],
+          tax: {
+            rateBasisPoints: 0,
+            basis: 'ITEMS_SUBTOTAL',
+            roundingMode: 'HALF_UP',
+            taxableAmountInToman: 600_000,
+            taxAmountInToman: 0,
+          },
+        },
+        linesByBranchMenuItemId: new Map([
+          ['bmi-1', { unitPriceInToman: 300_000, lineTotalInToman: 600_000 }],
+        ]),
+      }),
+    };
+
+    const assembler = new CartReadModelAssembler(menuReadPort, pricingPort);
     const authenticator = new GuestCartSessionAuthenticator(
       guestCartSessionRepository,
       tokenFactory,

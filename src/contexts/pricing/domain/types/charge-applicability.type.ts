@@ -1,0 +1,10 @@
+export const CHARGE_APPLICABILITY = {
+  ALWAYS: 'ALWAYS',
+  DELIVERY_ONLY: 'DELIVERY_ONLY',
+  PICKUP_ONLY: 'PICKUP_ONLY',
+  DINE_IN_ONLY: 'DINE_IN_ONLY',
+  EXPLICIT_ONLY: 'EXPLICIT_ONLY',
+} as const;
+
+export type ChargeApplicability =
+  (typeof CHARGE_APPLICABILITY)[keyof typeof CHARGE_APPLICABILITY];

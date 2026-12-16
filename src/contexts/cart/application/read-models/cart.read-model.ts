@@ -16,6 +16,33 @@ export interface CartBranchSummaryReadModel {
   readonly isActive: boolean;
 }
 
+export interface CartAppliedChargeReadModel {
+  readonly code: string;
+  readonly type: string;
+  readonly label: string;
+  readonly amountInToman: number;
+  readonly taxable: boolean;
+}
+
+export interface CartTaxSummaryReadModel {
+  readonly rateBasisPoints: number;
+  readonly basis: string;
+  readonly roundingMode: string;
+  readonly taxableAmountInToman: number;
+  readonly taxAmountInToman: number;
+}
+
+export interface CartPricingSummaryReadModel {
+  readonly quoteId: string;
+  readonly currency: string;
+  readonly subtotalInToman: number;
+  readonly chargesTotalInToman: number;
+  readonly taxInToman: number;
+  readonly totalInToman: number;
+  readonly charges: readonly CartAppliedChargeReadModel[];
+  readonly tax: CartTaxSummaryReadModel;
+}
+
 export interface CartItemReadModel {
   readonly id: string;
   readonly branchMenuItemId: string;
@@ -42,9 +69,10 @@ export interface CartReadModel {
   readonly itemCount: number;
   readonly totalQuantity: number;
   /**
-   * Sum of line totals for currently orderable items in Toman.
+   * Sum of line totals for currently orderable items in Toman, computed by Pricing.
    */
   readonly subtotalInToman: number;
+  readonly pricing: CartPricingSummaryReadModel;
   readonly hasUnavailableItems: boolean;
   readonly unavailableItemsCount: number;
   readonly createdAt: Date | null;

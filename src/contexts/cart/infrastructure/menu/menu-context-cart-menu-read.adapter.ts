@@ -75,7 +75,6 @@ export class MenuContextCartMenuReadAdapter implements CartMenuReadPort {
       nameFa: item.nameFa,
       nameEn: item.nameEn,
       imageId: item.imageId,
-      effectivePriceInToman: item.effectivePriceInToman,
     };
   }
 

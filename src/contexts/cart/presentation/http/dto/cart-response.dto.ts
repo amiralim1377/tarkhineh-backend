@@ -2,11 +2,117 @@ import { ApiProperty } from '@nestjs/swagger';
 
 import { CartStatus } from '../../../domain/enums/cart-status.enum.js';
 import type {
+  CartAppliedChargeReadModel,
   CartBranchSummaryReadModel,
   CartItemReadModel,
   CartItemUnavailableReason,
+  CartPricingSummaryReadModel,
   CartReadModel,
+  CartTaxSummaryReadModel,
 } from '../../../application/read-models/cart.read-model.js';
+
+export class CartAppliedChargeResponseDto {
+  @ApiProperty()
+  readonly code: string;
+
+  @ApiProperty()
+  readonly type: string;
+
+  @ApiProperty()
+  readonly label: string;
+
+  @ApiProperty()
+  readonly amountInToman: number;
+
+  @ApiProperty()
+  readonly taxable: boolean;
+
+  constructor(charge: CartAppliedChargeReadModel) {
+    this.code = charge.code;
+    this.type = charge.type;
+    this.label = charge.label;
+    this.amountInToman = charge.amountInToman;
+    this.taxable = charge.taxable;
+  }
+
+  static from(charge: CartAppliedChargeReadModel): CartAppliedChargeResponseDto {
+    return new CartAppliedChargeResponseDto(charge);
+  }
+}
+
+export class CartTaxSummaryResponseDto {
+  @ApiProperty()
+  readonly rateBasisPoints: number;
+
+  @ApiProperty()
+  readonly basis: string;
+
+  @ApiProperty()
+  readonly roundingMode: string;
+
+  @ApiProperty()
+  readonly taxableAmountInToman: number;
+
+  @ApiProperty()
+  readonly taxAmountInToman: number;
+
+  constructor(tax: CartTaxSummaryReadModel) {
+    this.rateBasisPoints = tax.rateBasisPoints;
+    this.basis = tax.basis;
+    this.roundingMode = tax.roundingMode;
+    this.taxableAmountInToman = tax.taxableAmountInToman;
+    this.taxAmountInToman = tax.taxAmountInToman;
+  }
+
+  static from(tax: CartTaxSummaryReadModel): CartTaxSummaryResponseDto {
+    return new CartTaxSummaryResponseDto(tax);
+  }
+}
+
+export class CartPricingSummaryResponseDto {
+  @ApiProperty()
+  readonly quoteId: string;
+
+  @ApiProperty()
+  readonly currency: string;
+
+  @ApiProperty()
+  readonly subtotalInToman: number;
+
+  @ApiProperty()
+  readonly chargesTotalInToman: number;
+
+  @ApiProperty()
+  readonly taxInToman: number;
+
+  @ApiProperty()
+  readonly totalInToman: number;
+
+  @ApiProperty({ type: [CartAppliedChargeResponseDto] })
+  readonly charges: CartAppliedChargeResponseDto[];
+
+  @ApiProperty({ type: CartTaxSummaryResponseDto })
+  readonly tax: CartTaxSummaryResponseDto;
+
+  constructor(pricing: CartPricingSummaryReadModel) {
+    this.quoteId = pricing.quoteId;
+    this.currency = pricing.currency;
+    this.subtotalInToman = pricing.subtotalInToman;
+    this.chargesTotalInToman = pricing.chargesTotalInToman;
+    this.taxInToman = pricing.taxInToman;
+    this.totalInToman = pricing.totalInToman;
+    this.charges = pricing.charges.map((charge) =>
+      CartAppliedChargeResponseDto.from(charge),
+    );
+    this.tax = CartTaxSummaryResponseDto.from(pricing.tax);
+  }
+
+  static from(
+    pricing: CartPricingSummaryReadModel,
+  ): CartPricingSummaryResponseDto {
+    return new CartPricingSummaryResponseDto(pricing);
+  }
+}
 
 export class CartBranchSummaryResponseDto {
   @ApiProperty()
@@ -138,6 +244,9 @@ export class CartResponseDto {
   @ApiProperty()
   readonly subtotalInToman: number;
 
+  @ApiProperty({ type: CartPricingSummaryResponseDto })
+  readonly pricing: CartPricingSummaryResponseDto;
+
   @ApiProperty()
   readonly hasUnavailableItems: boolean;
 
@@ -165,6 +274,7 @@ export class CartResponseDto {
     this.itemCount = readModel.itemCount;
     this.totalQuantity = readModel.totalQuantity;
     this.subtotalInToman = readModel.subtotalInToman;
+    this.pricing = CartPricingSummaryResponseDto.from(readModel.pricing);
     this.hasUnavailableItems = readModel.hasUnavailableItems;
     this.unavailableItemsCount = readModel.unavailableItemsCount;
     this.createdAt = readModel.createdAt;

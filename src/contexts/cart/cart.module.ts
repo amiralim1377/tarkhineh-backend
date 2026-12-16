@@ -5,6 +5,7 @@ import { PrismaModule } from '../../prisma/prisma.module.js';
 import { SharedModule } from '../../shared/shared.module.js';
 import { IdentityAccessModule } from '../identity-access/identity-access.module.js';
 import { MenuModule } from '../menu/menu.module.js';
+import { PricingModule } from '../pricing/pricing.module.js';
 import { AddCartItemHandler } from './application/commands/add-cart-item/add-cart-item.handler.js';
 import { ChangeCartItemQuantityHandler } from './application/commands/change-cart-item-quantity/change-cart-item-quantity.handler.js';
 import { ClaimGuestCartHandler } from './application/commands/claim-guest-cart/claim-guest-cart.handler.js';
@@ -15,6 +16,7 @@ import { MergeGuestCartHandler } from './application/commands/merge-guest-cart/m
 import { RemoveCartItemHandler } from './application/commands/remove-cart-item/remove-cart-item.handler.js';
 import { ReplaceCartHandler } from './application/commands/replace-cart/replace-cart.handler.js';
 import { CART_MENU_READ_PORT } from './application/ports/cart-menu-read.port.js';
+import { CART_PRICING_PORT } from './application/ports/cart-pricing.port.js';
 import { CART_UNIT_OF_WORK_PORT } from './application/ports/cart-unit-of-work.port.js';
 import { CART_REPOSITORY_PORT } from './application/ports/cart.repository.port.js';
 import {
@@ -27,6 +29,7 @@ import { GetCartByIdHandler } from './application/queries/get-cart-by-id/get-car
 import { CartReadModelAssembler } from './application/services/cart-read-model.assembler.js';
 import { GuestCartSessionAuthenticator } from './application/services/guest-cart-session-authenticator.service.js';
 import { MenuContextCartMenuReadAdapter } from './infrastructure/menu/menu-context-cart-menu-read.adapter.js';
+import { PricingContextCartPricingAdapter } from './infrastructure/pricing/pricing-context-cart-pricing.adapter.js';
 import { PrismaCartRepository } from './infrastructure/persistence/prisma-cart.repository.js';
 import { PrismaCartUnitOfWork } from './infrastructure/persistence/prisma-cart.unit-of-work.js';
 import { PrismaGuestCartSessionRepository } from './infrastructure/persistence/prisma-guest-cart-session.repository.js';
@@ -47,6 +50,7 @@ import { CART_EXPIRATION_QUEUE } from './infrastructure/scheduling/cart-expirati
     SharedModule,
     IdentityAccessModule,
     MenuModule,
+    PricingModule,
     BullModule.registerQueue({
       name: CART_EXPIRATION_QUEUE,
     }),
@@ -95,6 +99,10 @@ import { CART_EXPIRATION_QUEUE } from './infrastructure/scheduling/cart-expirati
     {
       provide: CART_MENU_READ_PORT,
       useClass: MenuContextCartMenuReadAdapter,
+    },
+    {
+      provide: CART_PRICING_PORT,
+      useClass: PricingContextCartPricingAdapter,
     },
     {
       provide: GUEST_CART_SESSION_POLICY,

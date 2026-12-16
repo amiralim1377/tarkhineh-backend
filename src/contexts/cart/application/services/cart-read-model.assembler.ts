@@ -9,6 +9,10 @@ import {
   type CartMenuOffering,
   type CartMenuReadPort,
 } from '../ports/cart-menu-read.port.js';
+import {
+  CART_PRICING_PORT,
+  type CartPricingPort,
+} from '../ports/cart-pricing.port.js';
 import type {
   CartBranchSummaryReadModel,
   CartItemReadModel,
@@ -21,9 +25,13 @@ export class CartReadModelAssembler {
   constructor(
     @Inject(CART_MENU_READ_PORT)
     private readonly menuReadPort: CartMenuReadPort,
+    @Inject(CART_PRICING_PORT)
+    private readonly pricingPort: CartPricingPort,
   ) {}
 
   createEmpty(ownerType: 'CUSTOMER' | 'GUEST'): CartReadModel {
+    const emptyPricing = this.pricingPort.createEmptyPricing();
+
     return {
       id: null,
       ownerType,
@@ -33,7 +41,8 @@ export class CartReadModelAssembler {
       items: [],
       itemCount: 0,
       totalQuantity: 0,
-      subtotalInToman: 0,
+      subtotalInToman: emptyPricing.summary.subtotalInToman,
+      pricing: emptyPricing.summary,
       hasUnavailableItems: false,
       unavailableItemsCount: 0,
       createdAt: null,
@@ -97,17 +106,24 @@ export class CartReadModelAssembler {
   async assemble(cart: Cart): Promise<CartReadModel> {
     const branchMenuItemIds = cart.items.map((item) => item.branchMenuItemId);
 
-    const [offeringsById, branchSummary] = await Promise.all([
+    const [offeringsById, branchSummary, pricingSnapshot] = await Promise.all([
       branchMenuItemIds.length > 0
         ? this.menuReadPort.findOfferingsByIds(branchMenuItemIds)
         : Promise.resolve(new Map<string, CartMenuOffering>()),
       cart.branchId !== null
         ? this.menuReadPort.findBranchSummary(cart.branchId)
         : Promise.resolve(null),
+      this.pricingPort.calculateCartPricing({
+        branchId: cart.branchId,
+        cartId: cart.id,
+        items: cart.items.map((item) => ({
+          branchMenuItemId: item.branchMenuItemId,
+          quantity: item.quantity,
+        })),
+      }),
     ]);
 
     let totalQuantity = 0;
-    let subtotalInToman = 0;
     let unavailableItemsCount = 0;
 
     const items: CartItemReadModel[] = cart.items.map((item) => {
@@ -121,13 +137,9 @@ export class CartReadModelAssembler {
         unavailableItemsCount += 1;
       }
 
-      const unitPriceInToman = offering?.effectivePriceInToman ?? null;
-      const lineTotalInToman =
-        unitPriceInToman !== null ? unitPriceInToman * item.quantity : null;
-
-      if (isOrderable && lineTotalInToman !== null) {
-        subtotalInToman += lineTotalInToman;
-      }
+      const pricedLine = pricingSnapshot.linesByBranchMenuItemId.get(
+        item.branchMenuItemId,
+      );
 
       return {
         id: item.id,
@@ -137,8 +149,8 @@ export class CartReadModelAssembler {
         nameEn: offering?.nameEn ?? null,
         imageId: offering?.imageId ?? null,
         quantity: item.quantity,
-        unitPriceInToman,
-        lineTotalInToman,
+        unitPriceInToman: pricedLine?.unitPriceInToman ?? null,
+        lineTotalInToman: pricedLine?.lineTotalInToman ?? null,
         isOrderable,
         unavailableReason,
         createdAt: item.createdAt,
@@ -166,7 +178,8 @@ export class CartReadModelAssembler {
       items,
       itemCount: items.length,
       totalQuantity,
-      subtotalInToman,
+      subtotalInToman: pricingSnapshot.summary.subtotalInToman,
+      pricing: pricingSnapshot.summary,
       hasUnavailableItems: unavailableItemsCount > 0,
       unavailableItemsCount,
       createdAt: cart.createdAt,

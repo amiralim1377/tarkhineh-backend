@@ -23,6 +23,8 @@ export interface PublicBranchMenuItemLookupItem {
   readonly nameFa: string;
   readonly nameEn: string | null;
   readonly imageId: string | null;
+  readonly basePriceInToman: number;
+  readonly priceOverrideInToman: number | null;
   readonly effectivePriceInToman: number;
 }
 

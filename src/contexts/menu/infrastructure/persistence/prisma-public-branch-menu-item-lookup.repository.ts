@@ -163,11 +163,19 @@ export class PrismaPublicBranchMenuItemLookupRepository
   }
 
   private toLookupItem(record: LookupRecord): PublicBranchMenuItemLookupItem {
+    const basePriceInToman = Number(record.menuItem.basePrice);
+    const priceOverrideInToman =
+      record.priceOverride === null ? null : Number(record.priceOverride);
     const effectivePriceInToman = Number(
       record.priceOverride ?? record.menuItem.basePrice,
     );
 
     if (
+      !Number.isSafeInteger(basePriceInToman) ||
+      basePriceInToman <= 0 ||
+      (priceOverrideInToman !== null &&
+        (!Number.isSafeInteger(priceOverrideInToman) ||
+          priceOverrideInToman <= 0)) ||
       !Number.isSafeInteger(effectivePriceInToman) ||
       effectivePriceInToman <= 0
     ) {
@@ -198,6 +206,8 @@ export class PrismaPublicBranchMenuItemLookupRepository
       nameFa: record.menuItem.nameFa,
       nameEn: record.menuItem.nameEn,
       imageId: record.menuItem.imageId,
+      basePriceInToman,
+      priceOverrideInToman,
       effectivePriceInToman,
     };
   }

@@ -7,6 +7,7 @@ import type {
   CartMenuOffering,
   CartMenuReadPort,
 } from '../../ports/cart-menu-read.port.js';
+import type { CartPricingPort } from '../../ports/cart-pricing.port.js';
 import type { CartUnitOfWork } from '../../ports/cart-unit-of-work.port.js';
 import type { CartRepository } from '../../ports/cart.repository.port.js';
 import type { GuestCartSessionRepository } from '../../ports/guest-cart-session.repository.port.js';
@@ -30,7 +31,6 @@ function createOffering(
     nameFa: 'کباب',
     nameEn: 'Kebab',
     imageId: null,
-    effectivePriceInToman: 200_000,
     ...overrides,
   };
 }
@@ -72,11 +72,34 @@ describe('ChangeCartItemQuantityHandler', () => {
       findBranchSummary: vi.fn().mockResolvedValue(null),
     };
 
+    const pricingPort: CartPricingPort = {
+      createEmptyPricing: vi.fn(),
+      calculateCartPricing: vi.fn().mockResolvedValue({
+        summary: {
+          quoteId: 'quote-1',
+          currency: 'TOMAN',
+          subtotalInToman: 0,
+          chargesTotalInToman: 0,
+          taxInToman: 0,
+          totalInToman: 0,
+          charges: [],
+          tax: {
+            rateBasisPoints: 0,
+            basis: 'ITEMS_SUBTOTAL',
+            roundingMode: 'HALF_UP',
+            taxableAmountInToman: 0,
+            taxAmountInToman: 0,
+          },
+        },
+        linesByBranchMenuItemId: new Map(),
+      }),
+    };
+
     const handler = new ChangeCartItemQuantityHandler(
       unitOfWork,
       menuReadPort,
       clock,
-      new CartReadModelAssembler(menuReadPort),
+      new CartReadModelAssembler(menuReadPort, pricingPort),
     );
 
     return { handler, cart, itemId: added.id, cartRepository };

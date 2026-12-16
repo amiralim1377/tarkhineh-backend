@@ -3,6 +3,7 @@ import { Cart } from '../../../domain/entities/cart.js';
 import { CartOwnerMismatchDomainError } from '../../../domain/errors/cart-owner-mismatch.error.js';
 import { CartNotFoundError } from '../../errors/cart-not-found.error.js';
 import type { CartMenuReadPort } from '../../ports/cart-menu-read.port.js';
+import type { CartPricingPort } from '../../ports/cart-pricing.port.js';
 import type { CartRepository } from '../../ports/cart.repository.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { GetCartByIdHandler } from './get-cart-by-id.handler.js';
@@ -15,6 +16,29 @@ describe('GetCartByIdHandler', () => {
     findBranchSummary: vi.fn().mockResolvedValue(null),
   };
 
+  const pricingPort: CartPricingPort = {
+    createEmptyPricing: vi.fn(),
+    calculateCartPricing: vi.fn().mockResolvedValue({
+      summary: {
+        quoteId: 'quote-1',
+        currency: 'TOMAN',
+        subtotalInToman: 0,
+        chargesTotalInToman: 0,
+        taxInToman: 0,
+        totalInToman: 0,
+        charges: [],
+        tax: {
+          rateBasisPoints: 0,
+          basis: 'ITEMS_SUBTOTAL',
+          roundingMode: 'HALF_UP',
+          taxableAmountInToman: 0,
+          taxAmountInToman: 0,
+        },
+      },
+      linesByBranchMenuItemId: new Map(),
+    }),
+  };
+
   function createSut(cart: Cart | null) {
     const cartRepository: CartRepository = {
       findById: vi.fn().mockResolvedValue(cart),
@@ -25,7 +49,7 @@ describe('GetCartByIdHandler', () => {
 
     const handler = new GetCartByIdHandler(
       cartRepository,
-      new CartReadModelAssembler(menuReadPort),
+      new CartReadModelAssembler(menuReadPort, pricingPort),
     );
 
     return { handler };

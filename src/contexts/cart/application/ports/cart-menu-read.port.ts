@@ -13,7 +13,6 @@ export interface CartMenuOffering {
   readonly nameFa: string;
   readonly nameEn: string | null;
   readonly imageId: string | null;
-  readonly effectivePriceInToman: number;
 }
 
 export interface CartMenuBranchSummary {

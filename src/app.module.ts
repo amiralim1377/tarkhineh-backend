@@ -22,6 +22,7 @@ import { AccessControlModule } from './contexts/access-control/access-control.mo
 import { OrganizationManagementModule } from './contexts/organization-management/organization-management.module.js';
 import { MenuModule } from './contexts/menu/menu.module.js';
 import { CartModule } from './contexts/cart/cart.module.js';
+import { PricingModule } from './contexts/pricing/pricing.module.js';
 import './queue/redis-client.factory.js';
 
 @Module({
@@ -132,6 +133,7 @@ import './queue/redis-client.factory.js';
     AccessControlModule,
     OrganizationManagementModule,
     MenuModule,
+    PricingModule,
     CartModule,
   ],
   controllers: [AppController],

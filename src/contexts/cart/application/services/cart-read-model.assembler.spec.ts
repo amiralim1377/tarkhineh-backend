@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Cart } from '../../domain/entities/cart.js';
+import { CartOwnerType } from '../../domain/enums/cart-owner-type.enum.js';
 import { CartMenuItemNotAvailableError } from '../errors/cart-menu-item-not-available.error.js';
 import { CartMenuItemNotFoundError } from '../errors/cart-menu-item-not-found.error.js';
 import { CartMenuItemNotOrderableError } from '../errors/cart-menu-item-not-orderable.error.js';
@@ -7,6 +8,10 @@ import type {
   CartMenuOffering,
   CartMenuReadPort,
 } from '../ports/cart-menu-read.port.js';
+import type {
+  CartPricingPort,
+  CartPricingSnapshot,
+} from '../ports/cart-pricing.port.js';
 import { CartReadModelAssembler } from './cart-read-model.assembler.js';
 
 function createOffering(
@@ -25,8 +30,29 @@ function createOffering(
     nameFa: 'چلو کباب',
     nameEn: 'Chelo Kebab',
     imageId: 'img-1',
-    effectivePriceInToman: 250_000,
     ...overrides,
+  };
+}
+
+function createEmptyPricingSnapshot(): CartPricingSnapshot {
+  return {
+    summary: {
+      quoteId: 'quote-empty',
+      currency: 'TOMAN',
+      subtotalInToman: 0,
+      chargesTotalInToman: 0,
+      taxInToman: 0,
+      totalInToman: 0,
+      charges: [],
+      tax: {
+        rateBasisPoints: 0,
+        basis: 'ITEMS_SUBTOTAL',
+        roundingMode: 'HALF_UP',
+        taxableAmountInToman: 0,
+        taxAmountInToman: 0,
+      },
+    },
+    linesByBranchMenuItemId: new Map(),
   };
 }
 
@@ -37,61 +63,66 @@ describe('CartReadModelAssembler', () => {
     findBranchSummary: vi.fn(),
   };
 
-  it('validates orderable offerings and rejects invalid, inactive, or unavailable ones', () => {
-    const assembler = new CartReadModelAssembler(menuReadPort);
+  const pricingPort: CartPricingPort = {
+    createEmptyPricing: vi.fn(() => createEmptyPricingSnapshot()),
+    calculateCartPricing: vi.fn(),
+  };
 
-    expect(() => assembler.assertOrderableOffering(null, 'bmi-1')).toThrow(
+  it('validates orderable offerings and rejects invalid, inactive, or unavailable ones', () => {
+    const assembler = new CartReadModelAssembler(menuReadPort, pricingPort);
+
+    expect(() => assembler.assertOfferingCanBeOrdered(null, 'bmi-1')).toThrow(
       CartMenuItemNotFoundError,
     );
 
     expect(() =>
-      assembler.assertOrderableOffering(createOffering(), 'bmi-1', 'branch-2'),
+      assembler.assertOfferingCanBeOrdered(createOffering(), 'bmi-1', 'branch-2'),
     ).toThrow(CartMenuItemNotFoundError);
 
     expect(() =>
-      assembler.assertOrderableOffering(
+      assembler.assertOfferingCanBeOrdered(
         createOffering({ isOrganizationActive: false }),
         'bmi-1',
       ),
     ).toThrow(CartMenuItemNotOrderableError);
 
     expect(() =>
-      assembler.assertOrderableOffering(
+      assembler.assertOfferingCanBeOrdered(
         createOffering({ isBranchActive: false }),
         'bmi-1',
       ),
     ).toThrow(CartMenuItemNotOrderableError);
 
     expect(() =>
-      assembler.assertOrderableOffering(
+      assembler.assertOfferingCanBeOrdered(
         createOffering({ isBranchMenuItemActive: false }),
         'bmi-1',
       ),
     ).toThrow(CartMenuItemNotOrderableError);
 
     expect(() =>
-      assembler.assertOrderableOffering(
+      assembler.assertOfferingCanBeOrdered(
         createOffering({ isMenuItemActive: false }),
         'bmi-1',
       ),
     ).toThrow(CartMenuItemNotOrderableError);
 
     expect(() =>
-      assembler.assertOrderableOffering(
+      assembler.assertOfferingCanBeOrdered(
         createOffering({ isAvailable: false }),
         'bmi-1',
       ),
     ).toThrow(CartMenuItemNotAvailableError);
 
     const valid = createOffering();
-    expect(assembler.assertOrderableOffering(valid, 'bmi-1', 'branch-1')).toBe(
-      valid,
-    );
+    expect(
+      assembler.assertOfferingCanBeOrdered(valid, 'bmi-1', 'branch-1'),
+    ).toBe(valid);
   });
 
-  it('keeps unavailable items in cart read model and calculates subtotal from orderable items only', async () => {
+  it('keeps unavailable items in cart read model and composes pricing from CartPricingPort', async () => {
     const cart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId: 'customer-1' },
+      owner: { type: CartOwnerType.CUSTOMER, customerId: 'customer-1' },
     });
     cart.addItem({
       branchId: 'branch-1',
@@ -106,14 +137,13 @@ describe('CartReadModelAssembler', () => {
 
     vi.mocked(menuReadPort.findOfferingsByIds).mockResolvedValue(
       new Map([
-        ['bmi-1', createOffering({ branchMenuItemId: 'bmi-1', effectivePriceInToman: 200_000 })],
+        ['bmi-1', createOffering({ branchMenuItemId: 'bmi-1' })],
         [
           'bmi-2',
           createOffering({
             branchMenuItemId: 'bmi-2',
             menuItemId: 'mi-2',
             isAvailable: false,
-            effectivePriceInToman: 100_000,
           }),
         ],
       ]),
@@ -126,17 +156,52 @@ describe('CartReadModelAssembler', () => {
       isOrganizationActive: true,
       isBranchActive: true,
     });
+    vi.mocked(pricingPort.calculateCartPricing).mockResolvedValue({
+      summary: {
+        quoteId: 'quote-1',
+        currency: 'TOMAN',
+        subtotalInToman: 400_000,
+        chargesTotalInToman: 0,
+        taxInToman: 0,
+        totalInToman: 400_000,
+        charges: [],
+        tax: {
+          rateBasisPoints: 0,
+          basis: 'ITEMS_SUBTOTAL',
+          roundingMode: 'HALF_UP',
+          taxableAmountInToman: 400_000,
+          taxAmountInToman: 0,
+        },
+      },
+      linesByBranchMenuItemId: new Map([
+        ['bmi-1', { unitPriceInToman: 200_000, lineTotalInToman: 400_000 }],
+        ['bmi-2', { unitPriceInToman: 100_000, lineTotalInToman: 300_000 }],
+      ]),
+    });
 
-    const assembler = new CartReadModelAssembler(menuReadPort);
+    const assembler = new CartReadModelAssembler(menuReadPort, pricingPort);
     const readModel = await assembler.assemble(cart);
 
+    expect(pricingPort.calculateCartPricing).toHaveBeenCalledWith({
+      branchId: 'branch-1',
+      cartId: cart.id,
+      items: [
+        { branchMenuItemId: 'bmi-1', quantity: 2 },
+        { branchMenuItemId: 'bmi-2', quantity: 3 },
+      ],
+    });
     expect(readModel.itemCount).toBe(2);
     expect(readModel.totalQuantity).toBe(5);
     expect(readModel.subtotalInToman).toBe(400_000);
+    expect(readModel.pricing.totalInToman).toBe(400_000);
     expect(readModel.hasUnavailableItems).toBe(true);
     expect(readModel.unavailableItemsCount).toBe(1);
+    expect(readModel.items[0].unitPriceInToman).toBe(200_000);
+    expect(readModel.items[0].lineTotalInToman).toBe(400_000);
     expect(readModel.items[0].isOrderable).toBe(true);
     expect(readModel.items[0].unavailableReason).toBeNull();
+    expect(readModel.items[1].unitPriceInToman).toBe(100_000);
+    expect(readModel.items[1].lineTotalInToman).toBe(300_000);
     expect(readModel.items[1].isOrderable).toBe(false);
     expect(readModel.items[1].unavailableReason).toBe('ITEM_UNAVAILABLE');
     expect(readModel.branch).toEqual({
