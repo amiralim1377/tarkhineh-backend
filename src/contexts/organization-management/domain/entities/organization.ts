@@ -13,6 +13,8 @@ import {
 
 import { OrganizationSlug } from '../value-objects/organization-slug.vo.js';
 
+const MAX_ORGANIZATION_NAME_LENGTH = 200;
+
 // Input required to create a new organization.
 export interface CreateOrganizationInput {
   readonly id?: string;
@@ -28,6 +30,8 @@ export interface OrganizationProps {
   readonly slug: string;
   readonly ownerUserId: string;
   readonly status: OrganizationStatus;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
 }
 
 // Internal state of the Organization entity.
@@ -35,8 +39,10 @@ interface OrganizationState {
   readonly id: string;
   name: string;
   readonly slug: OrganizationSlug;
-  readonly ownerUserId: string;
+  ownerUserId: string;
   status: OrganizationStatus;
+  readonly createdAt: Date;
+  updatedAt: Date;
 }
 
 export class Organization extends Entity<UniqueId> {
@@ -46,23 +52,8 @@ export class Organization extends Entity<UniqueId> {
 
   // Factory method: creates a new organization.
   static create(input: CreateOrganizationInput): Organization {
-    const organizationName = input.name.trim();
-
-    if (organizationName.length === 0) {
-      throw new InvalidOrganizationDataError(
-        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.NAME_REQUIRED,
-        'Organization name is required.',
-      );
-    }
-
-    const ownerUserId = input.ownerUserId.trim();
-
-    if (ownerUserId.length === 0) {
-      throw new InvalidOrganizationDataError(
-        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.OWNER_REQUIRED,
-        'Organization owner is required.',
-      );
-    }
+    const organizationName = this.validateAndNormalizeName(input.name);
+    const ownerUserId = this.validateAndNormalizeOwnerUserId(input.ownerUserId);
 
     const id = input.id?.trim();
 
@@ -74,8 +65,8 @@ export class Organization extends Entity<UniqueId> {
     }
 
     const organizationId = new UniqueId(id);
-
     const organizationSlug = OrganizationSlug.create(input.slug);
+    const now = new Date();
 
     const state: OrganizationState = {
       id: organizationId.getValue(),
@@ -83,6 +74,8 @@ export class Organization extends Entity<UniqueId> {
       slug: organizationSlug,
       ownerUserId,
       status: ORGANIZATION_STATUS.ACTIVE,
+      createdAt: now,
+      updatedAt: now,
     };
 
     return new Organization(state);
@@ -99,23 +92,8 @@ export class Organization extends Entity<UniqueId> {
       );
     }
 
-    const organizationName = props.name.trim();
-
-    if (organizationName.length === 0) {
-      throw new InvalidOrganizationDataError(
-        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.NAME_REQUIRED,
-        'Organization name is required.',
-      );
-    }
-
-    const ownerUserId = props.ownerUserId.trim();
-
-    if (ownerUserId.length === 0) {
-      throw new InvalidOrganizationDataError(
-        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.OWNER_REQUIRED,
-        'Organization owner is required.',
-      );
-    }
+    const organizationName = this.validateAndNormalizeName(props.name);
+    const ownerUserId = this.validateAndNormalizeOwnerUserId(props.ownerUserId);
 
     if (
       props.status !== ORGANIZATION_STATUS.ACTIVE &&
@@ -139,15 +117,84 @@ export class Organization extends Entity<UniqueId> {
       );
     }
 
+    if (!this.hasValidTimestamps(props.createdAt, props.updatedAt)) {
+      throw new InvalidOrganizationDataError(
+        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.TIMESTAMPS_INVALID,
+        'Organization timestamps are invalid.',
+      );
+    }
+
     const state: OrganizationState = {
       id,
       name: organizationName,
       slug: organizationSlug,
       ownerUserId,
       status: props.status,
+      createdAt: new Date(props.createdAt),
+      updatedAt: new Date(props.updatedAt),
     };
 
     return new Organization(state);
+  }
+
+  private static validateAndNormalizeName(name: string): string {
+    if (typeof name !== 'string') {
+      throw new InvalidOrganizationDataError(
+        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.NAME_REQUIRED,
+        'Organization name is required.',
+      );
+    }
+
+    const normalizedName = name.trim();
+
+    if (normalizedName.length === 0) {
+      throw new InvalidOrganizationDataError(
+        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.NAME_REQUIRED,
+        'Organization name is required.',
+      );
+    }
+
+    if (normalizedName.length > MAX_ORGANIZATION_NAME_LENGTH) {
+      throw new InvalidOrganizationDataError(
+        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.NAME_INVALID,
+        `Organization name cannot exceed ${MAX_ORGANIZATION_NAME_LENGTH} characters.`,
+      );
+    }
+
+    return normalizedName;
+  }
+
+  private static validateAndNormalizeOwnerUserId(ownerUserId: string): string {
+    if (typeof ownerUserId !== 'string') {
+      throw new InvalidOrganizationDataError(
+        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.OWNER_REQUIRED,
+        'Organization owner is required.',
+      );
+    }
+
+    const normalizedOwnerUserId = ownerUserId.trim();
+
+    if (normalizedOwnerUserId.length === 0) {
+      throw new InvalidOrganizationDataError(
+        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.OWNER_REQUIRED,
+        'Organization owner is required.',
+      );
+    }
+
+    return normalizedOwnerUserId;
+  }
+
+  private static hasValidTimestamps(createdAt: Date, updatedAt: Date): boolean {
+    if (
+      !(createdAt instanceof Date) ||
+      Number.isNaN(createdAt.getTime()) ||
+      !(updatedAt instanceof Date) ||
+      Number.isNaN(updatedAt.getTime())
+    ) {
+      return false;
+    }
+
+    return createdAt.getTime() <= updatedAt.getTime();
   }
 
   // Getters
@@ -171,18 +218,24 @@ export class Organization extends Entity<UniqueId> {
     return this.props.status;
   }
 
+  get createdAt(): Date {
+    return new Date(this.props.createdAt);
+  }
+
+  get updatedAt(): Date {
+    return new Date(this.props.updatedAt);
+  }
+
   // Domain behaviors
   rename(name: string): void {
-    const normalizedName = name.trim();
+    const normalizedName = Organization.validateAndNormalizeName(name);
 
-    if (normalizedName.length === 0) {
-      throw new InvalidOrganizationDataError(
-        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.NAME_REQUIRED,
-        'Organization name is required.',
-      );
+    if (normalizedName === this.props.name) {
+      return;
     }
 
     this.props.name = normalizedName;
+    this.touch();
   }
 
   suspend(): boolean {
@@ -191,6 +244,7 @@ export class Organization extends Entity<UniqueId> {
     }
 
     this.props.status = ORGANIZATION_STATUS.SUSPENDED;
+    this.touch();
 
     return true;
   }
@@ -201,11 +255,38 @@ export class Organization extends Entity<UniqueId> {
     }
 
     this.props.status = ORGANIZATION_STATUS.ACTIVE;
+    this.touch();
+
+    return true;
+  }
+
+  transferOwnership(newOwnerUserId: string): boolean {
+    const normalizedOwnerUserId =
+      Organization.validateAndNormalizeOwnerUserId(newOwnerUserId);
+
+    if (normalizedOwnerUserId === this.props.ownerUserId) {
+      return false;
+    }
+
+    this.props.ownerUserId = normalizedOwnerUserId;
+    this.touch();
 
     return true;
   }
 
   isActive(): boolean {
     return this.props.status === ORGANIZATION_STATUS.ACTIVE;
+  }
+
+  isSuspended(): boolean {
+    return this.props.status === ORGANIZATION_STATUS.SUSPENDED;
+  }
+
+  isOwnedBy(userId: string): boolean {
+    return this.props.ownerUserId === userId.trim();
+  }
+
+  private touch(): void {
+    this.props.updatedAt = new Date();
   }
 }

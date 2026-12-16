@@ -7,7 +7,7 @@ export interface CreateOrganizationResult {
 
 export type CreateOrganizationCommandInput = Omit<
   CreateOrganizationInput,
-  'id' | 'status'
+  'id' | 'ownerUserId'
 >;
 
 export class CreateOrganizationCommand extends Command<CreateOrganizationResult> {

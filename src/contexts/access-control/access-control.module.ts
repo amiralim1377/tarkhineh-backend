@@ -22,6 +22,8 @@ import { AccessControlRolesController } from './presentation/http/controllers/ac
 import { RoleAssignmentsController } from './presentation/http/controllers/role-assignments.controller.js';
 import { PermissionOverridesController } from './presentation/http/controllers/permission-overrides.controller.js';
 import { ACCESS_CONTROL_AUTHORIZATION } from './contracts/authorization.contract.js';
+import { ORGANIZATION_OWNER_ROLE_PORT } from './contracts/organization-owner-role.contract.js';
+import { PrismaOrganizationOwnerRoleAdapter } from './infrastructure/persistence/prisma-organization-owner-role.adapter.js';
 
 @Module({
   imports: [CqrsModule, PrismaModule, SharedModule],
@@ -49,6 +51,7 @@ import { ACCESS_CONTROL_AUTHORIZATION } from './contracts/authorization.contract
     // Infrastructure adapters
     PrismaDefaultAuthorizationSnapshotReader,
     PrismaAccessControlUnitOfWork,
+    PrismaOrganizationOwnerRoleAdapter,
     // Application ports
     {
       provide: AUTHORIZATION_SNAPSHOT_READER,
@@ -62,7 +65,15 @@ import { ACCESS_CONTROL_AUTHORIZATION } from './contracts/authorization.contract
       provide: ACCESS_CONTROL_AUTHORIZATION,
       useExisting: AuthorizationApplicationService,
     },
+    {
+      provide: ORGANIZATION_OWNER_ROLE_PORT,
+      useExisting: PrismaOrganizationOwnerRoleAdapter,
+    },
   ],
-  exports: [AuthorizationApplicationService, ACCESS_CONTROL_AUTHORIZATION],
+  exports: [
+    AuthorizationApplicationService,
+    ACCESS_CONTROL_AUTHORIZATION,
+    ORGANIZATION_OWNER_ROLE_PORT,
+  ],
 })
 export class AccessControlModule {}

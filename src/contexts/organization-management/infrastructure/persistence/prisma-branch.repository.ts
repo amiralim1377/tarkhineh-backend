@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../../../../generated/prisma/client.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import { BranchSlugAlreadyExistsError } from '../../application/errors/branch-slug-already-exists.error.js';
 import type { BranchRepository } from '../../application/ports/branch.repository.js';
 import { Branch } from '../../domain/entities/branch.js';
+import { isPrismaUniqueConstraintForFields } from './prisma-unique-constraint.util.js';
 
 @Injectable()
 export class PrismaBranchRepository implements BranchRepository {
@@ -138,23 +138,6 @@ export class PrismaBranchRepository implements BranchRepository {
   }
 
   private isBranchSlugUniqueConstraintError(error: unknown): boolean {
-    if (
-      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-      error.code !== 'P2002'
-    ) {
-      return false;
-    }
-
-    const target = error.meta?.target;
-
-    if (Array.isArray(target)) {
-      return target.includes('organizationId') && target.includes('slug');
-    }
-
-    if (typeof target === 'string') {
-      return target.includes('organizationId') && target.includes('slug');
-    }
-
-    return false;
+    return isPrismaUniqueConstraintForFields(error, ['organizationId', 'slug']);
   }
 }

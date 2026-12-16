@@ -2,6 +2,10 @@ import { Inject } from '@nestjs/common';
 import { CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 import { Branch } from '../../../domain/entities/branch.js';
 import {
+  BRANCH_ERROR_CODE,
+  InvalidBranchDataError,
+} from '../../../domain/errors/invalid-branch-data.error.js';
+import {
   BRANCH_REPOSITORY,
   type BranchRepository,
 } from '../../ports/branch.repository.js';
@@ -44,29 +48,37 @@ export class CreateBranchHandler implements ICommandHandler<
       throw new BranchCreationForbiddenError();
     }
 
-    const branch = Branch.create(command.input);
+    const organizationId = command.input.organizationId.trim();
 
-    const organizationStatus = await this.organizationLookup.findStatusById(
-      branch.organizationId,
-    );
+    if (!organizationId) {
+      throw new InvalidBranchDataError(
+        BRANCH_ERROR_CODE.ORGANIZATION_ID_REQUIRED,
+        'Branch organization ID is required.',
+      );
+    }
+
+    const organizationStatus =
+      await this.organizationLookup.findStatusById(organizationId);
 
     if (organizationStatus === null) {
-      throw new OrganizationNotFoundError(branch.organizationId);
+      throw new OrganizationNotFoundError(organizationId);
     }
 
     if (organizationStatus !== ORGANIZATION_STATUS.ACTIVE) {
-      throw new OrganizationSuspendedError(branch.organizationId);
+      throw new OrganizationSuspendedError(organizationId);
     }
 
     const canCreateBranch =
       await this.branchCreationAuthorization.canCreateBranch({
         actorUserId,
-        organizationId: branch.organizationId,
+        organizationId,
       });
 
     if (!canCreateBranch) {
       throw new BranchCreationForbiddenError();
     }
+
+    const branch = Branch.create(command.input);
 
     const slugExists = await this.branchRepository.existsBySlug(
       branch.organizationId,

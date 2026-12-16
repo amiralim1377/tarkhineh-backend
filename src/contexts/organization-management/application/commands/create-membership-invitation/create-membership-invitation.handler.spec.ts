@@ -49,7 +49,7 @@ const EXPECTED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // ============================================================
 
 const canCreateMembershipInvitationMock = vi.fn();
-const findStatusByIdMock = vi.fn();
+const findSummaryByIdMock = vi.fn();
 const findBranchByIdMock = vi.fn();
 
 const findPendingByOrganizationAndEmailMock = vi.fn();
@@ -67,7 +67,7 @@ const authorizationMock = {
 } as unknown as MembershipInvitationAuthorizationPort;
 
 const organizationLookupMock = {
-  findStatusById: findStatusByIdMock,
+  findSummaryById: findSummaryByIdMock,
 } as unknown as OrganizationLookupPort;
 
 const branchRepositoryMock = {
@@ -172,7 +172,11 @@ describe('CreateMembershipInvitationCommandHandler', () => {
     canCreateMembershipInvitationMock.mockResolvedValue(true);
 
     // Organization
-    findStatusByIdMock.mockResolvedValue(ORGANIZATION_STATUS.ACTIVE);
+    findSummaryByIdMock.mockResolvedValue({
+      id: ORGANIZATION_ID,
+      name: ORGANIZATION_NAME,
+      status: ORGANIZATION_STATUS.ACTIVE,
+    });
 
     // Branch
     findBranchByIdMock.mockResolvedValue(createBranch());
@@ -426,6 +430,22 @@ describe('CreateMembershipInvitationCommandHandler', () => {
   // ==========================================================
 
   describe('authorization failures', () => {
+    it('propagates custom organization name returned by organization lookup', async () => {
+      findSummaryByIdMock.mockResolvedValue({
+        id: ORGANIZATION_ID,
+        name: 'رستوران گیلانی',
+        status: ORGANIZATION_STATUS.ACTIVE,
+      });
+
+      await sut.execute(createOrganizationCommand());
+
+      expect(enqueueInvitationEmailMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationName: 'رستوران گیلانی',
+        }),
+      );
+    });
+
     it('throws MembershipInvitationCreationForbiddenError when organization invitation is forbidden', async () => {
       canCreateMembershipInvitationMock.mockResolvedValue(false);
 
@@ -433,10 +453,28 @@ describe('CreateMembershipInvitationCommandHandler', () => {
         sut.execute(createOrganizationCommand()),
       ).rejects.toBeInstanceOf(MembershipInvitationCreationForbiddenError);
 
-      expect(findStatusByIdMock).not.toHaveBeenCalled();
+      expect(findSummaryByIdMock).not.toHaveBeenCalled();
       expect(findBranchByIdMock).not.toHaveBeenCalled();
       expect(createSecureTokenMock).not.toHaveBeenCalled();
       expect(executeUnitOfWorkMock).not.toHaveBeenCalled();
+    });
+
+    it('throws MembershipInvitationCreationForbiddenError when actorUserId is blank', async () => {
+      const command = new CreateMembershipInvitationCommand(
+        '   ',
+        ORGANIZATION_ID,
+        {
+          email: EMAIL,
+          scope: MEMBERSHIP_INVITATION_SCOPE.ORGANIZATION,
+        },
+      );
+
+      await expect(sut.execute(command)).rejects.toBeInstanceOf(
+        MembershipInvitationCreationForbiddenError,
+      );
+
+      expect(canCreateMembershipInvitationMock).not.toHaveBeenCalled();
+      expect(findSummaryByIdMock).not.toHaveBeenCalled();
     });
 
     it('throws MembershipInvitationCreationForbiddenError when branch invitation is forbidden', async () => {
@@ -446,7 +484,7 @@ describe('CreateMembershipInvitationCommandHandler', () => {
         MembershipInvitationCreationForbiddenError,
       );
 
-      expect(findStatusByIdMock).not.toHaveBeenCalled();
+      expect(findSummaryByIdMock).not.toHaveBeenCalled();
       expect(findBranchByIdMock).not.toHaveBeenCalled();
       expect(createSecureTokenMock).not.toHaveBeenCalled();
       expect(executeUnitOfWorkMock).not.toHaveBeenCalled();
@@ -463,7 +501,7 @@ describe('CreateMembershipInvitationCommandHandler', () => {
         expectedError,
       );
 
-      expect(findStatusByIdMock).not.toHaveBeenCalled();
+      expect(findSummaryByIdMock).not.toHaveBeenCalled();
       expect(executeUnitOfWorkMock).not.toHaveBeenCalled();
     });
   });
@@ -474,7 +512,7 @@ describe('CreateMembershipInvitationCommandHandler', () => {
 
   describe('organization validation failures', () => {
     it('throws OrganizationNotFoundError when organization does not exist', async () => {
-      findStatusByIdMock.mockResolvedValue(null);
+      findSummaryByIdMock.mockResolvedValue(null);
 
       await expect(
         sut.execute(createOrganizationCommand()),
@@ -486,7 +524,11 @@ describe('CreateMembershipInvitationCommandHandler', () => {
     });
 
     it('throws OrganizationSuspendedError when organization is suspended', async () => {
-      findStatusByIdMock.mockResolvedValue(ORGANIZATION_STATUS.SUSPENDED);
+      findSummaryByIdMock.mockResolvedValue({
+        id: ORGANIZATION_ID,
+        name: ORGANIZATION_NAME,
+        status: ORGANIZATION_STATUS.SUSPENDED,
+      });
 
       await expect(
         sut.execute(createOrganizationCommand()),
@@ -502,7 +544,7 @@ describe('CreateMembershipInvitationCommandHandler', () => {
         'Organization lookup failed.',
       );
 
-      findStatusByIdMock.mockRejectedValue(expectedError);
+      findSummaryByIdMock.mockRejectedValue(expectedError);
 
       await expect(sut.execute(createOrganizationCommand())).rejects.toBe(
         expectedError,

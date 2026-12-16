@@ -122,4 +122,56 @@ describe('OrganizationMembership', () => {
       expect(membership.updatedAt.getTime()).toBeGreaterThan(0);
     });
   });
+
+  describe('lifecycle transitions and status predicates', () => {
+    it('tracks INVITED, ACTIVE, SUSPENDED, and REMOVED predicates across transitions', () => {
+      const membership = OrganizationMembership.create({
+        organizationId: 'organization-123',
+        userId: 'user-123',
+      });
+
+      expect(membership.isInvited()).toBe(true);
+      expect(membership.isActive()).toBe(false);
+      expect(membership.isSuspended()).toBe(false);
+      expect(membership.isRemoved()).toBe(false);
+
+      expect(membership.activate()).toBe(true);
+      expect(membership.isInvited()).toBe(false);
+      expect(membership.isActive()).toBe(true);
+      expect(membership.activate()).toBe(false);
+
+      expect(membership.suspend()).toBe(true);
+      expect(membership.isSuspended()).toBe(true);
+      expect(membership.isActive()).toBe(false);
+      expect(membership.suspend()).toBe(false);
+
+      expect(membership.activate()).toBe(true);
+      expect(membership.isActive()).toBe(true);
+
+      expect(membership.remove()).toBe(true);
+      expect(membership.isRemoved()).toBe(true);
+      expect(membership.remove()).toBe(false);
+      expect(membership.suspend()).toBe(false);
+      expect(membership.activate()).toBe(false);
+    });
+
+    it('reconstitutes persisted membership preserving status and timestamps', () => {
+      const createdAt = new Date('2026-01-01T00:00:00.000Z');
+      const updatedAt = new Date('2026-01-02T00:00:00.000Z');
+
+      const membership = OrganizationMembership.reconstitute({
+        id: 'mem-1',
+        organizationId: 'org-1',
+        userId: 'user-1',
+        status: 'SUSPENDED',
+        createdAt,
+        updatedAt,
+      });
+
+      expect(membership.id).toBe('mem-1');
+      expect(membership.isSuspended()).toBe(true);
+      expect(membership.createdAt).toEqual(createdAt);
+      expect(membership.updatedAt).toEqual(updatedAt);
+    });
+  });
 });

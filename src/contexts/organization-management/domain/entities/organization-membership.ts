@@ -244,8 +244,20 @@ export class OrganizationMembership extends Entity<UniqueId> {
     return true;
   }
 
+  isInvited(): boolean {
+    return this._status === MEMBERSHIP_STATUS.INVITED;
+  }
+
   isActive(): boolean {
     return this._status === MEMBERSHIP_STATUS.ACTIVE;
+  }
+
+  isSuspended(): boolean {
+    return this._status === MEMBERSHIP_STATUS.SUSPENDED;
+  }
+
+  isRemoved(): boolean {
+    return this._status === MEMBERSHIP_STATUS.REMOVED;
   }
 
   // PRIVATE METHODS

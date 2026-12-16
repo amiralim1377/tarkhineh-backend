@@ -519,6 +519,12 @@ export class MembershipInvitation extends Entity<UniqueId> {
     return this._status === MEMBERSHIP_INVITATION_STATUS.EXPIRED;
   }
 
+  hasExpired(now: Date = new Date()): boolean {
+    return (
+      this.isExpired() || (this.isPending() && this.hasReachedExpiration(now))
+    );
+  }
+
   // --------------------------------------------------
   // PRIVATE METHODS
   // --------------------------------------------------

@@ -3,7 +3,8 @@ import type { OrganizationMembershipPort } from '../../application/ports/organiz
 import { OrganizationMembership } from '../../domain/entities/organization-membership.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import { OrganizationMembershipAlreadyExistsError } from '../../application/errors/organization-membership-already-exists.error.js';
-import { Prisma } from '../../../../generated/prisma/client.js';
+import type { Prisma } from '../../../../generated/prisma/client.js';
+import { isPrismaUniqueConstraintForFields } from './prisma-unique-constraint.util.js';
 
 type OrganizationMembershipPrismaClient = Pick<
   Prisma.TransactionClient,
@@ -105,23 +106,9 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
   private isOrganizationMembershipUniqueConstraintError(
     error: unknown,
   ): boolean {
-    if (
-      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-      error.code !== 'P2002'
-    ) {
-      return false;
-    }
-
-    const target = error.meta?.target;
-
-    if (Array.isArray(target)) {
-      return target.includes('organizationId') && target.includes('userId');
-    }
-
-    if (typeof target === 'string') {
-      return target.includes('organizationId') && target.includes('userId');
-    }
-
-    return false;
+    return isPrismaUniqueConstraintForFields(error, [
+      'organizationId',
+      'userId',
+    ]);
   }
 }

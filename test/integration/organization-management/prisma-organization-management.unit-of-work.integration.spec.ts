@@ -31,6 +31,10 @@ function createTestDatabaseUrl(): string {
   const url = new URL(configuredUrl);
   const databaseName = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
 
+  if (databaseName === 'tarkhineh_test') {
+    return url.toString();
+  }
+
   if (databaseName !== 'tarkhineh_db') {
     throw new Error(
       'Refusing to run Organization Management integration tests from an unexpected database URL',

@@ -40,9 +40,6 @@ import {
 // Invitation expiration policy: seven days.
 const MEMBERSHIP_INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-// Tarkhineh has a single organization.
-const ORGANIZATION_DISPLAY_NAME = 'ترخینه';
-
 @CommandHandler(CreateMembershipInvitationCommand)
 @Injectable()
 export class CreateMembershipInvitationCommandHandler implements ICommandHandler<CreateMembershipInvitationCommand> {
@@ -68,6 +65,10 @@ export class CreateMembershipInvitationCommandHandler implements ICommandHandler
     const { input } = command;
     const email = input.email.trim().toLowerCase();
 
+    if (!actorUserId) {
+      throw new MembershipInvitationCreationForbiddenError();
+    }
+
     let isAuthorized: boolean;
 
     if (input.scope === MEMBERSHIP_INVITATION_SCOPE.ORGANIZATION) {
@@ -89,14 +90,14 @@ export class CreateMembershipInvitationCommandHandler implements ICommandHandler
       throw new MembershipInvitationCreationForbiddenError();
     }
 
-    const organizationStatus =
-      await this.organizationLookup.findStatusById(organizationId);
+    const organizationSummary =
+      await this.organizationLookup.findSummaryById(organizationId);
 
-    if (!organizationStatus) {
+    if (!organizationSummary) {
       throw new OrganizationNotFoundError(organizationId);
     }
 
-    if (organizationStatus !== ORGANIZATION_STATUS.ACTIVE) {
+    if (organizationSummary.status !== ORGANIZATION_STATUS.ACTIVE) {
       throw new OrganizationSuspendedError(organizationId);
     }
 
@@ -174,7 +175,7 @@ export class CreateMembershipInvitationCommandHandler implements ICommandHandler
         email,
         rawToken,
         scope: input.scope,
-        organizationName: ORGANIZATION_DISPLAY_NAME,
+        organizationName: organizationSummary.name,
         ...(branchName ? { branchName } : {}),
         expiresAt,
       });

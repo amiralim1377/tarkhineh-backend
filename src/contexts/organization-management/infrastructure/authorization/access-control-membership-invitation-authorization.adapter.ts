@@ -5,7 +5,10 @@ import {
 } from '../../../access-control/contracts/authorization.contract.js';
 import { PERMISSION_CODE } from '../../../access-control/contracts/permission-codes.contract.js';
 import { MEMBERSHIP_INVITATION_SCOPE } from '../../domain/types/membership-invitation-scope.js';
-import type { MembershipInvitationAuthorizationPort } from '../../application/ports/membership-invitation-authorization.port.js';
+import type {
+  MembershipInvitationAuthorizationPort,
+  MembershipInvitationReadAuthorizationInput,
+} from '../../application/ports/membership-invitation-authorization.port.js';
 
 @Injectable()
 export class AccessControlMembershipInvitationAuthorizationAdapter implements MembershipInvitationAuthorizationPort {
@@ -15,6 +18,49 @@ export class AccessControlMembershipInvitationAuthorizationAdapter implements Me
   ) {}
 
   async canCreateMembershipInvitation(
+    input: Parameters<
+      MembershipInvitationAuthorizationPort['canCreateMembershipInvitation']
+    >[0],
+  ): Promise<boolean> {
+    return this.canManageMembershipInvitation(input);
+  }
+
+  async canRevokeMembershipInvitation(
+    input: Parameters<
+      MembershipInvitationAuthorizationPort['canRevokeMembershipInvitation']
+    >[0],
+  ): Promise<boolean> {
+    return this.canManageMembershipInvitation(input);
+  }
+
+  async canReadMembershipInvitations(
+    input: MembershipInvitationReadAuthorizationInput,
+  ): Promise<boolean> {
+    const organizationDecision = await this.authorization.checkPermission({
+      userId: input.actorUserId,
+      organizationId: input.organizationId,
+      permissionCode: PERMISSION_CODE.ORGANIZATION_MEMBERS_READ,
+    });
+
+    if (organizationDecision.allowed) {
+      return true;
+    }
+
+    if (input.branchId === undefined) {
+      return false;
+    }
+
+    const branchDecision = await this.authorization.checkPermission({
+      userId: input.actorUserId,
+      organizationId: input.organizationId,
+      branchId: input.branchId,
+      permissionCode: PERMISSION_CODE.BRANCH_STAFF_READ,
+    });
+
+    return branchDecision.allowed;
+  }
+
+  private async canManageMembershipInvitation(
     input: Parameters<
       MembershipInvitationAuthorizationPort['canCreateMembershipInvitation']
     >[0],

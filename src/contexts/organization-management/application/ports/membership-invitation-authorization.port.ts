@@ -18,8 +18,28 @@ export type MembershipInvitationAuthorizationInput =
       readonly branchId: string;
     };
 
+export type MembershipInvitationReadAuthorizationInput =
+  | {
+      readonly actorUserId: string;
+      readonly organizationId: string;
+      readonly branchId?: undefined;
+    }
+  | {
+      readonly actorUserId: string;
+      readonly organizationId: string;
+      readonly branchId: string;
+    };
+
 export interface MembershipInvitationAuthorizationPort {
   canCreateMembershipInvitation(
     input: MembershipInvitationAuthorizationInput,
+  ): Promise<boolean>;
+
+  canRevokeMembershipInvitation(
+    input: MembershipInvitationAuthorizationInput,
+  ): Promise<boolean>;
+
+  canReadMembershipInvitations(
+    input: MembershipInvitationReadAuthorizationInput,
   ): Promise<boolean>;
 }

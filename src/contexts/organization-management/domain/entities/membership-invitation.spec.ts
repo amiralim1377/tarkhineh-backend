@@ -1244,6 +1244,27 @@ describe('MembershipInvitation', () => {
     });
   });
 
+  describe('hasExpired', () => {
+    it('should return true when status is EXPIRED or expiresAt is not after reference time', () => {
+      const expiresAt = new Date(Date.now() + 60_000);
+      const pending = createInvitation({ expiresAt });
+
+      expect(
+        pending.hasExpired(new Date(expiresAt.getTime() - 1_000)),
+      ).toBe(false);
+      expect(pending.hasExpired(expiresAt)).toBe(true);
+      expect(
+        pending.hasExpired(new Date(expiresAt.getTime() + 1_000)),
+      ).toBe(true);
+
+      const expired = createInvitation({
+        status: MEMBERSHIP_INVITATION_STATUS.EXPIRED,
+        expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+      });
+      expect(expired.hasExpired(new Date())).toBe(true);
+    });
+  });
+
   // --------------------------------------------------
   // GETTERS
   // --------------------------------------------------

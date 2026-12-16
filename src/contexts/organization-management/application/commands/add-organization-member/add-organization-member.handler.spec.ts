@@ -22,6 +22,7 @@ describe('AddOrganizationMemberHandler', () => {
 
   const organizationLookup = {
     findStatusById: vi.fn(),
+    findSummaryById: vi.fn(),
   };
 
   const memberAdditionAuthorization = {

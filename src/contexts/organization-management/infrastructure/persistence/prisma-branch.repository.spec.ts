@@ -568,7 +568,7 @@ describe('PrismaBranchRepository', () => {
       prisma.branch.update.mockResolvedValue({});
 
       // act
-      repository.update(branch);
+      await repository.update(branch);
 
       // assert
       expect(prisma.branch.update).toHaveBeenCalledTimes(1);

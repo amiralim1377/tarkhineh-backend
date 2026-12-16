@@ -19,6 +19,9 @@ const validInput: CreateOrganizationInput = {
   ownerUserId: 'user-123',
 };
 
+const CREATED_AT = new Date('2026-01-01T10:00:00.000Z');
+const UPDATED_AT = new Date('2026-01-02T10:00:00.000Z');
+
 // System Under Test factory.
 function createSut(input: Partial<CreateOrganizationInput> = {}) {
   return Organization.create({
@@ -203,6 +206,8 @@ describe('Organization', () => {
         slug: 'tarkhineh',
         ownerUserId: 'user-123',
         status: 'ACTIVE',
+        createdAt: CREATED_AT,
+        updatedAt: UPDATED_AT,
       };
 
       // ACT
@@ -215,6 +220,8 @@ describe('Organization', () => {
       expect(organization.slug).toBe(existingOrganization.slug);
       expect(organization.ownerUserId).toBe(existingOrganization.ownerUserId);
       expect(organization.status).toBe(existingOrganization.status);
+      expect(organization.createdAt.getTime()).toBe(CREATED_AT.getTime());
+      expect(organization.updatedAt.getTime()).toBe(UPDATED_AT.getTime());
       expect(organization.isActive()).toBe(true);
     });
 
@@ -226,6 +233,8 @@ describe('Organization', () => {
         slug: 'tarkhineh',
         ownerUserId: 'user-123',
         status: 'SUSPENDED',
+        createdAt: CREATED_AT,
+        updatedAt: UPDATED_AT,
       };
 
       // ACT
@@ -234,6 +243,7 @@ describe('Organization', () => {
       // ASSERT
       expect(organization.status).toBe('SUSPENDED');
       expect(organization.isActive()).toBe(false);
+      expect(organization.isSuspended()).toBe(true);
     });
 
     it('rejects an empty organization ID', () => {
@@ -244,6 +254,8 @@ describe('Organization', () => {
         slug: 'tarkhineh',
         ownerUserId: 'user-123',
         status: 'SUSPENDED',
+        createdAt: CREATED_AT,
+        updatedAt: UPDATED_AT,
       };
 
       let thrownError: unknown;
@@ -270,6 +282,8 @@ describe('Organization', () => {
         slug: 'tarkhineh',
         ownerUserId: 'user-123',
         status: 'SUSPENDED',
+        createdAt: CREATED_AT,
+        updatedAt: UPDATED_AT,
       };
 
       let thrownError: unknown;
@@ -296,6 +310,8 @@ describe('Organization', () => {
         slug: 'tarkhineh',
         ownerUserId: '',
         status: 'SUSPENDED',
+        createdAt: CREATED_AT,
+        updatedAt: UPDATED_AT,
       };
 
       let thrownError: unknown;
@@ -322,6 +338,8 @@ describe('Organization', () => {
         slug: 'tarkhineh',
         ownerUserId: 'user-123',
         status: 'INVALID_STATUS',
+        createdAt: CREATED_AT,
+        updatedAt: UPDATED_AT,
       } as unknown as OrganizationProps;
 
       let thrownError: unknown;
@@ -348,6 +366,8 @@ describe('Organization', () => {
         slug: '@**/-*/',
         ownerUserId: 'user-123',
         status: 'SUSPENDED',
+        createdAt: CREATED_AT,
+        updatedAt: UPDATED_AT,
       };
 
       let thrownError: unknown;
@@ -374,6 +394,8 @@ describe('Organization', () => {
         slug: 'TARKHINEH',
         ownerUserId: 'user-123',
         status: 'SUSPENDED',
+        createdAt: CREATED_AT,
+        updatedAt: UPDATED_AT,
       };
 
       let thrownError: unknown;
@@ -390,6 +412,22 @@ describe('Organization', () => {
       expect(thrownError).toMatchObject({
         code: ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.SLUG_INVALID,
       });
+    });
+
+    it('rejects invalid timestamps where createdAt is after updatedAt', () => {
+      const invalidExistingOrganization: OrganizationProps = {
+        id: 'organization-123',
+        name: 'Tarkhineh',
+        slug: 'tarkhineh',
+        ownerUserId: 'user-123',
+        status: 'ACTIVE',
+        createdAt: UPDATED_AT,
+        updatedAt: CREATED_AT,
+      };
+
+      expect(() =>
+        Organization.reconstitute(invalidExistingOrganization),
+      ).toThrowError(InvalidOrganizationDataError);
     });
   });
 
@@ -603,6 +641,59 @@ describe('Organization', () => {
 
       // ASSERT
       expect(result).toBe(false);
+    });
+  });
+
+  // ============================================
+  // TRANSFER OWNERSHIP & IS OWNED BY
+  // ============================================
+
+  describe('transferOwnership', () => {
+    it('transfers ownership to a new user and updates updatedAt', () => {
+      const organization = Organization.reconstitute({
+        id: 'organization-123',
+        name: 'Tarkhineh',
+        slug: 'tarkhineh',
+        ownerUserId: 'user-123',
+        status: 'ACTIVE',
+        createdAt: CREATED_AT,
+        updatedAt: UPDATED_AT,
+      });
+
+      const changed = organization.transferOwnership('  user-456  ');
+
+      expect(changed).toBe(true);
+      expect(organization.ownerUserId).toBe('user-456');
+      expect(organization.isOwnedBy('user-456')).toBe(true);
+      expect(organization.isOwnedBy('user-123')).toBe(false);
+      expect(organization.updatedAt.getTime()).toBeGreaterThan(
+        UPDATED_AT.getTime(),
+      );
+    });
+
+    it('returns false without updating timestamp when transferring to the same owner', () => {
+      const organization = Organization.reconstitute({
+        id: 'organization-123',
+        name: 'Tarkhineh',
+        slug: 'tarkhineh',
+        ownerUserId: 'user-123',
+        status: 'ACTIVE',
+        createdAt: CREATED_AT,
+        updatedAt: UPDATED_AT,
+      });
+
+      const changed = organization.transferOwnership('user-123');
+
+      expect(changed).toBe(false);
+      expect(organization.updatedAt.getTime()).toBe(UPDATED_AT.getTime());
+    });
+
+    it('rejects an empty new owner user ID', () => {
+      const organization = createSut();
+
+      expect(() => organization.transferOwnership('   ')).toThrowError(
+        InvalidOrganizationDataError,
+      );
     });
   });
 });

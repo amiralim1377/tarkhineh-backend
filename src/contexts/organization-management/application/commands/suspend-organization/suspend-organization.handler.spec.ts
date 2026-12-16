@@ -1,0 +1,98 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Organization } from '../../../domain/entities/organization.js';
+import { OrganizationActorRequiredError } from '../../errors/organization-actor-required.error.js';
+import { OrganizationNotFoundError } from '../../errors/organization-not-found.error.js';
+import { OrganizationUpdateForbiddenError } from '../../errors/organization-update-forbidden.error.js';
+import type { OrganizationUpdateAuthorizationPort } from '../../ports/organization-update-authorization.port.js';
+import type { OrganizationRepository } from '../../ports/organization.repository.js';
+import { SuspendOrganizationCommand } from './suspend-organization.command.js';
+import { SuspendOrganizationHandler } from './suspend-organization.handler.js';
+
+describe('SuspendOrganizationHandler', () => {
+  const organizationRepository = {
+    save: vi.fn(),
+    update: vi.fn(),
+    findById: vi.fn(),
+    existsBySlug: vi.fn(),
+  };
+
+  const organizationUpdateAuthorization = {
+    canUpdateOrganization: vi.fn(),
+  };
+
+  let handler: SuspendOrganizationHandler;
+
+  function makeOrg(status: 'ACTIVE' | 'SUSPENDED') {
+    return Organization.reconstitute({
+      id: 'org-1',
+      name: 'Tarkhineh',
+      slug: 'tarkhineh',
+      ownerUserId: 'owner-1',
+      status,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    organizationUpdateAuthorization.canUpdateOrganization.mockResolvedValue(true);
+    organizationRepository.update.mockResolvedValue(undefined);
+    handler = new SuspendOrganizationHandler(
+      organizationRepository as unknown as OrganizationRepository,
+      organizationUpdateAuthorization as unknown as OrganizationUpdateAuthorizationPort,
+    );
+  });
+
+  it('suspends an active authorized organization and persists update', async () => {
+    const org = makeOrg('ACTIVE');
+    organizationRepository.findById.mockResolvedValue(org);
+
+    const result = await handler.execute(
+      new SuspendOrganizationCommand('owner-1', 'org-1'),
+    );
+
+    expect(result).toEqual({ organizationId: 'org-1' });
+    expect(org.isSuspended()).toBe(true);
+    expect(organizationRepository.update).toHaveBeenCalledWith(org);
+  });
+
+  it('is idempotent when organization is already suspended', async () => {
+    const org = makeOrg('SUSPENDED');
+    organizationRepository.findById.mockResolvedValue(org);
+
+    const result = await handler.execute(
+      new SuspendOrganizationCommand('owner-1', 'org-1'),
+    );
+
+    expect(result).toEqual({ organizationId: 'org-1' });
+    expect(organizationRepository.update).not.toHaveBeenCalled();
+  });
+
+  it('throws OrganizationActorRequiredError when actorUserId is blank', async () => {
+    await expect(
+      handler.execute(new SuspendOrganizationCommand('  ', 'org-1')),
+    ).rejects.toBeInstanceOf(OrganizationActorRequiredError);
+  });
+
+  it('throws OrganizationNotFoundError when organization does not exist', async () => {
+    organizationRepository.findById.mockResolvedValue(null);
+
+    await expect(
+      handler.execute(new SuspendOrganizationCommand('owner-1', 'org-1')),
+    ).rejects.toBeInstanceOf(OrganizationNotFoundError);
+  });
+
+  it('throws OrganizationUpdateForbiddenError when authorization denies', async () => {
+    organizationRepository.findById.mockResolvedValue(makeOrg('ACTIVE'));
+    organizationUpdateAuthorization.canUpdateOrganization.mockResolvedValue(
+      false,
+    );
+
+    await expect(
+      handler.execute(new SuspendOrganizationCommand('user-2', 'org-1')),
+    ).rejects.toBeInstanceOf(OrganizationUpdateForbiddenError);
+
+    expect(organizationRepository.update).not.toHaveBeenCalled();
+  });
+});
