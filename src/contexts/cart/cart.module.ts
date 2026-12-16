@@ -38,6 +38,10 @@ import {
   type CartInactivityPolicy,
 } from './application/ports/cart-inactivity.policy.js';
 import { CartExpirationService } from './application/services/cart-expiration.service.js';
+import { BullModule } from '@nestjs/bullmq';
+import { CartExpirationProcessor } from './infrastructure/jobs/cart-expiration.processor.js';
+import { CartExpirationScheduler } from './infrastructure/jobs/cart-expiration.scheduler.js';
+import { CART_EXPIRATION_QUEUE } from './infrastructure/scheduling/cart-expiration.constants.js';
 
 @Module({
   imports: [
@@ -47,6 +51,9 @@ import { CartExpirationService } from './application/services/cart-expiration.se
     SharedModule,
     IdentityAccessModule,
     MenuModule,
+    BullModule.registerQueue({
+      name: CART_EXPIRATION_QUEUE,
+    }),
   ],
   controllers: [CartController],
   providers: [
@@ -55,6 +62,9 @@ import { CartExpirationService } from './application/services/cart-expiration.se
     GuestCartSessionAuthenticator,
     GuestCartTransferService,
     CartExpirationService,
+
+    CartExpirationProcessor,
+    CartExpirationScheduler,
 
     // Presentation helpers
     CartActorResolver,
