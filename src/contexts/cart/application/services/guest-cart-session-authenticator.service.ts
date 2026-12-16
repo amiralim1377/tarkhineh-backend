@@ -15,7 +15,7 @@ import {
   type GuestCartSessionPolicy,
 } from '../ports/guest-cart-session-policy.port.js';
 import {
-  GUEST_CART_SESSION_REPOSITORY,
+  GUEST_CART_SESSION_REPOSITORY_PORT,
   type GuestCartSessionRecord,
   type GuestCartSessionRepository,
 } from '../ports/guest-cart-session.repository.port.js';
@@ -46,7 +46,7 @@ export interface IssuedGuestCartSessionData {
 @Injectable()
 export class GuestCartSessionAuthenticator {
   constructor(
-    @Inject(GUEST_CART_SESSION_REPOSITORY)
+    @Inject(GUEST_CART_SESSION_REPOSITORY_PORT)
     private readonly guestCartSessionRepository: GuestCartSessionRepository,
     @Inject(SECURE_TOKEN_FACTORY)
     private readonly secureTokenFactory: SecureTokenFactory,

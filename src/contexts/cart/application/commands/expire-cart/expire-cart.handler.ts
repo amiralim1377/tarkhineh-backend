@@ -6,17 +6,18 @@ import {
 } from '../../../../../shared/application/ports/clock.port.js';
 import { CartNotFoundError } from '../../errors/cart-not-found.error.js';
 import {
-  CART_UNIT_OF_WORK,
+  CART_UNIT_OF_WORK_PORT,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import { ExpireCartCommand } from './expire-cart.command.js';
 
 @CommandHandler(ExpireCartCommand)
-export class ExpireCartHandler
-  implements ICommandHandler<ExpireCartCommand, void>
-{
+export class ExpireCartHandler implements ICommandHandler<
+  ExpireCartCommand,
+  void
+> {
   constructor(
-    @Inject(CART_UNIT_OF_WORK)
+    @Inject(CART_UNIT_OF_WORK_PORT)
     private readonly unitOfWork: CartUnitOfWork,
     @Inject(CLOCK)
     private readonly clock: Clock,

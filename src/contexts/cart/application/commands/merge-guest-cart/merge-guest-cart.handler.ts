@@ -9,7 +9,7 @@ import {
   type LoggerPort,
 } from '../../../../../shared/application/ports/logger.port.js';
 import {
-  CART_UNIT_OF_WORK,
+  CART_UNIT_OF_WORK_PORT,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
@@ -20,11 +20,12 @@ import {
 } from './merge-guest-cart.command.js';
 
 @CommandHandler(MergeGuestCartCommand)
-export class MergeGuestCartHandler
-  implements ICommandHandler<MergeGuestCartCommand, MergeGuestCartResult>
-{
+export class MergeGuestCartHandler implements ICommandHandler<
+  MergeGuestCartCommand,
+  MergeGuestCartResult
+> {
   constructor(
-    @Inject(CART_UNIT_OF_WORK)
+    @Inject(CART_UNIT_OF_WORK_PORT)
     private readonly unitOfWork: CartUnitOfWork,
     @Inject(CLOCK)
     private readonly clock: Clock,
@@ -33,9 +34,7 @@ export class MergeGuestCartHandler
     private readonly assembler: CartReadModelAssembler,
   ) {}
 
-  async execute(
-    command: MergeGuestCartCommand,
-  ): Promise<MergeGuestCartResult> {
+  async execute(command: MergeGuestCartCommand): Promise<MergeGuestCartResult> {
     const { customerId, guestId, guestSessionId } = command.input;
 
     const txResult = await this.unitOfWork.execute(

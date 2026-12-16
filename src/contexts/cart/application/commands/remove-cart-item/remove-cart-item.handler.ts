@@ -7,7 +7,7 @@ import {
 import { CartNotFoundError } from '../../errors/cart-not-found.error.js';
 import { GuestCartSessionInvalidError } from '../../errors/guest-cart-session-invalid.error.js';
 import {
-  CART_UNIT_OF_WORK,
+  CART_UNIT_OF_WORK_PORT,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import type { CartReadModel } from '../../queries/cart.read-model.js';
@@ -21,7 +21,7 @@ export class RemoveCartItemHandler implements ICommandHandler<
   CartReadModel
 > {
   constructor(
-    @Inject(CART_UNIT_OF_WORK)
+    @Inject(CART_UNIT_OF_WORK_PORT)
     private readonly unitOfWork: CartUnitOfWork,
     @Inject(CLOCK)
     private readonly clock: Clock,

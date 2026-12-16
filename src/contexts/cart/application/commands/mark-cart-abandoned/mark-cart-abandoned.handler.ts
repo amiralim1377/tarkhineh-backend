@@ -2,17 +2,18 @@ import { Inject } from '@nestjs/common';
 import { CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 import { CartNotFoundError } from '../../errors/cart-not-found.error.js';
 import {
-  CART_UNIT_OF_WORK,
+  CART_UNIT_OF_WORK_PORT,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import { MarkCartAbandonedCommand } from './mark-cart-abandoned.command.js';
 
 @CommandHandler(MarkCartAbandonedCommand)
-export class MarkCartAbandonedHandler
-  implements ICommandHandler<MarkCartAbandonedCommand, void>
-{
+export class MarkCartAbandonedHandler implements ICommandHandler<
+  MarkCartAbandonedCommand,
+  void
+> {
   constructor(
-    @Inject(CART_UNIT_OF_WORK)
+    @Inject(CART_UNIT_OF_WORK_PORT)
     private readonly unitOfWork: CartUnitOfWork,
   ) {}
 

@@ -3,7 +3,7 @@ import { QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
 import { CartOwnerMismatchDomainError } from '../../../domain/errors/cart-owner-mismatch.error.js';
 import { CartNotFoundError } from '../../errors/cart-not-found.error.js';
 import {
-  CART_REPOSITORY,
+  CART_REPOSITORY_PORT,
   type CartRepository,
 } from '../../ports/cart.repository.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
@@ -16,7 +16,7 @@ export class GetCartByIdHandler implements IQueryHandler<
   CartReadModel
 > {
   constructor(
-    @Inject(CART_REPOSITORY)
+    @Inject(CART_REPOSITORY_PORT)
     private readonly cartRepository: CartRepository,
     private readonly assembler: CartReadModelAssembler,
   ) {}

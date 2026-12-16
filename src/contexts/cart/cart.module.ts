@@ -15,8 +15,8 @@ import { MergeGuestCartHandler } from './application/commands/merge-guest-cart/m
 import { RemoveCartItemHandler } from './application/commands/remove-cart-item/remove-cart-item.handler.js';
 import { ReplaceCartHandler } from './application/commands/replace-cart/replace-cart.handler.js';
 import { CART_MENU_READ_PORT } from './application/ports/cart-menu-read.port.js';
-import { CART_UNIT_OF_WORK } from './application/ports/cart-unit-of-work.port.js';
-import { CART_REPOSITORY } from './application/ports/cart.repository.port.js';
+import { CART_UNIT_OF_WORK_PORT } from './application/ports/cart-unit-of-work.port.js';
+import { CART_REPOSITORY_PORT } from './application/ports/cart.repository.port.js';
 import {
   GUEST_CART_SESSION_POLICY,
   type GuestCartSessionPolicy,
@@ -68,7 +68,7 @@ import { CartController } from './presentation/http/controllers/cart.controller.
 
     // Ports & adapters
     {
-      provide: CART_REPOSITORY,
+      provide: CART_REPOSITORY_PORT,
       useClass: PrismaCartRepository,
     },
     {
@@ -76,7 +76,7 @@ import { CartController } from './presentation/http/controllers/cart.controller.
       useClass: PrismaGuestCartSessionRepository,
     },
     {
-      provide: CART_UNIT_OF_WORK,
+      provide: CART_UNIT_OF_WORK_PORT,
       useClass: PrismaCartUnitOfWork,
     },
     {

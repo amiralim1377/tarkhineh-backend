@@ -15,7 +15,7 @@ import {
   type CartMenuReadPort,
 } from '../../ports/cart-menu-read.port.js';
 import {
-  CART_UNIT_OF_WORK,
+  CART_UNIT_OF_WORK_PORT,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import type { IssuedGuestCartSession } from '../../queries/cart.read-model.js';
@@ -34,7 +34,7 @@ export class AddCartItemHandler implements ICommandHandler<
   AddCartItemResult
 > {
   constructor(
-    @Inject(CART_UNIT_OF_WORK)
+    @Inject(CART_UNIT_OF_WORK_PORT)
     private readonly unitOfWork: CartUnitOfWork,
     @Inject(CART_MENU_READ_PORT)
     private readonly menuReadPort: CartMenuReadPort,

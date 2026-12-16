@@ -9,7 +9,7 @@ import {
   type LoggerPort,
 } from '../../../../../shared/application/ports/logger.port.js';
 import {
-  CART_UNIT_OF_WORK,
+  CART_UNIT_OF_WORK_PORT,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
@@ -20,11 +20,12 @@ import {
 } from './claim-guest-cart.command.js';
 
 @CommandHandler(ClaimGuestCartCommand)
-export class ClaimGuestCartHandler
-  implements ICommandHandler<ClaimGuestCartCommand, ClaimGuestCartResult>
-{
+export class ClaimGuestCartHandler implements ICommandHandler<
+  ClaimGuestCartCommand,
+  ClaimGuestCartResult
+> {
   constructor(
-    @Inject(CART_UNIT_OF_WORK)
+    @Inject(CART_UNIT_OF_WORK_PORT)
     private readonly unitOfWork: CartUnitOfWork,
     @Inject(CLOCK)
     private readonly clock: Clock,
@@ -33,9 +34,7 @@ export class ClaimGuestCartHandler
     private readonly assembler: CartReadModelAssembler,
   ) {}
 
-  async execute(
-    command: ClaimGuestCartCommand,
-  ): Promise<ClaimGuestCartResult> {
+  async execute(command: ClaimGuestCartCommand): Promise<ClaimGuestCartResult> {
     const { customerId, guestId, guestSessionId } = command.input;
 
     const txResult = await this.unitOfWork.execute(
