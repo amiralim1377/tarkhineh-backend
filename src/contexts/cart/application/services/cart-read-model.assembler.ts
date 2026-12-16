@@ -16,36 +16,6 @@ import type {
   CartReadModel,
 } from '../read-models/cart.read-model.js';
 
-function resolveUnavailableReason(
-  offering: CartMenuOffering | undefined,
-): CartItemUnavailableReason | null {
-  if (!offering) {
-    return 'OFFERING_NOT_FOUND';
-  }
-
-  if (!offering.isOrganizationActive) {
-    return 'ORGANIZATION_INACTIVE';
-  }
-
-  if (!offering.isBranchActive) {
-    return 'BRANCH_INACTIVE';
-  }
-
-  if (!offering.isBranchMenuItemActive) {
-    return 'ITEM_INACTIVE';
-  }
-
-  if (!offering.isMenuItemActive) {
-    return 'MENU_ITEM_INACTIVE';
-  }
-
-  if (!offering.isAvailable) {
-    return 'ITEM_UNAVAILABLE';
-  }
-
-  return null;
-}
-
 @Injectable()
 export class CartReadModelAssembler {
   constructor(
@@ -141,7 +111,7 @@ export class CartReadModelAssembler {
 
     const items: CartItemReadModel[] = cart.items.map((item) => {
       const offering = offeringsById.get(item.branchMenuItemId);
-      const unavailableReason = resolveUnavailableReason(offering);
+      const unavailableReason = this.resolveUnavailableReason(offering);
       const isOrderable = unavailableReason === null;
 
       totalQuantity += item.quantity;
@@ -202,5 +172,35 @@ export class CartReadModelAssembler {
       updatedAt: cart.updatedAt,
       lastActivityAt: cart.lastActivityAt,
     };
+  }
+
+  private resolveUnavailableReason(
+    offering: CartMenuOffering | undefined,
+  ): CartItemUnavailableReason | null {
+    if (!offering) {
+      return 'OFFERING_NOT_FOUND';
+    }
+
+    if (!offering.isOrganizationActive) {
+      return 'ORGANIZATION_INACTIVE';
+    }
+
+    if (!offering.isBranchActive) {
+      return 'BRANCH_INACTIVE';
+    }
+
+    if (!offering.isBranchMenuItemActive) {
+      return 'ITEM_INACTIVE';
+    }
+
+    if (!offering.isMenuItemActive) {
+      return 'MENU_ITEM_INACTIVE';
+    }
+
+    if (!offering.isAvailable) {
+      return 'ITEM_UNAVAILABLE';
+    }
+
+    return null;
   }
 }
