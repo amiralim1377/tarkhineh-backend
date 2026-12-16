@@ -33,15 +33,12 @@ import { PrismaGuestCartSessionRepository } from './infrastructure/persistence/p
 import { CartActorResolver } from './presentation/http/auth/cart-actor.resolver.js';
 import { CartController } from './presentation/http/controllers/cart.controller.js';
 import { GuestCartTransferService } from './application/services/guest-cart-transfer.service.js';
-import {
-  CART_INACTIVITY_POLICY,
-  type CartInactivityPolicy,
-} from './application/ports/cart-inactivity.policy.js';
 import { CartExpirationService } from './application/services/cart-expiration.service.js';
 import { BullModule } from '@nestjs/bullmq';
 import { CartExpirationProcessor } from './infrastructure/jobs/cart-expiration.processor.js';
 import { CartExpirationScheduler } from './infrastructure/jobs/cart-expiration.scheduler.js';
 import { CART_EXPIRATION_QUEUE } from './infrastructure/scheduling/cart-expiration.constants.js';
+import { CartLifecyclePolicy } from './domain/policies/cart-lifecycle.policy.js';
 
 @Module({
   imports: [
@@ -111,13 +108,17 @@ import { CART_EXPIRATION_QUEUE } from './infrastructure/scheduling/cart-expirati
       }),
     },
     {
-      provide: CART_INACTIVITY_POLICY,
+      provide: CartLifecyclePolicy,
       inject: [ConfigService],
-      useFactory: (configService: ConfigService): CartInactivityPolicy => ({
-        ttlSeconds: configService.getOrThrow<number>(
-          'CART_INACTIVITY_TTL_SECONDS',
-        ),
-      }),
+      useFactory: (configService: ConfigService): CartLifecyclePolicy =>
+        new CartLifecyclePolicy({
+          abandonmentAfterSeconds: configService.getOrThrow<number>(
+            'CART_ABANDONMENT_TTL_SECONDS',
+          ),
+          expirationAfterSeconds: configService.getOrThrow<number>(
+            'CART_INACTIVITY_TTL_SECONDS',
+          ),
+        }),
     },
   ],
   exports: [],
