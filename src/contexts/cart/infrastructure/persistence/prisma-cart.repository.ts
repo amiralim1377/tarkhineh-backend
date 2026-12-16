@@ -92,13 +92,53 @@ export class PrismaCartRepository implements CartRepository {
     return PrismaCartMapper.toDomain(record);
   }
 
-  async findInactiveActiveCarts(
-    inactiveBefore: Date,
+  async findCartsEligibleForAbandonment(
+    abandonmentBefore: Date,
+    expirationBefore: Date,
     limit: number,
   ): Promise<string[]> {
-    if (!Number.isSafeInteger(limit) || limit <= 0) {
-      throw new RangeError('Limit must be a positive safe integer.');
+    this.validateBatchLimit(limit);
+    this.validateDate(abandonmentBefore, 'abandonmentBefore');
+    this.validateDate(expirationBefore, 'expirationBefore');
+
+    if (expirationBefore.getTime() >= abandonmentBefore.getTime()) {
+      throw new RangeError(
+        'Expiration cutoff must be earlier than abandonment cutoff.',
+      );
     }
+
+    try {
+      const carts = await this.prisma.cart.findMany({
+        where: {
+          status: 'ACTIVE',
+          lastActivityAt: {
+            lte: abandonmentBefore,
+            gt: expirationBefore,
+          },
+        },
+        orderBy: [{ lastActivityAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+        select: {
+          id: true,
+        },
+      });
+
+      return carts.map((cart) => cart.id);
+    } catch (error) {
+      if (this.isSerializationConflict(error)) {
+        throw error;
+      }
+
+      throw normalizePrismaError(error);
+    }
+  }
+
+  async findCartsEligibleForExpiration(
+    expirationBefore: Date,
+    limit: number,
+  ): Promise<string[]> {
+    this.validateBatchLimit(limit);
+    this.validateDate(expirationBefore, 'expirationBefore');
 
     try {
       const carts = await this.prisma.cart.findMany({
@@ -107,7 +147,7 @@ export class PrismaCartRepository implements CartRepository {
             in: ['ACTIVE', 'ABANDONED'],
           },
           lastActivityAt: {
-            lt: inactiveBefore,
+            lte: expirationBefore,
           },
         },
         orderBy: [{ lastActivityAt: 'asc' }, { id: 'asc' }],
@@ -281,5 +321,17 @@ export class PrismaCartRepository implements CartRepository {
       haystack.includes('cart_customerid_key') ||
       haystack.includes('cart_guestid_key')
     );
+  }
+
+  private validateBatchLimit(limit: number): void {
+    if (!Number.isSafeInteger(limit) || limit <= 0) {
+      throw new RangeError('Limit must be a positive safe integer.');
+    }
+  }
+
+  private validateDate(date: Date, field: string): void {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+      throw new TypeError(`${field} must be a valid date.`);
+    }
   }
 }

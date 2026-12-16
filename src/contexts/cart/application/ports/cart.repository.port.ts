@@ -11,8 +11,14 @@ export interface CartRepository {
 
   update(cart: Cart): Promise<void>;
 
-  findInactiveActiveCarts(
-    inactiveBefore: Date,
+  findCartsEligibleForAbandonment(
+    abandonmentBefore: Date,
+    expirationBefore: Date,
+    limit: number,
+  ): Promise<string[]>;
+
+  findCartsEligibleForExpiration(
+    expirationBefore: Date,
     limit: number,
   ): Promise<string[]>;
 }

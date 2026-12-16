@@ -33,13 +33,12 @@ import { PrismaGuestCartSessionRepository } from './infrastructure/persistence/p
 import { CartActorResolver } from './presentation/http/auth/cart-actor.resolver.js';
 import { CartController } from './presentation/http/controllers/cart.controller.js';
 import { GuestCartTransferService } from './application/services/guest-cart-transfer.service.js';
-import { CartExpirationService } from './application/services/cart-expiration.service.js';
 import { BullModule } from '@nestjs/bullmq';
-import { CartExpirationProcessor } from './infrastructure/jobs/cart-expiration.processor.js';
 import { CartExpirationScheduler } from './infrastructure/jobs/cart-expiration.scheduler.js';
-import { CART_EXPIRATION_QUEUE } from './infrastructure/scheduling/cart-expiration.constants.js';
+import { CartLifecycleProcessor } from './infrastructure/jobs/cart-expiration.processor.js';
 import { CartLifecyclePolicy } from './domain/policies/cart-lifecycle.policy.js';
-
+import { CartLifecycleService } from './application/services/cart-lifecycle.service.js';
+import { CART_EXPIRATION_QUEUE } from './infrastructure/scheduling/cart-expiration.constants.js';
 @Module({
   imports: [
     ConfigModule,
@@ -58,10 +57,9 @@ import { CartLifecyclePolicy } from './domain/policies/cart-lifecycle.policy.js'
     CartReadModelAssembler,
     GuestCartSessionAuthenticator,
     GuestCartTransferService,
-    CartExpirationService,
-
-    CartExpirationProcessor,
+    CartLifecycleProcessor,
     CartExpirationScheduler,
+    CartLifecycleService,
 
     // Presentation helpers
     CartActorResolver,
