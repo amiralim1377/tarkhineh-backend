@@ -37,6 +37,7 @@ import {
   CART_INACTIVITY_POLICY,
   type CartInactivityPolicy,
 } from './application/ports/cart-inactivity.policy.js';
+import { CartExpirationService } from './application/services/cart-expiration.service.js';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import {
     CartReadModelAssembler,
     GuestCartSessionAuthenticator,
     GuestCartTransferService,
+    CartExpirationService,
 
     // Presentation helpers
     CartActorResolver,
