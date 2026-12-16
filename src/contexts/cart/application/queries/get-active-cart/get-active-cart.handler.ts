@@ -7,7 +7,7 @@ import {
 import {
   CART_REPOSITORY,
   type CartRepository,
-} from '../../ports/cart.repository.js';
+} from '../../ports/cart.repository.port.js';
 import {
   GUEST_CART_SESSION_REPOSITORY,
   type GuestCartSessionRepository,

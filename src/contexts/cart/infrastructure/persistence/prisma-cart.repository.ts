@@ -4,7 +4,7 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import { ActiveCartAlreadyExistsError } from '../../application/errors/active-cart-already-exists.error.js';
 import { CartConcurrencyConflictError } from '../../application/errors/cart-concurrency-conflict.error.js';
-import type { CartRepository } from '../../application/ports/cart.repository.js';
+import type { CartRepository } from '../../application/ports/cart.repository.port.js';
 import type { Cart } from '../../domain/entities/cart.js';
 import type { CartOwner } from '../../domain/types/cart-owner.type.js';
 import {
@@ -45,8 +45,7 @@ function isActiveCartUniqueViolation(error: unknown): boolean {
   ).toLowerCase();
 
   const driverAdapterError = error.meta?.driverAdapterError as
-    | { cause?: { constraint?: { index?: string } } }
-    | undefined;
+    { cause?: { constraint?: { index?: string } } } | undefined;
   const constraintIndex = (
     driverAdapterError?.cause?.constraint?.index ?? ''
   ).toLowerCase();

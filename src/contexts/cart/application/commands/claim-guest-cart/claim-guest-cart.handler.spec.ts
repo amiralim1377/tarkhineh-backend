@@ -6,7 +6,7 @@ import { CartStatus } from '../../../domain/enums/cart-status.enum.js';
 import { CartBranchConflictResolutionRequiredError } from '../../errors/cart-branch-conflict-resolution-required.error.js';
 import type { CartMenuReadPort } from '../../ports/cart-menu-read.port.js';
 import type { CartUnitOfWork } from '../../ports/cart-unit-of-work.port.js';
-import type { CartRepository } from '../../ports/cart.repository.js';
+import type { CartRepository } from '../../ports/cart.repository.port.js';
 import type { GuestCartSessionRepository } from '../../ports/guest-cart-session.repository.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { ClaimGuestCartCommand } from '../claim-guest-cart/claim-guest-cart.command.js';
@@ -39,8 +39,7 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
       revokeByGuestId: vi.fn(),
     };
     const unitOfWork: CartUnitOfWork = {
-      execute: async (op) =>
-        op({ cartRepository, guestCartSessionRepository }),
+      execute: async (op) => op({ cartRepository, guestCartSessionRepository }),
     };
     const menuReadPort: CartMenuReadPort = {
       findOfferingById: vi.fn(),

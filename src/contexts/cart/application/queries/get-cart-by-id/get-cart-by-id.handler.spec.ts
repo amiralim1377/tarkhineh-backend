@@ -3,7 +3,7 @@ import { Cart } from '../../../domain/entities/cart.js';
 import { CartOwnerMismatchDomainError } from '../../../domain/errors/cart-owner-mismatch.error.js';
 import { CartNotFoundError } from '../../errors/cart-not-found.error.js';
 import type { CartMenuReadPort } from '../../ports/cart-menu-read.port.js';
-import type { CartRepository } from '../../ports/cart.repository.js';
+import type { CartRepository } from '../../ports/cart.repository.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { GetCartByIdHandler } from './get-cart-by-id.handler.js';
 import { GetCartByIdQuery } from './get-cart-by-id.query.js';

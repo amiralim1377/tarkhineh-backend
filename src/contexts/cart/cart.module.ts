@@ -16,7 +16,7 @@ import { RemoveCartItemHandler } from './application/commands/remove-cart-item/r
 import { ReplaceCartHandler } from './application/commands/replace-cart/replace-cart.handler.js';
 import { CART_MENU_READ_PORT } from './application/ports/cart-menu-read.port.js';
 import { CART_UNIT_OF_WORK } from './application/ports/cart-unit-of-work.port.js';
-import { CART_REPOSITORY } from './application/ports/cart.repository.js';
+import { CART_REPOSITORY } from './application/ports/cart.repository.port.js';
 import {
   GUEST_CART_SESSION_POLICY,
   type GuestCartSessionPolicy,

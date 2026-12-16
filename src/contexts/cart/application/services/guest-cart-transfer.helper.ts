@@ -2,7 +2,7 @@ import { Cart } from '../../domain/entities/cart.js';
 import { CartQuantity } from '../../domain/value-objects/cart-quantity.vo.js';
 import { CartBranchConflictResolutionRequiredError } from '../errors/cart-branch-conflict-resolution-required.error.js';
 import { GuestCartNotFoundError } from '../errors/guest-cart-not-found.error.js';
-import type { CartRepository } from '../ports/cart.repository.js';
+import type { CartRepository } from '../ports/cart.repository.port.js';
 import type { GuestCartSessionRepository } from '../ports/guest-cart-session.repository.js';
 import { CartOwnerType } from '../../domain/enums/cart-owner-type.enum.js';
 

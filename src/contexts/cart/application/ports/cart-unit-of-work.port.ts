@@ -1,4 +1,4 @@
-import type { CartRepository } from './cart.repository.js';
+import type { CartRepository } from './cart.repository.port.js';
 import type { GuestCartSessionRepository } from './guest-cart-session.repository.js';
 
 export const CART_UNIT_OF_WORK = Symbol('CART_UNIT_OF_WORK');
