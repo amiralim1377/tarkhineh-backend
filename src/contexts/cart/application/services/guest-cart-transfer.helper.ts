@@ -5,8 +5,7 @@ import { GuestCartNotFoundError } from '../errors/guest-cart-not-found.error.js'
 import type { CartRepository } from '../ports/cart.repository.port.js';
 import type { GuestCartSessionRepository } from '../ports/guest-cart-session.repository.port.js';
 import { CartOwnerType } from '../../domain/enums/cart-owner-type.enum.js';
-
-export type GuestCartTransferOutcome = 'CLAIMED' | 'MERGED' | 'NO_GUEST_CART';
+import type { GuestCartTransferOutcome } from '../types/guest-cart-transfer-outcome.type.js';
 
 export interface TransferGuestCartInput {
   readonly customerId: string;
