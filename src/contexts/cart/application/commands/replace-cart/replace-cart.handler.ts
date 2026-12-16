@@ -91,11 +91,7 @@ export class ReplaceCartHandler implements ICommandHandler<
 
         guestCart.claimByCustomer(customerId);
         await cartRepository.update(guestCart);
-        await guestCartSessionRepository.revoke(
-          guestSessionId,
-          'REPLACED',
-          now,
-        );
+        await guestCartSessionRepository.revoke(guestSessionId, 'CLAIMED', now);
 
         return {
           outcome: 'REPLACED_WITH_GUEST' as ReplaceCartOutcome,
