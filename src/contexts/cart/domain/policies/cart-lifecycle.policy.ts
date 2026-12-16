@@ -42,6 +42,20 @@ export class CartLifecyclePolicy {
     );
   }
 
+  getAbandonmentCutoff(now: Date): Date {
+    this.assertValidDate(now, 'now');
+
+    return new Date(
+      now.getTime() - this.config.abandonmentAfterSeconds * 1_000,
+    );
+  }
+
+  getExpirationCutoff(now: Date): Date {
+    this.assertValidDate(now, 'now');
+
+    return new Date(now.getTime() - this.config.expirationAfterSeconds * 1_000);
+  }
+
   private hasExceededInactivityThreshold(
     lastActivityAt: Date,
     now: Date,

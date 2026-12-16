@@ -103,7 +103,9 @@ export class PrismaCartRepository implements CartRepository {
     try {
       const carts = await this.prisma.cart.findMany({
         where: {
-          status: 'ACTIVE',
+          status: {
+            in: ['ACTIVE', 'ABANDONED'],
+          },
           lastActivityAt: {
             lt: inactiveBefore,
           },
