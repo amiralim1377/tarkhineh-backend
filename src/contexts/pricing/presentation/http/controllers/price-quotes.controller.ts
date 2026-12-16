@@ -81,8 +81,6 @@ export class PriceQuotesController {
         purpose: body.purpose,
         fulfillmentType: body.fulfillmentType,
         allowNonOrderableItems: body.allowNonOrderableItems,
-        explicitCharges: body.explicitCharges,
-        taxOverride: body.taxOverride,
         items: body.items,
       }),
     );
@@ -113,7 +111,8 @@ export class PriceQuotesController {
     description: 'An offering belongs to a different branch.',
   })
   @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
-    description: 'An offering is not orderable or violates a pricing rule.',
+    description:
+      'Branch pricing policy is not configured, an offering is not orderable, or a pricing rule failed.',
   })
   @ApiProblemServiceUnavailableResponse({
     description: 'A required dependency is unavailable.',
@@ -129,8 +128,6 @@ export class PriceQuotesController {
         fulfillmentType: body.fulfillmentType,
         requestedByUserId: principal.userId,
         cartId: body.cartId,
-        explicitCharges: body.explicitCharges,
-        taxOverride: body.taxOverride,
         items: body.items,
       }),
     );

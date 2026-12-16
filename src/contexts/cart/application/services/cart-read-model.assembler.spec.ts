@@ -22,11 +22,8 @@ function createOffering(
     menuItemId: 'mi-1',
     organizationId: 'org-1',
     branchId: 'branch-1',
-    isOrganizationActive: true,
-    isBranchActive: true,
-    isBranchMenuItemActive: true,
-    isMenuItemActive: true,
-    isAvailable: true,
+    isOrderable: true,
+    unavailableReason: null,
     nameFa: 'چلو کباب',
     nameEn: 'Chelo Kebab',
     imageId: 'img-1',
@@ -39,6 +36,9 @@ function createEmptyPricingSnapshot(): CartPricingSnapshot {
     summary: {
       quoteId: 'quote-empty',
       currency: 'TOMAN',
+      fulfillmentType: 'UNSPECIFIED',
+      isPolicyConfigured: false,
+      isPreliminaryEstimate: true,
       subtotalInToman: 0,
       chargesTotalInToman: 0,
       taxInToman: 0,
@@ -81,35 +81,50 @@ describe('CartReadModelAssembler', () => {
 
     expect(() =>
       assembler.assertOfferingCanBeOrdered(
-        createOffering({ isOrganizationActive: false }),
+        createOffering({
+          isOrderable: false,
+          unavailableReason: 'ORGANIZATION_INACTIVE',
+        }),
         'bmi-1',
       ),
     ).toThrow(CartMenuItemNotOrderableError);
 
     expect(() =>
       assembler.assertOfferingCanBeOrdered(
-        createOffering({ isBranchActive: false }),
+        createOffering({
+          isOrderable: false,
+          unavailableReason: 'BRANCH_INACTIVE',
+        }),
         'bmi-1',
       ),
     ).toThrow(CartMenuItemNotOrderableError);
 
     expect(() =>
       assembler.assertOfferingCanBeOrdered(
-        createOffering({ isBranchMenuItemActive: false }),
+        createOffering({
+          isOrderable: false,
+          unavailableReason: 'BRANCH_MENU_ITEM_INACTIVE',
+        }),
         'bmi-1',
       ),
     ).toThrow(CartMenuItemNotOrderableError);
 
     expect(() =>
       assembler.assertOfferingCanBeOrdered(
-        createOffering({ isMenuItemActive: false }),
+        createOffering({
+          isOrderable: false,
+          unavailableReason: 'MENU_ITEM_INACTIVE',
+        }),
         'bmi-1',
       ),
     ).toThrow(CartMenuItemNotOrderableError);
 
     expect(() =>
       assembler.assertOfferingCanBeOrdered(
-        createOffering({ isAvailable: false }),
+        createOffering({
+          isOrderable: false,
+          unavailableReason: 'ITEM_UNAVAILABLE',
+        }),
         'bmi-1',
       ),
     ).toThrow(CartMenuItemNotAvailableError);
@@ -143,7 +158,8 @@ describe('CartReadModelAssembler', () => {
           createOffering({
             branchMenuItemId: 'bmi-2',
             menuItemId: 'mi-2',
-            isAvailable: false,
+            isOrderable: false,
+            unavailableReason: 'ITEM_UNAVAILABLE',
           }),
         ],
       ]),
@@ -160,6 +176,9 @@ describe('CartReadModelAssembler', () => {
       summary: {
         quoteId: 'quote-1',
         currency: 'TOMAN',
+        fulfillmentType: 'UNSPECIFIED',
+        isPolicyConfigured: false,
+        isPreliminaryEstimate: true,
         subtotalInToman: 400_000,
         chargesTotalInToman: 0,
         taxInToman: 0,
@@ -174,8 +193,28 @@ describe('CartReadModelAssembler', () => {
         },
       },
       linesByBranchMenuItemId: new Map([
-        ['bmi-1', { unitPriceInToman: 200_000, lineTotalInToman: 400_000 }],
-        ['bmi-2', { unitPriceInToman: 100_000, lineTotalInToman: 300_000 }],
+        [
+          'bmi-1',
+          {
+            menuItemId: 'mi-1',
+            unitPriceInToman: 200_000,
+            lineTotalInToman: 400_000,
+            isOrderable: true,
+            includedInSubtotal: true,
+            unavailableReason: null,
+          },
+        ],
+        [
+          'bmi-2',
+          {
+            menuItemId: 'mi-2',
+            unitPriceInToman: 100_000,
+            lineTotalInToman: 300_000,
+            isOrderable: false,
+            includedInSubtotal: false,
+            unavailableReason: 'ITEM_UNAVAILABLE',
+          },
+        ],
       ]),
     });
 
@@ -211,5 +250,84 @@ describe('CartReadModelAssembler', () => {
       nameEn: 'Vanak',
       isActive: true,
     });
+    expect(readModel.pricing.fulfillmentType).toBe('UNSPECIFIED');
+    expect(readModel.pricing.isPolicyConfigured).toBe(false);
+    expect(readModel.pricing.isPreliminaryEstimate).toBe(true);
+  });
+
+  it('uses Pricing as single authority for orderability and branch activity even if Menu display snapshot is older', async () => {
+    const cart = Cart.create({
+      owner: { type: CartOwnerType.CUSTOMER, customerId: 'customer-1' },
+    });
+    cart.addItem({
+      branchId: 'branch-1',
+      branchMenuItemId: 'bmi-1',
+      quantity: 2,
+    });
+
+    vi.mocked(menuReadPort.findOfferingsByIds).mockResolvedValue(
+      new Map([
+        [
+          'bmi-1',
+          createOffering({
+            branchMenuItemId: 'bmi-1',
+            isOrderable: true,
+            unavailableReason: null,
+          }),
+        ],
+      ]),
+    );
+    vi.mocked(menuReadPort.findBranchSummary).mockResolvedValue({
+      branchId: 'branch-1',
+      organizationId: 'org-1',
+      nameFa: 'شعبه ونک',
+      nameEn: 'Vanak',
+      isOrganizationActive: true,
+      isBranchActive: true,
+    });
+    vi.mocked(pricingPort.calculateCartPricing).mockResolvedValue({
+      summary: {
+        quoteId: 'quote-2',
+        currency: 'TOMAN',
+        fulfillmentType: 'UNSPECIFIED',
+        isPolicyConfigured: true,
+        isPreliminaryEstimate: true,
+        subtotalInToman: 0,
+        chargesTotalInToman: 0,
+        taxInToman: 0,
+        totalInToman: 0,
+        charges: [],
+        tax: {
+          rateBasisPoints: 900,
+          basis: 'ITEMS_SUBTOTAL',
+          roundingMode: 'HALF_UP',
+          taxableAmountInToman: 0,
+          taxAmountInToman: 0,
+        },
+      },
+      linesByBranchMenuItemId: new Map([
+        [
+          'bmi-1',
+          {
+            menuItemId: 'mi-1',
+            unitPriceInToman: 200_000,
+            lineTotalInToman: 400_000,
+            isOrderable: false,
+            includedInSubtotal: false,
+            unavailableReason: 'BRANCH_INACTIVE',
+          },
+        ],
+      ]),
+    });
+
+    const assembler = new CartReadModelAssembler(menuReadPort, pricingPort);
+    const readModel = await assembler.assemble(cart);
+
+    expect(readModel.subtotalInToman).toBe(0);
+    expect(readModel.unavailableItemsCount).toBe(1);
+    expect(readModel.hasUnavailableItems).toBe(true);
+    expect(readModel.items[0].isOrderable).toBe(false);
+    expect(readModel.items[0].unavailableReason).toBe('BRANCH_INACTIVE');
+    expect(readModel.branch?.isActive).toBe(false);
   });
 });

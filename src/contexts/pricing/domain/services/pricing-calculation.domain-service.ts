@@ -6,6 +6,7 @@ import { PriceQuote } from '../entities/price-quote.entity.js';
 import { InvalidPricingDataError } from '../errors/invalid-pricing-data.error.js';
 import { PricingBranchMismatchError } from '../errors/pricing-branch-mismatch.error.js';
 import { PRICING_ERROR_CODE } from '../errors/pricing-error-code.js';
+import { PricingOfferingMismatchError } from '../errors/pricing-offering-mismatch.error.js';
 import { PricingOfferingNotFoundError } from '../errors/pricing-offering-not-found.error.js';
 import { PricingOfferingNotOrderableError } from '../errors/pricing-offering-not-orderable.error.js';
 import { EffectivePriceResolutionPolicy } from '../policies/effective-price-resolution.policy.js';
@@ -23,11 +24,8 @@ import {
   QUOTE_PURPOSE,
   type QuotePurpose,
 } from '../types/quote-purpose.type.js';
-import { ROUNDING_MODE, type RoundingMode } from '../types/rounding-mode.type.js';
-import {
-  TAX_CALCULATION_BASIS,
-  type TaxCalculationBasis,
-} from '../types/tax-calculation-basis.type.js';
+import { ROUNDING_MODE } from '../types/rounding-mode.type.js';
+import { TAX_CALCULATION_BASIS } from '../types/tax-calculation-basis.type.js';
 import { Money } from '../value-objects/money.vo.js';
 import { PriceBreakdown } from '../value-objects/price-breakdown.vo.js';
 import { PricedLineItem } from '../value-objects/priced-line-item.vo.js';
@@ -52,12 +50,6 @@ export interface CalculatePriceQuoteLineInput {
   readonly offering: PricedOfferingSource | null;
 }
 
-export interface TaxOverrideInput {
-  readonly taxRateBps: number;
-  readonly taxCalculationBasis: TaxCalculationBasis;
-  readonly roundingMode: RoundingMode;
-}
-
 export interface CalculatePriceQuoteInput {
   readonly organizationId: string | null;
   readonly branchId: string | null;
@@ -69,7 +61,6 @@ export interface CalculatePriceQuoteInput {
   readonly lines: readonly CalculatePriceQuoteLineInput[];
   readonly branchPolicy: BranchPricingPolicy | null;
   readonly explicitCharges?: readonly ExplicitChargeInput[];
-  readonly taxOverride?: TaxOverrideInput | null;
   readonly status?: PriceQuoteStatus;
   readonly now: Date;
 }
@@ -93,6 +84,16 @@ export class PricingCalculationDomainService {
       throw new InvalidPricingDataError(
         PRICING_ERROR_CODE.LINE_ITEMS_INVALID,
         'Pricing input lines must be an array.',
+      );
+    }
+
+    const status = input.status ?? PRICE_QUOTE_STATUS.CALCULATED;
+    const isPolicyConfigured = input.branchPolicy !== null;
+
+    if (status === PRICE_QUOTE_STATUS.ISSUED && !isPolicyConfigured) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.POLICY_NOT_CONFIGURED,
+        'Cannot issue an authoritative price quote for a branch without a configured pricing policy.',
       );
     }
 
@@ -167,6 +168,14 @@ export class PricingCalculationDomainService {
           }),
         );
         continue;
+      }
+
+      const resolvedOfferingId = offering.branchMenuItemId?.trim() ?? '';
+      if (resolvedOfferingId !== branchMenuItemId) {
+        throw new PricingOfferingMismatchError(
+          branchMenuItemId,
+          resolvedOfferingId,
+        );
       }
 
       if (offering.branchId !== branchId) {
@@ -271,12 +280,9 @@ export class PricingCalculationDomainService {
       currency,
     );
 
-    const taxRate = input.taxOverride
-      ? TaxRate.fromBasisPoints(input.taxOverride.taxRateBps)
-      : (effectivePolicy?.taxRate ?? TaxRate.zero());
+    const taxRate = effectivePolicy?.taxRate ?? TaxRate.zero();
 
     const taxBasis =
-      input.taxOverride?.taxCalculationBasis ??
       effectivePolicy?.taxCalculationBasis ??
       TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL;
 
@@ -288,9 +294,7 @@ export class PricingCalculationDomainService {
     }
 
     const roundingMode =
-      input.taxOverride?.roundingMode ??
-      effectivePolicy?.roundingMode ??
-      ROUNDING_MODE.HALF_UP;
+      effectivePolicy?.roundingMode ?? ROUNDING_MODE.HALF_UP;
 
     RoundingPolicy.assertValidMode(roundingMode);
 
@@ -333,13 +337,14 @@ export class PricingCalculationDomainService {
     return PriceQuote.create({
       organizationId: resolvedOrganizationId,
       branchId,
+      isPolicyConfigured,
       purpose: input.purpose,
       fulfillmentType,
       requestedByUserId: input.requestedByUserId,
       cartId: input.cartId,
       lines: pricedLines,
       breakdown,
-      status: input.status ?? PRICE_QUOTE_STATUS.CALCULATED,
+      status,
       createdAt: input.now,
     });
   }

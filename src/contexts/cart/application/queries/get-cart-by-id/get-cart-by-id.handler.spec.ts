@@ -22,6 +22,9 @@ describe('GetCartByIdHandler', () => {
       summary: {
         quoteId: 'quote-1',
         currency: 'TOMAN',
+        fulfillmentType: 'UNSPECIFIED',
+        isPolicyConfigured: false,
+        isPreliminaryEstimate: true,
         subtotalInToman: 0,
         chargesTotalInToman: 0,
         taxInToman: 0,

@@ -27,6 +27,7 @@ export interface PriceQuoteProps {
   readonly id: UniqueId;
   readonly organizationId: string | null;
   readonly branchId: string | null;
+  readonly isPolicyConfigured: boolean;
   readonly purpose: QuotePurpose;
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId: string | null;
@@ -41,6 +42,7 @@ export interface CreatePriceQuoteInput {
   readonly id?: string;
   readonly organizationId: string | null;
   readonly branchId: string | null;
+  readonly isPolicyConfigured: boolean;
   readonly purpose: QuotePurpose;
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId?: string | null;
@@ -55,6 +57,7 @@ export interface ReconstitutePriceQuoteInput {
   readonly id: string;
   readonly organizationId: string | null;
   readonly branchId: string | null;
+  readonly isPolicyConfigured: boolean;
   readonly purpose: QuotePurpose;
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId: string | null;
@@ -69,6 +72,7 @@ export class PriceQuote extends Entity<UniqueId> {
   private readonly _id: UniqueId;
   private readonly _organizationId: string | null;
   private readonly _branchId: string | null;
+  private readonly _isPolicyConfigured: boolean;
   private readonly _purpose: QuotePurpose;
   private readonly _fulfillmentType: FulfillmentType;
   private readonly _requestedByUserId: string | null;
@@ -83,6 +87,7 @@ export class PriceQuote extends Entity<UniqueId> {
     this._id = props.id;
     this._organizationId = props.organizationId;
     this._branchId = props.branchId;
+    this._isPolicyConfigured = props.isPolicyConfigured;
     this._purpose = props.purpose;
     this._fulfillmentType = props.fulfillmentType;
     this._requestedByUserId = props.requestedByUserId;
@@ -118,6 +123,7 @@ export class PriceQuote extends Entity<UniqueId> {
     return this.create({
       organizationId: null,
       branchId: null,
+      isPolicyConfigured: false,
       purpose: QUOTE_PURPOSE.CART_PREVIEW,
       fulfillmentType: FULFILLMENT_TYPE.UNSPECIFIED,
       lines: [],
@@ -140,6 +146,7 @@ export class PriceQuote extends Entity<UniqueId> {
       id: new UniqueId(id),
       organizationId: this.normalizeOptionalText(input.organizationId),
       branchId: this.normalizeOptionalText(input.branchId),
+      isPolicyConfigured: input.isPolicyConfigured,
       purpose: input.purpose,
       fulfillmentType: input.fulfillmentType,
       requestedByUserId: this.normalizeOptionalText(input.requestedByUserId),
@@ -168,6 +175,7 @@ export class PriceQuote extends Entity<UniqueId> {
       id: new UniqueId(id),
       organizationId: this.normalizeOptionalText(input.organizationId),
       branchId: this.normalizeOptionalText(input.branchId),
+      isPolicyConfigured: input.isPolicyConfigured,
       purpose: input.purpose,
       fulfillmentType: input.fulfillmentType,
       requestedByUserId: this.normalizeOptionalText(input.requestedByUserId),
@@ -235,6 +243,20 @@ export class PriceQuote extends Entity<UniqueId> {
       throw new InvalidPricingDataError(
         PRICING_ERROR_CODE.TIMESTAMPS_INVALID,
         'Price quote createdAt timestamp is invalid.',
+      );
+    }
+
+    if (typeof props.isPolicyConfigured !== 'boolean') {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.POLICY_NOT_CONFIGURED,
+        'Price quote isPolicyConfigured must be a boolean.',
+      );
+    }
+
+    if (props.status === PRICE_QUOTE_STATUS.ISSUED && !props.isPolicyConfigured) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.POLICY_NOT_CONFIGURED,
+        'An issued price quote requires a configured branch pricing policy.',
       );
     }
 
@@ -331,6 +353,10 @@ export class PriceQuote extends Entity<UniqueId> {
 
   get branchId(): string | null {
     return this._branchId;
+  }
+
+  get isPolicyConfigured(): boolean {
+    return this._isPolicyConfigured;
   }
 
   get purpose(): QuotePurpose {

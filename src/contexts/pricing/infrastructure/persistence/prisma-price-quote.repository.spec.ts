@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BranchPricingPolicy } from '../../domain/entities/branch-pricing-policy.entity.js';
 import { PricingCalculationDomainService } from '../../domain/services/pricing-calculation.domain-service.js';
 import { FULFILLMENT_TYPE } from '../../domain/types/fulfillment-type.type.js';
 import { PRICE_QUOTE_STATUS } from '../../domain/types/price-quote-status.type.js';
 import { QUOTE_PURPOSE } from '../../domain/types/quote-purpose.type.js';
+import { ROUNDING_MODE } from '../../domain/types/rounding-mode.type.js';
+import { TAX_CALCULATION_BASIS } from '../../domain/types/tax-calculation-basis.type.js';
 import { PrismaPriceQuoteRepository } from './prisma-price-quote.repository.js';
 
 describe('PrismaPriceQuoteRepository', () => {
@@ -26,6 +29,16 @@ describe('PrismaPriceQuoteRepository', () => {
   });
 
   it('saves PriceQuote with BigInt monetary values and nested lines/charges', async () => {
+    const branchPolicy = BranchPricingPolicy.create({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      taxRateBps: 0,
+      taxCalculationBasis: TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL,
+      roundingMode: ROUNDING_MODE.HALF_UP,
+      chargeRules: [],
+      now,
+    });
+
     const quote = new PricingCalculationDomainService().calculateQuote({
       organizationId: 'org-1',
       branchId: 'branch-1',
@@ -33,7 +46,7 @@ describe('PrismaPriceQuoteRepository', () => {
       fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
       requestedByUserId: 'user-1',
       allowNonOrderableItems: false,
-      branchPolicy: null,
+      branchPolicy,
       now,
       status: PRICE_QUOTE_STATUS.ISSUED,
       lines: [
@@ -60,11 +73,13 @@ describe('PrismaPriceQuoteRepository', () => {
     const callArg = prisma.priceQuote.create.mock.calls[0][0] as {
       data: {
         id: string;
+        isPolicyConfigured: boolean;
         finalTotalInToman: bigint;
         lines: { create: Array<{ effectiveUnitPriceInToman: bigint }> };
       };
     };
     expect(callArg.data.id).toBe(quote.id);
+    expect(callArg.data.isPolicyConfigured).toBe(true);
     expect(callArg.data.finalTotalInToman).toBe(440_000n);
     expect(callArg.data.lines.create[0].effectiveUnitPriceInToman).toBe(
       220_000n,
@@ -76,6 +91,7 @@ describe('PrismaPriceQuoteRepository', () => {
       id: 'quote-1',
       organizationId: 'org-1',
       branchId: 'branch-1',
+      isPolicyConfigured: true,
       purpose: 'ORDER_CHECKOUT',
       fulfillmentType: 'DELIVERY',
       requestedByUserId: 'user-1',
@@ -118,6 +134,7 @@ describe('PrismaPriceQuoteRepository', () => {
     const quote = await repository.findById('quote-1');
 
     expect(quote).not.toBeNull();
+    expect(quote?.isPolicyConfigured).toBe(true);
     expect(quote?.breakdown.finalTotal.amountInToman).toBe(440_000);
     expect(quote?.lines[0].resolvedPrice?.effectivePrice.amountInToman).toBe(
       220_000,

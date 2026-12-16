@@ -23,11 +23,8 @@ function createOffering(
     menuItemId: 'mi-1',
     organizationId: 'org-1',
     branchId: 'branch-1',
-    isOrganizationActive: true,
-    isBranchActive: true,
-    isBranchMenuItemActive: true,
-    isMenuItemActive: true,
-    isAvailable: true,
+    isOrderable: true,
+    unavailableReason: null,
     nameFa: 'کباب',
     nameEn: 'Kebab',
     imageId: null,
@@ -78,6 +75,9 @@ describe('ChangeCartItemQuantityHandler', () => {
         summary: {
           quoteId: 'quote-1',
           currency: 'TOMAN',
+          fulfillmentType: 'UNSPECIFIED',
+          isPolicyConfigured: false,
+          isPreliminaryEstimate: true,
           subtotalInToman: 0,
           chargesTotalInToman: 0,
           taxInToman: 0,
@@ -91,7 +91,19 @@ describe('ChangeCartItemQuantityHandler', () => {
             taxAmountInToman: 0,
           },
         },
-        linesByBranchMenuItemId: new Map(),
+        linesByBranchMenuItemId: new Map([
+          [
+            'bmi-1',
+            {
+              menuItemId: offering.menuItemId,
+              unitPriceInToman: 300_000,
+              lineTotalInToman: 300_000,
+              isOrderable: offering.isOrderable,
+              includedInSubtotal: offering.isOrderable,
+              unavailableReason: offering.unavailableReason,
+            },
+          ],
+        ]),
       }),
     };
 
@@ -121,7 +133,10 @@ describe('ChangeCartItemQuantityHandler', () => {
 
   it('allows decreasing quantity even when an item became unavailable', async () => {
     const { handler, itemId, cart } = createSut(
-      createOffering({ isAvailable: false }),
+      createOffering({
+        isOrderable: false,
+        unavailableReason: 'ITEM_UNAVAILABLE',
+      }),
     );
 
     const result = await handler.execute(
@@ -139,7 +154,10 @@ describe('ChangeCartItemQuantityHandler', () => {
 
   it('rejects increasing quantity when an item became unavailable', async () => {
     const { handler, itemId, cartRepository } = createSut(
-      createOffering({ isAvailable: false }),
+      createOffering({
+        isOrderable: false,
+        unavailableReason: 'ITEM_UNAVAILABLE',
+      }),
     );
 
     await expect(

@@ -37,6 +37,7 @@ export class PricingReadModelMapper {
       quoteId: quote.id,
       organizationId: quote.organizationId,
       branchId: quote.branchId,
+      isPolicyConfigured: quote.isPolicyConfigured,
       purpose: quote.purpose,
       fulfillmentType: quote.fulfillmentType,
       status: quote.status,

@@ -29,11 +29,8 @@ function createOffering(
     menuItemId: 'mi-1',
     organizationId: 'org-1',
     branchId: 'branch-1',
-    isOrganizationActive: true,
-    isBranchActive: true,
-    isBranchMenuItemActive: true,
-    isMenuItemActive: true,
-    isAvailable: true,
+    isOrderable: true,
+    unavailableReason: null,
     nameFa: 'کباب',
     nameEn: 'Kebab',
     imageId: null,
@@ -103,6 +100,9 @@ describe('AddCartItemHandler', () => {
         summary: {
           quoteId: 'quote-empty',
           currency: 'TOMAN',
+          fulfillmentType: 'UNSPECIFIED',
+          isPolicyConfigured: false,
+          isPreliminaryEstimate: true,
           subtotalInToman: 0,
           chargesTotalInToman: 0,
           taxInToman: 0,
@@ -122,6 +122,9 @@ describe('AddCartItemHandler', () => {
         summary: {
           quoteId: 'quote-1',
           currency: 'TOMAN',
+          fulfillmentType: 'UNSPECIFIED',
+          isPolicyConfigured: true,
+          isPreliminaryEstimate: true,
           subtotalInToman: 600_000,
           chargesTotalInToman: 0,
           taxInToman: 0,
@@ -136,7 +139,17 @@ describe('AddCartItemHandler', () => {
           },
         },
         linesByBranchMenuItemId: new Map([
-          ['bmi-1', { unitPriceInToman: 300_000, lineTotalInToman: 600_000 }],
+          [
+            'bmi-1',
+            {
+              menuItemId: 'mi-1',
+              unitPriceInToman: 300_000,
+              lineTotalInToman: 600_000,
+              isOrderable: true,
+              includedInSubtotal: true,
+              unavailableReason: null,
+            },
+          ],
         ]),
       }),
     };
@@ -190,7 +203,10 @@ describe('AddCartItemHandler', () => {
   it('rejects unavailable items before persisting anything', async () => {
     const { handler, menuReadPort, cartRepository } = createHarness();
     vi.mocked(menuReadPort.findOfferingById).mockResolvedValue(
-      createOffering({ isAvailable: false }),
+      createOffering({
+        isOrderable: false,
+        unavailableReason: 'ITEM_UNAVAILABLE',
+      }),
     );
 
     await expect(

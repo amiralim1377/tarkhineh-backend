@@ -50,6 +50,7 @@ export interface PrismaPriceQuoteRecord {
   readonly id: string;
   readonly organizationId: string | null;
   readonly branchId: string | null;
+  readonly isPolicyConfigured: boolean;
   readonly purpose: QuotePurpose;
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId: string | null;
@@ -195,6 +196,7 @@ export class PrismaPriceQuoteMapper {
       id: record.id,
       organizationId: record.organizationId,
       branchId: record.branchId,
+      isPolicyConfigured: record.isPolicyConfigured,
       purpose: record.purpose,
       fulfillmentType: record.fulfillmentType,
       requestedByUserId: record.requestedByUserId,
@@ -211,6 +213,7 @@ export class PrismaPriceQuoteMapper {
       id: quote.id,
       organizationId: quote.organizationId,
       branchId: quote.branchId,
+      isPolicyConfigured: quote.isPolicyConfigured,
       purpose: quote.purpose,
       fulfillmentType: quote.fulfillmentType,
       requestedByUserId: quote.requestedByUserId,

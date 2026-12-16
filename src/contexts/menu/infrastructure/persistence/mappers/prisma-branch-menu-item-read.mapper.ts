@@ -38,12 +38,15 @@ export class PrismaBranchMenuItemReadMapper {
 
     if (
       (priceOverrideInToman !== null &&
-        !Number.isSafeInteger(priceOverrideInToman)) ||
+        (!Number.isSafeInteger(priceOverrideInToman) ||
+          priceOverrideInToman <= 0)) ||
       !Number.isSafeInteger(basePriceInToman) ||
-      !Number.isSafeInteger(effectivePriceInToman)
+      basePriceInToman <= 0 ||
+      !Number.isSafeInteger(effectivePriceInToman) ||
+      effectivePriceInToman <= 0
     ) {
       throw new RangeError(
-        `Persisted branch menu item price exceeds the safe integer range. ID: ${record.id}`,
+        `Persisted branch menu item price is not a positive safe integer. ID: ${record.id}`,
       );
     }
 

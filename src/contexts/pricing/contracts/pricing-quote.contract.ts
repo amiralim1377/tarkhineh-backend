@@ -26,7 +26,6 @@ export interface CalculateCartQuoteContractInput {
   readonly branchId: string | null;
   readonly cartId?: string | null;
   readonly fulfillmentType?: FulfillmentType;
-  readonly explicitCharges?: readonly PricingExplicitChargeRequest[];
   readonly items: readonly PricingQuoteLineRequest[];
 }
 
@@ -85,6 +84,7 @@ export interface PriceQuoteContractView {
   readonly quoteId: string;
   readonly organizationId: string | null;
   readonly branchId: string | null;
+  readonly isPolicyConfigured: boolean;
   readonly purpose: QuotePurpose;
   readonly fulfillmentType: FulfillmentType;
   readonly status: PriceQuoteStatus;

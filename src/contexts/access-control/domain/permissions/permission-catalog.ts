@@ -73,6 +73,10 @@ export const PERMISSION_CODE = {
   ORGANIZATION_MENU_ITEM_CATEGORIES_REMOVE:
     'organization.menu.item-categories.remove',
 
+  // Organization - Pricing Policy
+  ORGANIZATION_PRICING_POLICY_READ: 'organization.pricing.policy.read',
+  ORGANIZATION_PRICING_POLICY_MANAGE: 'organization.pricing.policy.manage',
+
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
 
@@ -126,6 +130,10 @@ export const PERMISSION_CODE = {
   BRANCH_MENU_ITEM_CATEGORIES_DISPLAY_ORDER_MANAGE:
     'branch.menu.item-categories.display-order.manage',
   BRANCH_MENU_ITEM_CATEGORIES_REMOVE: 'branch.menu.item-categories.remove',
+
+  // Branch - Pricing Policy
+  BRANCH_PRICING_POLICY_READ: 'branch.pricing.policy.read',
+  BRANCH_PRICING_POLICY_MANAGE: 'branch.pricing.policy.manage',
 } as const;
 
 export type PermissionCode =
@@ -176,6 +184,7 @@ export const PERMISSION_RESOURCE = {
   ORGANIZATION_MENU_CATEGORIES: 'organization.menu.categories',
   ORGANIZATION_MENU_ITEMS: 'organization.menu.items',
   ORGANIZATION_MENU_ITEM_CATEGORIES: 'organization.menu.item-categories',
+  ORGANIZATION_PRICING_POLICY: 'organization.pricing.policy',
 
   BRANCH_DASHBOARD: 'branch.dashboard',
   BRANCH_STAFF: 'branch.staff',
@@ -184,6 +193,7 @@ export const PERMISSION_RESOURCE = {
   BRANCH_MENU_CATEGORIES: 'branch.menu.categories',
   BRANCH_MENU_ITEMS: 'branch.menu.items',
   BRANCH_MENU_ITEM_CATEGORIES: 'branch.menu.item-categories',
+  BRANCH_PRICING_POLICY: 'branch.pricing.policy',
 } as const;
 
 export type PermissionResource =
@@ -1333,5 +1343,69 @@ export const PERMISSION_CATALOG = {
     resource: PERMISSION_RESOURCE.BRANCH_MENU_ITEM_CATEGORIES,
     action: PERMISSION_ACTION.REMOVE,
     delegable: true,
+  },
+
+  // ---------------------------------------------------------
+  // Organization & Branch - Pricing Policy
+  // ---------------------------------------------------------
+
+  [PERMISSION_CODE.ORGANIZATION_PRICING_POLICY_READ]: {
+    name: {
+      en: 'View Branch Pricing Policies',
+      fa: 'مشاهده سیاست‌های قیمت‌گذاری شعب',
+    },
+    description: {
+      en: 'Allows viewing branch pricing policies, tax rules, and additional charges across the organization.',
+      fa: 'امکان مشاهده سیاست‌های قیمت‌گذاری، نرخ مالیات و هزینه‌های جانبی شعب سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_PRICING_POLICY,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_PRICING_POLICY_MANAGE]: {
+    name: {
+      en: 'Manage Branch Pricing Policies',
+      fa: 'مدیریت سیاست‌های قیمت‌گذاری شعب',
+    },
+    description: {
+      en: 'Allows configuring branch tax rates, rounding modes, and additional charge rules across the organization.',
+      fa: 'امکان تنظیم نرخ مالیات، روش گردکردن و هزینه‌های جانبی شعب سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_PRICING_POLICY,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_PRICING_POLICY_READ]: {
+    name: {
+      en: 'View Branch Pricing Policy',
+      fa: 'مشاهده سیاست قیمت‌گذاری شعبه',
+    },
+    description: {
+      en: 'Allows viewing the pricing policy, tax rules, and additional charges of an authorized branch.',
+      fa: 'امکان مشاهده سیاست قیمت‌گذاری، نرخ مالیات و هزینه‌های جانبی شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_PRICING_POLICY,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_PRICING_POLICY_MANAGE]: {
+    name: {
+      en: 'Manage Branch Pricing Policy',
+      fa: 'مدیریت سیاست قیمت‌گذاری شعبه',
+    },
+    description: {
+      en: 'Allows configuring tax rate, rounding mode, and additional charge rules for an authorized branch.',
+      fa: 'امکان تنظیم نرخ مالیات، روش گردکردن و هزینه‌های جانبی شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_PRICING_POLICY,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: false,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;

@@ -2,10 +2,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../../generated/prisma/client.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
-import type {
-  PublicBranchMenuBranchSummary,
-  PublicBranchMenuItemLookup,
-  PublicBranchMenuItemLookupItem,
+import {
+  resolvePublicBranchMenuItemUnavailableReason,
+  type PublicBranchMenuBranchSummary,
+  type PublicBranchMenuItemLookup,
+  type PublicBranchMenuItemLookupItem,
 } from '../../contracts/public-branch-menu-item-lookup.contract.js';
 
 type LookupPrismaClient = Pick<
@@ -193,6 +194,14 @@ export class PrismaPublicBranchMenuItemLookupRepository
       );
     }
 
+    const unavailableReason = resolvePublicBranchMenuItemUnavailableReason({
+      organizationStatus: record.branch.organization.status,
+      branchStatus: record.branch.status,
+      branchMenuItemStatus: record.status,
+      menuItemStatus: record.menuItem.status,
+      availability: record.availability,
+    });
+
     return {
       branchMenuItemId: record.id,
       menuItemId: record.menuItemId,
@@ -203,6 +212,8 @@ export class PrismaPublicBranchMenuItemLookupRepository
       branchMenuItemStatus: record.status,
       availability: record.availability,
       menuItemStatus: record.menuItem.status,
+      isOrderable: unavailableReason === null,
+      unavailableReason,
       nameFa: record.menuItem.nameFa,
       nameEn: record.menuItem.nameEn,
       imageId: record.menuItem.imageId,

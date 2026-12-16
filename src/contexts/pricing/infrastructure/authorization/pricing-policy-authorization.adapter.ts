@@ -24,7 +24,7 @@ export class PricingPolicyAuthorizationAdapter
     const organizationPermission = await this.authorization.checkPermission({
       userId: input.actorUserId,
       organizationId: input.organizationId,
-      permissionCode: PERMISSION_CODE.ORGANIZATION_BRANCHES_READ,
+      permissionCode: PERMISSION_CODE.ORGANIZATION_PRICING_POLICY_READ,
     });
 
     if (organizationPermission.allowed) {
@@ -34,7 +34,7 @@ export class PricingPolicyAuthorizationAdapter
     const branchPermission = await this.authorization.checkPermission({
       userId: input.actorUserId,
       organizationId: input.organizationId,
-      permissionCode: PERMISSION_CODE.BRANCH_DASHBOARD_READ,
+      permissionCode: PERMISSION_CODE.BRANCH_PRICING_POLICY_READ,
       branchId: input.branchId,
     });
 
@@ -47,7 +47,7 @@ export class PricingPolicyAuthorizationAdapter
     const organizationPermission = await this.authorization.checkPermission({
       userId: input.actorUserId,
       organizationId: input.organizationId,
-      permissionCode: PERMISSION_CODE.ORGANIZATION_BRANCHES_UPDATE,
+      permissionCode: PERMISSION_CODE.ORGANIZATION_PRICING_POLICY_MANAGE,
     });
 
     if (organizationPermission.allowed) {
@@ -57,7 +57,7 @@ export class PricingPolicyAuthorizationAdapter
     const branchPermission = await this.authorization.checkPermission({
       userId: input.actorUserId,
       organizationId: input.organizationId,
-      permissionCode: PERMISSION_CODE.BRANCH_PROFILE_UPDATE,
+      permissionCode: PERMISSION_CODE.BRANCH_PRICING_POLICY_MANAGE,
       branchId: input.branchId,
     });
 

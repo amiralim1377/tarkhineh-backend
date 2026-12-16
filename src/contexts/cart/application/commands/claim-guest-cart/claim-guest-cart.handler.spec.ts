@@ -52,6 +52,9 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
         summary: {
           quoteId: 'quote-empty',
           currency: 'TOMAN',
+          fulfillmentType: 'UNSPECIFIED',
+          isPolicyConfigured: false,
+          isPreliminaryEstimate: true,
           subtotalInToman: 0,
           chargesTotalInToman: 0,
           taxInToman: 0,
@@ -71,6 +74,9 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
         summary: {
           quoteId: 'quote-1',
           currency: 'TOMAN',
+          fulfillmentType: 'UNSPECIFIED',
+          isPolicyConfigured: false,
+          isPreliminaryEstimate: true,
           subtotalInToman: 0,
           chargesTotalInToman: 0,
           taxInToman: 0,

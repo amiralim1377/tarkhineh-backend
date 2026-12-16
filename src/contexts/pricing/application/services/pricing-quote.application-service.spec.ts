@@ -2,14 +2,19 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Clock } from '../../../../shared/application/ports/clock.port.js';
 import type { LoggerPort } from '../../../../shared/application/ports/logger.port.js';
 import { BranchPricingPolicy } from '../../domain/entities/branch-pricing-policy.entity.js';
+import { InvalidPricingDataError } from '../../domain/errors/invalid-pricing-data.error.js';
+import { PRICING_ERROR_CODE } from '../../domain/errors/pricing-error-code.js';
+import { PricingOfferingMismatchError } from '../../domain/errors/pricing-offering-mismatch.error.js';
 import { PricingOfferingNotOrderableError } from '../../domain/errors/pricing-offering-not-orderable.error.js';
 import { CHARGE_APPLICABILITY } from '../../domain/types/charge-applicability.type.js';
 import { CHARGE_TYPE } from '../../domain/types/charge-type.type.js';
 import { FULFILLMENT_TYPE } from '../../domain/types/fulfillment-type.type.js';
 import { PRICE_QUOTE_STATUS } from '../../domain/types/price-quote-status.type.js';
 import { PRICE_SOURCE } from '../../domain/types/price-source.type.js';
+import { QUOTE_PURPOSE } from '../../domain/types/quote-purpose.type.js';
 import { ROUNDING_MODE } from '../../domain/types/rounding-mode.type.js';
 import { TAX_CALCULATION_BASIS } from '../../domain/types/tax-calculation-basis.type.js';
+import { BranchPricingPolicyNotConfiguredError } from '../errors/branch-pricing-policy-not-configured.error.js';
 import { PricingBranchNotFoundError } from '../errors/pricing-branch-not-found.error.js';
 import type { BranchPricingPolicyRepository } from '../ports/branch-pricing-policy.repository.port.js';
 import type { PriceQuoteRepository } from '../ports/price-quote.repository.port.js';
@@ -27,11 +32,8 @@ function createMenuOffering(
     menuItemId: 'mi-1',
     organizationId: 'org-1',
     branchId: 'branch-1',
-    isOrganizationActive: true,
-    isBranchActive: true,
-    isBranchMenuItemActive: true,
-    isMenuItemActive: true,
-    isAvailable: true,
+    isOrderable: true,
+    unavailableReason: null,
     basePriceInToman: 300_000,
     priceOverrideInToman: null,
     ...overrides,
@@ -111,7 +113,8 @@ describe('PricingQuoteApplicationService', () => {
           'bmi-2',
           createMenuOffering({
             branchMenuItemId: 'bmi-2',
-            isAvailable: false,
+            isOrderable: false,
+            unavailableReason: 'ITEM_UNAVAILABLE',
             basePriceInToman: 100_000,
           }),
         ],
@@ -172,11 +175,33 @@ describe('PricingQuoteApplicationService', () => {
     ).rejects.toThrow(PricingBranchNotFoundError);
   });
 
-  it('issues and persists an immutable quote on issueOrderQuote and rejects unavailable items', async () => {
-    const { service, menuReadPort, quoteRepository } = createSut();
+  it('issues and persists an immutable quote on issueOrderQuote and rejects unavailable or unconfigured branches', async () => {
+    const { service, menuReadPort, policyRepository, quoteRepository } =
+      createSut();
 
     vi.mocked(menuReadPort.findOfferingsByIds).mockResolvedValue(
       new Map([['bmi-1', createMenuOffering({ branchMenuItemId: 'bmi-1' })]]),
+    );
+
+    await expect(
+      service.issueOrderQuote({
+        branchId: 'branch-1',
+        requestedByUserId: 'user-1',
+        fulfillmentType: FULFILLMENT_TYPE.PICKUP,
+        items: [{ branchMenuItemId: 'bmi-1', quantity: 2 }],
+      }),
+    ).rejects.toThrow(BranchPricingPolicyNotConfiguredError);
+
+    vi.mocked(policyRepository.findByBranchId).mockResolvedValue(
+      BranchPricingPolicy.create({
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        taxRateBps: 0,
+        taxCalculationBasis: TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL,
+        roundingMode: ROUNDING_MODE.HALF_UP,
+        chargeRules: [],
+        now,
+      }),
     );
 
     const issued = await service.issueOrderQuote({
@@ -187,6 +212,7 @@ describe('PricingQuoteApplicationService', () => {
     });
 
     expect(issued.status).toBe(PRICE_QUOTE_STATUS.ISSUED);
+    expect(issued.isPolicyConfigured).toBe(true);
     expect(issued.breakdown.finalTotalInToman).toBe(600_000);
     expect(quoteRepository.save).toHaveBeenCalledTimes(1);
 
@@ -196,7 +222,8 @@ describe('PricingQuoteApplicationService', () => {
           'bmi-1',
           createMenuOffering({
             branchMenuItemId: 'bmi-1',
-            isAvailable: false,
+            isOrderable: false,
+            unavailableReason: 'ITEM_UNAVAILABLE',
           }),
         ],
       ]),
@@ -209,5 +236,111 @@ describe('PricingQuoteApplicationService', () => {
         items: [{ branchMenuItemId: 'bmi-1', quantity: 1 }],
       }),
     ).rejects.toThrow(PricingOfferingNotOrderableError);
+  });
+
+  it('rejects ORDER_CHECKOUT purpose on previewQuote and surfaces isPolicyConfigured on unconfigured previews', async () => {
+    const { service, menuReadPort } = createSut();
+    vi.mocked(menuReadPort.findOfferingsByIds).mockResolvedValue(
+      new Map([['bmi-1', createMenuOffering({ branchMenuItemId: 'bmi-1' })]]),
+    );
+
+    await expect(
+      service.previewQuote({
+        branchId: 'branch-1',
+        purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
+        items: [{ branchMenuItemId: 'bmi-1', quantity: 1 }],
+      }),
+    ).rejects.toThrow(InvalidPricingDataError);
+
+    const preview = await service.previewQuote({
+      branchId: 'branch-1',
+      purpose: QUOTE_PURPOSE.MANUAL_QUOTE,
+      items: [{ branchMenuItemId: 'bmi-1', quantity: 1 }],
+    });
+    expect(preview.status).toBe(PRICE_QUOTE_STATUS.CALCULATED);
+    expect(preview.isPolicyConfigured).toBe(false);
+    expect(preview.breakdown.finalTotalInToman).toBe(300_000);
+  });
+
+  it('rejects HTTP-style issueQuote on unconfigured branch and blocks explicit charge override attempts via internal issueOrderQuote', async () => {
+    const { service, menuReadPort, policyRepository, quoteRepository } =
+      createSut();
+    vi.mocked(menuReadPort.findOfferingsByIds).mockResolvedValue(
+      new Map([['bmi-1', createMenuOffering({ branchMenuItemId: 'bmi-1' })]]),
+    );
+
+    await expect(
+      service.issueQuote({
+        branchId: 'branch-1',
+        requestedByUserId: 'user-1',
+        items: [{ branchMenuItemId: 'bmi-1', quantity: 1 }],
+      }),
+    ).rejects.toThrow(BranchPricingPolicyNotConfiguredError);
+    expect(quoteRepository.save).not.toHaveBeenCalled();
+
+    vi.mocked(policyRepository.findByBranchId).mockResolvedValue(
+      BranchPricingPolicy.create({
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        taxRateBps: 900,
+        taxCalculationBasis: TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL,
+        roundingMode: ROUNDING_MODE.HALF_UP,
+        chargeRules: [
+          {
+            code: 'DELIVERY',
+            type: CHARGE_TYPE.DELIVERY,
+            label: 'Delivery',
+            amountInToman: 40_000,
+            applicability: CHARGE_APPLICABILITY.DELIVERY_ONLY,
+            taxable: false,
+            isEnabled: true,
+          },
+        ],
+        now,
+      }),
+    );
+
+    let err: unknown;
+    try {
+      await service.issueOrderQuote({
+        branchId: 'branch-1',
+        requestedByUserId: 'user-1',
+        fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+        explicitCharges: [
+          {
+            code: 'DELIVERY',
+            type: CHARGE_TYPE.DELIVERY,
+            label: 'Free Delivery',
+            amountInToman: 0,
+            taxable: false,
+          },
+        ],
+        items: [{ branchMenuItemId: 'bmi-1', quantity: 1 }],
+      });
+    } catch (error) {
+      err = error;
+    }
+
+    expect(err).toBeInstanceOf(InvalidPricingDataError);
+    expect((err as InvalidPricingDataError).code).toBe(
+      PRICING_ERROR_CODE.CHARGE_OVERRIDE_FORBIDDEN,
+    );
+    expect(quoteRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('propagates PricingOfferingMismatchError when Menu adapter returns a mismatched offering ID', async () => {
+    const { service, menuReadPort } = createSut();
+    vi.mocked(menuReadPort.findOfferingsByIds).mockResolvedValue(
+      new Map([
+        ['bmi-1', createMenuOffering({ branchMenuItemId: 'bmi-other' })],
+      ]),
+    );
+
+    await expect(
+      service.previewQuote({
+        branchId: 'branch-1',
+        items: [{ branchMenuItemId: 'bmi-1', quantity: 1 }],
+      }),
+    ).rejects.toThrow(PricingOfferingMismatchError);
   });
 });

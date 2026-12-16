@@ -183,6 +183,12 @@ export class PriceQuoteResponseDto {
   @ApiProperty({ nullable: true })
   readonly branchId: string | null;
 
+  @ApiProperty({
+    description:
+      'True when calculated against an explicitly persisted BranchPricingPolicy; false when using the unconfigured zero-tax/zero-charge baseline.',
+  })
+  readonly isPolicyConfigured: boolean;
+
   @ApiProperty()
   readonly purpose: QuotePurpose;
 
@@ -205,6 +211,7 @@ export class PriceQuoteResponseDto {
     this.quoteId = quote.quoteId;
     this.organizationId = quote.organizationId;
     this.branchId = quote.branchId;
+    this.isPolicyConfigured = quote.isPolicyConfigured;
     this.purpose = quote.purpose;
     this.fulfillmentType = quote.fulfillmentType;
     this.status = quote.status;

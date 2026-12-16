@@ -93,6 +93,7 @@ model PriceQuote {
   id                    String                     @id
   organizationId        String?
   branchId              String?
+  isPolicyConfigured    Boolean                    @default(false)
   purpose               PricingQuotePurpose
   fulfillmentType       PricingFulfillmentType
   requestedByUserId     String?

@@ -32,9 +32,18 @@ export interface CartTaxSummaryReadModel {
   readonly taxAmountInToman: number;
 }
 
+export type CartPricingFulfillmentType =
+  | 'UNSPECIFIED'
+  | 'DELIVERY'
+  | 'PICKUP'
+  | 'DINE_IN';
+
 export interface CartPricingSummaryReadModel {
   readonly quoteId: string;
   readonly currency: string;
+  readonly fulfillmentType: CartPricingFulfillmentType;
+  readonly isPolicyConfigured: boolean;
+  readonly isPreliminaryEstimate: boolean;
   readonly subtotalInToman: number;
   readonly chargesTotalInToman: number;
   readonly taxInToman: number;

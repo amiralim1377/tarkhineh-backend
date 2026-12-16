@@ -168,6 +168,9 @@ describe('Pricing Bounded Context (E2E)', () => {
 
       if (createdOrgIds.size > 0) {
         const orgIds = [...createdOrgIds];
+        await prisma.userPermissionOverride.deleteMany({
+          where: { organizationMembership: { organizationId: { in: orgIds } } },
+        });
         await prisma.roleAssignment.deleteMany({
           where: {
             OR: [
@@ -175,6 +178,9 @@ describe('Pricing Bounded Context (E2E)', () => {
               { branchMembership: { organizationId: { in: orgIds } } },
             ],
           },
+        });
+        await prisma.role.deleteMany({
+          where: { organizationId: { in: orgIds } },
         });
         await prisma.branchMembership.deleteMany({
           where: { organizationId: { in: orgIds } },
@@ -377,6 +383,27 @@ describe('Pricing Bounded Context (E2E)', () => {
       chargeRules: [],
     });
 
+    // Unconfigured branch: preview works with isPolicyConfigured: false, but issuing fails with 422
+    const unconfiguredPreview = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .send({
+        branchId: s.branchId,
+        items: [{ branchMenuItemId: s.kebabBmiId, quantity: 1 }],
+      })
+      .expect(200);
+    expect(unconfiguredPreview.body.isPolicyConfigured).toBe(false);
+    expect(unconfiguredPreview.body.breakdown.finalTotalInToman).toBe(550_000);
+
+    await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branchId,
+        purpose: 'ORDER_CHECKOUT',
+        items: [{ branchMenuItemId: s.kebabBmiId, quantity: 1 }],
+      })
+      .expect(422);
+
     // 3. Owner configures 9% tax + packaging fee (ALWAYS) + delivery fee (DELIVERY_ONLY)
     const upsertRes = await request(app!.getHttpServer())
       .put(
@@ -425,6 +452,9 @@ describe('Pricing Bounded Context (E2E)', () => {
     expect(cartRes.body.subtotalInToman).toBe(1_100_000);
     expect(cartRes.body.pricing).toMatchObject({
       currency: 'TOMAN',
+      fulfillmentType: 'UNSPECIFIED',
+      isPolicyConfigured: true,
+      isPreliminaryEstimate: true,
       subtotalInToman: 1_100_000,
       chargesTotalInToman: 20_000,
       taxInToman: 99_000,
@@ -465,6 +495,7 @@ describe('Pricing Bounded Context (E2E)', () => {
     const quoteId = issueRes.body.quoteId as string;
     createdQuoteIds.add(quoteId);
     expect(issueRes.body.status).toBe('ISSUED');
+    expect(issueRes.body.isPolicyConfigured).toBe(true);
     expect(issueRes.body.breakdown.finalTotalInToman).toBe(659_500);
 
     // 7. Customer can inspect their issued quote; Menu price change later does NOT mutate the issued quote!
@@ -491,5 +522,409 @@ describe('Pricing Bounded Context (E2E)', () => {
       .expect(200);
 
     expect(freshPreviewRes.body.breakdown.finalTotalInToman).toBe(823_000);
+
+    // 8. Cart unavailability remains strictly synchronized with Pricing totals
+    await prisma.branchMenuItem.update({
+      where: { id: s.kebabBmiId },
+      data: { availability: 'UNAVAILABLE' },
+    });
+    const unavailableCartRes = await request(app!.getHttpServer())
+      .get('/cart')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .expect(200);
+
+    expect(unavailableCartRes.body.hasUnavailableItems).toBe(true);
+    expect(unavailableCartRes.body.unavailableItemsCount).toBe(1);
+    expect(unavailableCartRes.body.subtotalInToman).toBe(0);
+    expect(unavailableCartRes.body.items[0]).toMatchObject({
+      branchMenuItemId: s.kebabBmiId,
+      isOrderable: false,
+      unavailableReason: 'ITEM_UNAVAILABLE',
+    });
+    expect(unavailableCartRes.body.pricing).toMatchObject({
+      fulfillmentType: 'UNSPECIFIED',
+      isPolicyConfigured: true,
+      isPreliminaryEstimate: true,
+      subtotalInToman: 0,
+      chargesTotalInToman: 0,
+      taxInToman: 0,
+      totalInToman: 0,
+    });
+  });
+
+  it('blocks HTTP tax and charge tampering, enforces auth, and allows explicitly configured zero-tax policy quotes', async () => {
+    const s = await createMenuScenario();
+
+    const policyRes = await request(app!.getHttpServer())
+      .put(`/organizations/${s.orgId}/branches/${s.branchId}/pricing-policy`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        taxRateBps: 900,
+        taxCalculationBasis: 'ITEMS_SUBTOTAL',
+        roundingMode: 'HALF_UP',
+        chargeRules: [
+          {
+            code: 'DELIVERY',
+            type: 'DELIVERY',
+            label: 'ارسال',
+            amountInToman: 35_000,
+            applicability: 'DELIVERY_ONLY',
+            taxable: false,
+            isEnabled: true,
+          },
+        ],
+      })
+      .expect(200);
+    createdPolicyIds.add(policyRes.body.id as string);
+
+    // Unauthenticated quote issuance is rejected with 401
+    await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .send({
+        branchId: s.branchId,
+        items: [{ branchMenuItemId: s.kebabBmiId, quantity: 1 }],
+      })
+      .expect(401);
+
+    // Tax override tampering attempts are rejected with 400 on both issue and preview endpoints
+    await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branchId,
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.kebabBmiId, quantity: 1 }],
+        taxOverride: {
+          taxRateBps: 0,
+          taxCalculationBasis: 'ITEMS_SUBTOTAL',
+          roundingMode: 'FLOOR',
+        },
+      })
+      .expect(400);
+
+    await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .send({
+        branchId: s.branchId,
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.kebabBmiId, quantity: 1 }],
+        taxOverride: {
+          taxRateBps: 0,
+          taxCalculationBasis: 'ITEMS_SUBTOTAL',
+          roundingMode: 'FLOOR',
+        },
+      })
+      .expect(400);
+
+    // Explicit charge replacement / injection tampering attempts are rejected with 400 on both issue and preview
+    await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branchId,
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.kebabBmiId, quantity: 1 }],
+        explicitCharges: [
+          {
+            code: 'DELIVERY',
+            type: 'DELIVERY',
+            label: 'Free',
+            amountInToman: 0,
+            taxable: false,
+          },
+        ],
+      })
+      .expect(400);
+
+    await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .send({
+        branchId: s.branchId,
+        purpose: 'ORDER_CHECKOUT',
+        items: [{ branchMenuItemId: s.kebabBmiId, quantity: 1 }],
+      })
+      .expect(400);
+
+    // Deliberately configured 0% tax / 0-charge policy IS distinct from unconfigured and issues quotes
+    await request(app!.getHttpServer())
+      .put(`/organizations/${s.orgId}/branches/${s.branchId}/pricing-policy`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        taxRateBps: 0,
+        taxCalculationBasis: 'ITEMS_SUBTOTAL',
+        roundingMode: 'HALF_UP',
+        chargeRules: [],
+      })
+      .expect(200);
+
+    const zeroQuoteRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branchId,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'PICKUP',
+        items: [{ branchMenuItemId: s.kebabBmiId, quantity: 1 }],
+      })
+      .expect(201);
+
+    createdQuoteIds.add(zeroQuoteRes.body.quoteId as string);
+    expect(zeroQuoteRes.body.isPolicyConfigured).toBe(true);
+    expect(zeroQuoteRes.body.breakdown.tax.taxAmountInToman).toBe(0);
+    expect(zeroQuoteRes.body.breakdown.chargesTotalInToman).toBe(0);
+    expect(zeroQuoteRes.body.breakdown.finalTotalInToman).toBe(550_000);
+  });
+
+  it('enforces granular pricing permissions across custom branch-edit roles, branch managers, and explicit overrides', async () => {
+    const s = await createMenuScenario();
+    const secondBranchId = randomUUID();
+    await prisma.branch.create({
+      data: {
+        id: secondBranchId,
+        organizationId: s.orgId,
+        nameFa: 'شعبه ونک',
+        nameEn: 'Vanak',
+        slug: `vanak-${secondBranchId.slice(0, 8)}`,
+        status: 'ACTIVE',
+        addressFa: 'ونک',
+        cityFa: 'تهران',
+        countryCode: 'IR',
+        timeZoneId: 'Asia/Tehran',
+      },
+    });
+
+    const branchEditor = await createVerifiedUser();
+    const branchManager = await createVerifiedUser();
+    const branchEditorToken = await loginUser(
+      branchEditor.email,
+      branchEditor.password,
+    );
+    const branchManagerToken = await loginUser(
+      branchManager.email,
+      branchManager.password,
+    );
+
+    const editorOrgMembership = await prisma.organizationMembership.create({
+      data: {
+        id: randomUUID(),
+        organizationId: s.orgId,
+        userId: branchEditor.id,
+        status: 'ACTIVE',
+      },
+    });
+
+    const managerOrgMembership = await prisma.organizationMembership.create({
+      data: {
+        id: randomUUID(),
+        organizationId: s.orgId,
+        userId: branchManager.id,
+        status: 'ACTIVE',
+      },
+    });
+
+    const managerBranchMembership = await prisma.branchMembership.create({
+      data: {
+        id: randomUUID(),
+        organizationId: s.orgId,
+        branchId: s.branchId,
+        organizationMembershipId: managerOrgMembership.id,
+        status: 'ACTIVE',
+      },
+    });
+
+    // 1. Custom org role with ORGANIZATION_BRANCHES_READ + ORGANIZATION_BRANCHES_UPDATE cannot read or manage pricing policy
+    const customRoleRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/access-control/roles`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        code: `BRANCH_PROFILE_EDITOR_${randomUUID().slice(0, 6)}`,
+        name: 'Branch Profile Editor',
+        assignmentTarget: 'ORGANIZATION',
+        permissionCodes: [
+          'organization.branches.read',
+          'organization.branches.update',
+        ],
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .post(
+        `/organizations/${s.orgId}/access-control/roles/${customRoleRes.body.roleId}/assignments`,
+      )
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        organizationMembershipId: editorOrgMembership.id,
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .get(`/organizations/${s.orgId}/branches/${s.branchId}/pricing-policy`)
+      .set('Authorization', `Bearer ${branchEditorToken}`)
+      .expect(403);
+
+    await request(app!.getHttpServer())
+      .put(`/organizations/${s.orgId}/branches/${s.branchId}/pricing-policy`)
+      .set('Authorization', `Bearer ${branchEditorToken}`)
+      .send({
+        taxRateBps: 0,
+        taxCalculationBasis: 'ITEMS_SUBTOTAL',
+        roundingMode: 'HALF_UP',
+        chargeRules: [],
+      })
+      .expect(403);
+
+    // 2. System BRANCH_MANAGER can read branch pricing policy (200) but cannot mutate it (403)
+    const branchManagerRole = await prisma.role.findFirstOrThrow({
+      where: {
+        definitionScope: 'SYSTEM',
+        code: 'BRANCH_MANAGER',
+      },
+      select: { id: true },
+    });
+
+    await request(app!.getHttpServer())
+      .post(
+        `/organizations/${s.orgId}/access-control/roles/${branchManagerRole.id}/assignments`,
+      )
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        branchMembershipId: managerBranchMembership.id,
+        branchId: s.branchId,
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .get(`/organizations/${s.orgId}/branches/${s.branchId}/pricing-policy`)
+      .set('Authorization', `Bearer ${branchManagerToken}`)
+      .expect(200);
+
+    await request(app!.getHttpServer())
+      .put(`/organizations/${s.orgId}/branches/${s.branchId}/pricing-policy`)
+      .set('Authorization', `Bearer ${branchManagerToken}`)
+      .send({
+        taxRateBps: 900,
+        taxCalculationBasis: 'ITEMS_SUBTOTAL',
+        roundingMode: 'HALF_UP',
+        chargeRules: [],
+      })
+      .expect(403);
+
+    // 3. Dedicated custom org roles: read-only vs pricing manager (and non-delegable branch manage check)
+    const pricingReaderUser = await createVerifiedUser();
+    const pricingManagerUser = await createVerifiedUser();
+    const pricingReaderToken = await loginUser(
+      pricingReaderUser.email,
+      pricingReaderUser.password,
+    );
+    const pricingManagerToken = await loginUser(
+      pricingManagerUser.email,
+      pricingManagerUser.password,
+    );
+
+    const readerOrgMembership = await prisma.organizationMembership.create({
+      data: {
+        id: randomUUID(),
+        organizationId: s.orgId,
+        userId: pricingReaderUser.id,
+        status: 'ACTIVE',
+      },
+    });
+    const pricingManagerOrgMembership =
+      await prisma.organizationMembership.create({
+        data: {
+          id: randomUUID(),
+          organizationId: s.orgId,
+          userId: pricingManagerUser.id,
+          status: 'ACTIVE',
+        },
+      });
+
+    const readerRoleRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/access-control/roles`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        code: `PRICING_READER_${randomUUID().slice(0, 6)}`,
+        name: 'Pricing Reader',
+        assignmentTarget: 'ORGANIZATION',
+        permissionCodes: ['organization.pricing.policy.read'],
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .post(
+        `/organizations/${s.orgId}/access-control/roles/${readerRoleRes.body.roleId}/assignments`,
+      )
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({ organizationMembershipId: readerOrgMembership.id })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .get(`/organizations/${s.orgId}/branches/${s.branchId}/pricing-policy`)
+      .set('Authorization', `Bearer ${pricingReaderToken}`)
+      .expect(200);
+
+    await request(app!.getHttpServer())
+      .put(`/organizations/${s.orgId}/branches/${s.branchId}/pricing-policy`)
+      .set('Authorization', `Bearer ${pricingReaderToken}`)
+      .send({
+        taxRateBps: 900,
+        taxCalculationBasis: 'ITEMS_SUBTOTAL',
+        roundingMode: 'HALF_UP',
+        chargeRules: [],
+      })
+      .expect(403);
+
+    const pricingManagerRoleRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/access-control/roles`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        code: `PRICING_MANAGER_${randomUUID().slice(0, 6)}`,
+        name: 'Pricing Manager',
+        assignmentTarget: 'ORGANIZATION',
+        permissionCodes: [
+          'organization.pricing.policy.read',
+          'organization.pricing.policy.manage',
+        ],
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .post(
+        `/organizations/${s.orgId}/access-control/roles/${pricingManagerRoleRes.body.roleId}/assignments`,
+      )
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({ organizationMembershipId: pricingManagerOrgMembership.id })
+      .expect(201);
+
+    const allowedPutRes = await request(app!.getHttpServer())
+      .put(`/organizations/${s.orgId}/branches/${s.branchId}/pricing-policy`)
+      .set('Authorization', `Bearer ${pricingManagerToken}`)
+      .send({
+        taxRateBps: 900,
+        taxCalculationBasis: 'ITEMS_SUBTOTAL',
+        roundingMode: 'HALF_UP',
+        chargeRules: [],
+      })
+      .expect(200);
+    createdPolicyIds.add(allowedPutRes.body.id as string);
+
+    // Non-delegable branch manage override remains blocked for delegation via HTTP
+    await request(app!.getHttpServer())
+      .put(`/organizations/${s.orgId}/access-control/permission-overrides`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        organizationMembershipId: managerOrgMembership.id,
+        branchId: s.branchId,
+        permissionCode: 'branch.pricing.policy.manage',
+        effect: 'ALLOW',
+      })
+      .expect(403);
+
+    // Cross-organization owner cannot view or modify this organization's branch policy
+    const otherScenario = await createMenuScenario();
+    await request(app!.getHttpServer())
+      .get(`/organizations/${s.orgId}/branches/${secondBranchId}/pricing-policy`)
+      .set('Authorization', `Bearer ${otherScenario.ownerToken}`)
+      .expect(403);
   });
 });

@@ -17,11 +17,12 @@ import type {
 } from '../../contracts/pricing-quote.contract.js';
 import type { ExplicitChargeInput } from '../../domain/entities/branch-pricing-policy.entity.js';
 import { PriceQuote } from '../../domain/entities/price-quote.entity.js';
+import { InvalidPricingDataError } from '../../domain/errors/invalid-pricing-data.error.js';
+import { PRICING_ERROR_CODE } from '../../domain/errors/pricing-error-code.js';
 import {
   PricingCalculationDomainService,
   type CalculatePriceQuoteLineInput,
   type PricedOfferingSource,
-  type TaxOverrideInput,
 } from '../../domain/services/pricing-calculation.domain-service.js';
 import {
   FULFILLMENT_TYPE,
@@ -32,6 +33,7 @@ import {
   QUOTE_PURPOSE,
   type QuotePurpose,
 } from '../../domain/types/quote-purpose.type.js';
+import { BranchPricingPolicyNotConfiguredError } from '../errors/branch-pricing-policy-not-configured.error.js';
 import { PricingBranchNotFoundError } from '../errors/pricing-branch-not-found.error.js';
 import { PricingReadModelMapper } from '../mappers/pricing-read-model.mapper.js';
 import {
@@ -53,8 +55,6 @@ export interface PreviewQuoteApplicationInput {
   readonly purpose?: QuotePurpose;
   readonly fulfillmentType?: FulfillmentType;
   readonly allowNonOrderableItems?: boolean;
-  readonly explicitCharges?: readonly PricingExplicitChargeRequest[];
-  readonly taxOverride?: TaxOverrideInput | null;
   readonly items: readonly PricingQuoteLineRequest[];
 }
 
@@ -64,8 +64,6 @@ export interface IssueQuoteApplicationInput {
   readonly fulfillmentType?: FulfillmentType;
   readonly requestedByUserId?: string | null;
   readonly cartId?: string | null;
-  readonly explicitCharges?: readonly PricingExplicitChargeRequest[];
-  readonly taxOverride?: TaxOverrideInput | null;
   readonly items: readonly PricingQuoteLineRequest[];
 }
 
@@ -125,7 +123,6 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
       allowNonOrderableItems: true,
       lines: lineInputs,
       branchPolicy,
-      explicitCharges: this.toExplicitCharges(input.explicitCharges),
       status: PRICE_QUOTE_STATUS.CALCULATED,
       now: this.clock.now(),
     });
@@ -136,6 +133,13 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
   async previewQuote(
     input: PreviewQuoteApplicationInput,
   ): Promise<PriceQuoteContractView> {
+    if (input.purpose === QUOTE_PURPOSE.ORDER_CHECKOUT) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.QUOTE_PURPOSE_INVALID,
+        'ORDER_CHECKOUT quotes must be issued through the authoritative quote issuance flow.',
+      );
+    }
+
     const branchId = input.branchId.trim();
     const itemIds = input.items.map((item) => item.branchMenuItemId);
 
@@ -161,8 +165,6 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
       allowNonOrderableItems: input.allowNonOrderableItems ?? false,
       lines: lineInputs,
       branchPolicy,
-      explicitCharges: this.toExplicitCharges(input.explicitCharges),
-      taxOverride: input.taxOverride ?? null,
       status: PRICE_QUOTE_STATUS.CALCULATED,
       now: this.clock.now(),
     });
@@ -173,7 +175,7 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
   async issueOrderQuote(
     input: IssueOrderQuoteContractInput,
   ): Promise<PriceQuoteContractView> {
-    return this.issueQuote({
+    return this.persistAuthoritativeQuote({
       branchId: input.branchId,
       purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
       fulfillmentType: input.fulfillmentType,
@@ -186,6 +188,14 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
 
   async issueQuote(
     input: IssueQuoteApplicationInput,
+  ): Promise<PriceQuoteContractView> {
+    return this.persistAuthoritativeQuote(input);
+  }
+
+  private async persistAuthoritativeQuote(
+    input: IssueQuoteApplicationInput & {
+      readonly explicitCharges?: readonly PricingExplicitChargeRequest[];
+    },
   ): Promise<PriceQuoteContractView> {
     const branchId = input.branchId.trim();
     const itemIds = input.items.map((item) => item.branchMenuItemId);
@@ -202,6 +212,10 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
       throw new PricingBranchNotFoundError(branchId);
     }
 
+    if (!branchPolicy) {
+      throw new BranchPricingPolicyNotConfiguredError(branchId);
+    }
+
     const lineInputs = this.toCalculationLineInputs(input.items, offeringsById);
 
     const quote = this.calculationService.calculateQuote({
@@ -215,7 +229,6 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
       lines: lineInputs,
       branchPolicy,
       explicitCharges: this.toExplicitCharges(input.explicitCharges),
-      taxOverride: input.taxOverride ?? null,
       status: PRICE_QUOTE_STATUS.ISSUED,
       now: this.clock.now(),
     });
@@ -251,7 +264,6 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
         };
       }
 
-      const unavailableReason = this.resolveUnavailableReason(offering);
       const source: PricedOfferingSource = {
         branchMenuItemId: offering.branchMenuItemId,
         menuItemId: offering.menuItemId,
@@ -259,8 +271,8 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
         branchId: offering.branchId,
         basePriceInToman: offering.basePriceInToman,
         priceOverrideInToman: offering.priceOverrideInToman,
-        isOrderable: unavailableReason === null,
-        unavailableReason,
+        isOrderable: offering.isOrderable,
+        unavailableReason: offering.unavailableReason,
       };
 
       return {
@@ -269,27 +281,6 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
         offering: source,
       };
     });
-  }
-
-  private resolveUnavailableReason(
-    offering: PricingMenuOffering,
-  ): string | null {
-    if (!offering.isOrganizationActive) {
-      return 'ORGANIZATION_INACTIVE';
-    }
-    if (!offering.isBranchActive) {
-      return 'BRANCH_INACTIVE';
-    }
-    if (!offering.isBranchMenuItemActive) {
-      return 'BRANCH_MENU_ITEM_INACTIVE';
-    }
-    if (!offering.isMenuItemActive) {
-      return 'MENU_ITEM_INACTIVE';
-    }
-    if (!offering.isAvailable) {
-      return 'ITEM_UNAVAILABLE';
-    }
-    return null;
   }
 
   private toExplicitCharges(

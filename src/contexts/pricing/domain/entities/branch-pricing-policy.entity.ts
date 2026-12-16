@@ -412,6 +412,18 @@ export class BranchPricingPolicy extends Entity<UniqueId> {
       input.explicitCharges,
     );
 
+    const configuredRuleCodes = new Set(
+      this._chargeRules.map((rule) => rule.code),
+    );
+    for (const applied of validatedExplicitCharges) {
+      if (configuredRuleCodes.has(applied.code)) {
+        throw new InvalidPricingDataError(
+          PRICING_ERROR_CODE.CHARGE_OVERRIDE_FORBIDDEN,
+          `Explicit charge "${applied.code}" cannot override or collide with a configured branch charge rule.`,
+        );
+      }
+    }
+
     if (!input.hasOrderableItems) {
       return Object.freeze([]);
     }

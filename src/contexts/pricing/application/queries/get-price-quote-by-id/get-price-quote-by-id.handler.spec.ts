@@ -49,6 +49,7 @@ function createIssuedQuote(requestedByUserId: string | null): PriceQuote {
   return PriceQuote.create({
     organizationId: 'org-1',
     branchId: 'branch-1',
+    isPolicyConfigured: true,
     purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
     fulfillmentType: FULFILLMENT_TYPE.PICKUP,
     requestedByUserId,

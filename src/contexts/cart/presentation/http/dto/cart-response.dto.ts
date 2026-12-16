@@ -6,6 +6,7 @@ import type {
   CartBranchSummaryReadModel,
   CartItemReadModel,
   CartItemUnavailableReason,
+  CartPricingFulfillmentType,
   CartPricingSummaryReadModel,
   CartReadModel,
   CartTaxSummaryReadModel,
@@ -76,6 +77,25 @@ export class CartPricingSummaryResponseDto {
   @ApiProperty()
   readonly currency: string;
 
+  @ApiProperty({
+    enum: ['UNSPECIFIED', 'DELIVERY', 'PICKUP', 'DINE_IN'],
+    description:
+      'Fulfillment type evaluated for this cart estimate. UNSPECIFIED omits fulfillment-conditional charges.',
+  })
+  readonly fulfillmentType: CartPricingFulfillmentType;
+
+  @ApiProperty({
+    description:
+      'True when the branch has an explicit persisted pricing policy; false when falling back to zero tax and zero charges.',
+  })
+  readonly isPolicyConfigured: boolean;
+
+  @ApiProperty({
+    description:
+      'True when this summary is a preliminary cart estimate (e.g., fulfillmentType is UNSPECIFIED or branch pricing policy is not configured) rather than a final checkout payable amount.',
+  })
+  readonly isPreliminaryEstimate: boolean;
+
   @ApiProperty()
   readonly subtotalInToman: number;
 
@@ -97,6 +117,9 @@ export class CartPricingSummaryResponseDto {
   constructor(pricing: CartPricingSummaryReadModel) {
     this.quoteId = pricing.quoteId;
     this.currency = pricing.currency;
+    this.fulfillmentType = pricing.fulfillmentType;
+    this.isPolicyConfigured = pricing.isPolicyConfigured;
+    this.isPreliminaryEstimate = pricing.isPreliminaryEstimate;
     this.subtotalInToman = pricing.subtotalInToman;
     this.chargesTotalInToman = pricing.chargesTotalInToman;
     this.taxInToman = pricing.taxInToman;
@@ -182,7 +205,7 @@ export class CartItemResponseDto {
       'OFFERING_NOT_FOUND',
       'ORGANIZATION_INACTIVE',
       'BRANCH_INACTIVE',
-      'ITEM_INACTIVE',
+      'BRANCH_MENU_ITEM_INACTIVE',
       'MENU_ITEM_INACTIVE',
       'ITEM_UNAVAILABLE',
     ],

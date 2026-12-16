@@ -55,11 +55,8 @@ export class MenuContextPricingMenuReadAdapter implements PricingMenuReadPort {
       menuItemId: item.menuItemId,
       organizationId: item.organizationId,
       branchId: item.branchId,
-      isOrganizationActive: item.organizationStatus === 'ACTIVE',
-      isBranchActive: item.branchStatus === 'ACTIVE',
-      isBranchMenuItemActive: item.branchMenuItemStatus === 'ACTIVE',
-      isMenuItemActive: item.menuItemStatus === 'ACTIVE',
-      isAvailable: item.availability === 'AVAILABLE',
+      isOrderable: item.isOrderable,
+      unavailableReason: item.unavailableReason,
       basePriceInToman: item.basePriceInToman,
       priceOverrideInToman: item.priceOverrideInToman,
     };

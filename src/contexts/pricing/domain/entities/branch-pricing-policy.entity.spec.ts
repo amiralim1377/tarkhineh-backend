@@ -139,8 +139,9 @@ describe('BranchPricingPolicy', () => {
       }),
     ).toThrow(InvalidPricingDataError);
 
-    // Duplicate explicit charges are rejected
-    expect(() =>
+    // Rejects explicit charge attempting to replace an active configured rule
+    let activeOverrideErr: unknown;
+    try {
       policy.resolveApplicableCharges({
         fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
         hasOrderableItems: true,
@@ -148,14 +149,124 @@ describe('BranchPricingPolicy', () => {
           {
             code: 'DELIVERY',
             type: CHARGE_TYPE.DELIVERY,
-            label: 'Delivery 1',
+            label: 'Tampered Delivery',
+            amountInToman: 0,
+            taxable: false,
+          },
+        ],
+      });
+    } catch (error) {
+      activeOverrideErr = error;
+    }
+    expect(activeOverrideErr).toBeInstanceOf(InvalidPricingDataError);
+    expect((activeOverrideErr as InvalidPricingDataError).code).toBe(
+      PRICING_ERROR_CODE.CHARGE_OVERRIDE_FORBIDDEN,
+    );
+
+    // Rejects explicit charge colliding with a configured disabled rule or rule for another fulfillment
+    expect(() =>
+      policy.resolveApplicableCharges({
+        fulfillmentType: FULFILLMENT_TYPE.PICKUP,
+        hasOrderableItems: true,
+        explicitCharges: [
+          {
+            code: 'DELIVERY',
+            type: CHARGE_TYPE.DELIVERY,
+            label: 'Injected Delivery on Pickup',
+            amountInToman: 1_000,
+            taxable: false,
+          },
+        ],
+      }),
+    ).toThrow(InvalidPricingDataError);
+
+    expect(() =>
+      policy.resolveApplicableCharges({
+        fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+        hasOrderableItems: false,
+        explicitCharges: [
+          {
+            code: 'DISABLED_SERVICE',
+            type: CHARGE_TYPE.SERVICE,
+            label: 'Re-enabled Disabled Rule',
+            amountInToman: 500,
+            taxable: false,
+          },
+        ],
+      }),
+    ).toThrow(InvalidPricingDataError);
+
+    // Rejects explicit charge colliding even with EXPLICIT_ONLY rule code
+    const explicitOnlyPolicy = BranchPricingPolicy.create({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      taxRateBps: 900,
+      taxCalculationBasis: TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL,
+      roundingMode: ROUNDING_MODE.HALF_UP,
+      chargeRules: [
+        {
+          code: 'GIFT_WRAP',
+          type: CHARGE_TYPE.PACKAGING,
+          label: 'Gift Wrap',
+          amountInToman: 15_000,
+          applicability: CHARGE_APPLICABILITY.EXPLICIT_ONLY,
+          taxable: false,
+          isEnabled: true,
+        },
+      ],
+    });
+    expect(() =>
+      explicitOnlyPolicy.resolveApplicableCharges({
+        fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+        hasOrderableItems: true,
+        explicitCharges: [
+          {
+            code: 'GIFT_WRAP',
+            type: CHARGE_TYPE.PACKAGING,
+            label: 'Cheaper Gift Wrap',
+            amountInToman: 0,
+            taxable: false,
+          },
+        ],
+      }),
+    ).toThrow(InvalidPricingDataError);
+
+    // Non-conflicting internal explicit charge applies cleanly alongside configured rules
+    const withAdHocExplicit = policy.resolveApplicableCharges({
+      fulfillmentType: FULFILLMENT_TYPE.PICKUP,
+      hasOrderableItems: true,
+      explicitCharges: [
+        {
+          code: 'EXPRESS_PREP',
+          type: CHARGE_TYPE.SERVICE,
+          label: 'Express Preparation',
+          amountInToman: 25_000,
+          taxable: false,
+        },
+      ],
+    });
+    expect(withAdHocExplicit.map((c) => c.code)).toEqual([
+      'PACKAGING',
+      'EXPRESS_PREP',
+    ]);
+
+    // Duplicate explicit charges are rejected
+    expect(() =>
+      policy.resolveApplicableCharges({
+        fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+        hasOrderableItems: true,
+        explicitCharges: [
+          {
+            code: 'EXTRA_1',
+            type: CHARGE_TYPE.OTHER,
+            label: 'Extra 1',
             amountInToman: 25_000,
             taxable: false,
           },
           {
-            code: 'DELIVERY',
-            type: CHARGE_TYPE.DELIVERY,
-            label: 'Delivery 2',
+            code: 'EXTRA_1',
+            type: CHARGE_TYPE.OTHER,
+            label: 'Extra 2',
             amountInToman: 35_000,
             taxable: false,
           },

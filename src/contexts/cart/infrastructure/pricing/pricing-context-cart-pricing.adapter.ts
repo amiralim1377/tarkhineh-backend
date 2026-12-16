@@ -10,6 +10,7 @@ import type {
   CartPricingPort,
   CartPricingSnapshot,
 } from '../../application/ports/cart-pricing.port.js';
+import type { CartItemUnavailableReason } from '../../application/read-models/cart.read-model.js';
 
 @Injectable()
 export class PricingContextCartPricingAdapter implements CartPricingPort {
@@ -43,8 +44,13 @@ export class PricingContextCartPricingAdapter implements CartPricingPort {
 
     for (const line of quote.lines) {
       linesByBranchMenuItemId.set(line.branchMenuItemId, {
+        menuItemId: line.menuItemId,
         unitPriceInToman: line.effectiveUnitPriceInToman,
         lineTotalInToman: line.lineTotalInToman,
+        isOrderable: line.isOrderable,
+        includedInSubtotal: line.includedInSubtotal,
+        unavailableReason:
+          (line.unavailableReason as CartItemUnavailableReason | null) ?? null,
       });
     }
 
@@ -52,6 +58,10 @@ export class PricingContextCartPricingAdapter implements CartPricingPort {
       summary: {
         quoteId: quote.quoteId,
         currency: quote.breakdown.currency,
+        fulfillmentType: quote.fulfillmentType,
+        isPolicyConfigured: quote.isPolicyConfigured,
+        isPreliminaryEstimate:
+          quote.fulfillmentType === 'UNSPECIFIED' || !quote.isPolicyConfigured,
         subtotalInToman: quote.breakdown.itemsSubtotalInToman,
         chargesTotalInToman: quote.breakdown.chargesTotalInToman,
         taxInToman: quote.breakdown.tax.taxAmountInToman,

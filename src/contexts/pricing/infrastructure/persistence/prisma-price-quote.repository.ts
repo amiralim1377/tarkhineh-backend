@@ -60,6 +60,7 @@ export class PrismaPriceQuoteRepository implements PriceQuoteRepository {
           id: data.id,
           organizationId: data.organizationId,
           branchId: data.branchId,
+          isPolicyConfigured: data.isPolicyConfigured,
           purpose: data.purpose,
           fulfillmentType: data.fulfillmentType,
           requestedByUserId: data.requestedByUserId,

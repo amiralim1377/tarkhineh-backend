@@ -5,11 +5,8 @@ export interface PricingMenuOffering {
   readonly menuItemId: string;
   readonly organizationId: string;
   readonly branchId: string;
-  readonly isOrganizationActive: boolean;
-  readonly isBranchActive: boolean;
-  readonly isBranchMenuItemActive: boolean;
-  readonly isMenuItemActive: boolean;
-  readonly isAvailable: boolean;
+  readonly isOrderable: boolean;
+  readonly unavailableReason: string | null;
   readonly basePriceInToman: number;
   readonly priceOverrideInToman: number | null;
 }

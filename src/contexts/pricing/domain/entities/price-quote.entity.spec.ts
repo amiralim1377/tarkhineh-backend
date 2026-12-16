@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { InvalidPricingDataError } from '../errors/invalid-pricing-data.error.js';
+import { PRICING_ERROR_CODE } from '../errors/pricing-error-code.js';
 import { EffectivePriceResolutionPolicy } from '../policies/effective-price-resolution.policy.js';
 import { FULFILLMENT_TYPE } from '../types/fulfillment-type.type.js';
 import { PRICE_QUOTE_STATUS } from '../types/price-quote-status.type.js';
@@ -92,6 +93,7 @@ describe('PriceQuote & PriceBreakdown invariants', () => {
       PriceQuote.create({
         organizationId: 'org-1',
         branchId: 'branch-1',
+        isPolicyConfigured: true,
         purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
         fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
         lines: [unavailableLine],
@@ -99,5 +101,77 @@ describe('PriceQuote & PriceBreakdown invariants', () => {
         status: PRICE_QUOTE_STATUS.ISSUED,
       }),
     ).toThrow(InvalidPricingDataError);
+  });
+
+  it('rejects ISSUED quotes when branch pricing policy is not configured', () => {
+    const resolvedPrice = EffectivePriceResolutionPolicy.resolve({
+      basePriceInToman: 150_000,
+      priceOverrideInToman: null,
+    });
+    const subtotal = Money.fromToman(150_000);
+    const zero = Money.zero();
+    const orderableLine = PricedLineItem.create({
+      branchMenuItemId: 'bmi-1',
+      menuItemId: 'mi-1',
+      quantity: PricingQuantity.create(1),
+      resolvedPrice,
+      lineTotal: subtotal,
+      isOrderable: true,
+      includedInSubtotal: true,
+      unavailableReason: null,
+    });
+
+    const taxSummary = TaxSummary.create({
+      taxRate: TaxRate.zero(),
+      basis: TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL,
+      roundingMode: ROUNDING_MODE.HALF_UP,
+      taxableAmount: subtotal,
+      taxAmount: zero,
+    });
+
+    const breakdown = PriceBreakdown.create({
+      currency: PRICING_CURRENCY.TOMAN,
+      itemsSubtotal: subtotal,
+      charges: [],
+      chargesTotal: zero,
+      taxSummary,
+      finalTotal: subtotal,
+      orderableItemsCount: 1,
+      unavailableItemsCount: 0,
+      totalQuantity: 1,
+    });
+
+    let err: unknown;
+    try {
+      PriceQuote.create({
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        isPolicyConfigured: false,
+        purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
+        fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+        lines: [orderableLine],
+        breakdown,
+        status: PRICE_QUOTE_STATUS.ISSUED,
+      });
+    } catch (error) {
+      err = error;
+    }
+
+    expect(err).toBeInstanceOf(InvalidPricingDataError);
+    expect((err as InvalidPricingDataError).code).toBe(
+      PRICING_ERROR_CODE.POLICY_NOT_CONFIGURED,
+    );
+
+    const previewQuote = PriceQuote.create({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      isPolicyConfigured: false,
+      purpose: QUOTE_PURPOSE.CART_PREVIEW,
+      fulfillmentType: FULFILLMENT_TYPE.UNSPECIFIED,
+      lines: [orderableLine],
+      breakdown,
+      status: PRICE_QUOTE_STATUS.CALCULATED,
+    });
+    expect(previewQuote.isPolicyConfigured).toBe(false);
   });
 });

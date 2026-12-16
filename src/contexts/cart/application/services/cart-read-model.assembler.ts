@@ -68,36 +68,15 @@ export class CartReadModelAssembler {
       throw new CartMenuItemNotFoundError(branchMenuItemId);
     }
 
-    if (!offering.isOrganizationActive) {
+    if (!offering.isOrderable || offering.unavailableReason !== null) {
+      if (offering.unavailableReason === 'ITEM_UNAVAILABLE') {
+        throw new CartMenuItemNotAvailableError(branchMenuItemId);
+      }
+
       throw new CartMenuItemNotOrderableError(
         branchMenuItemId,
-        'ORGANIZATION_INACTIVE',
+        offering.unavailableReason ?? 'ITEM_UNAVAILABLE',
       );
-    }
-
-    if (!offering.isBranchActive) {
-      throw new CartMenuItemNotOrderableError(
-        branchMenuItemId,
-        'BRANCH_INACTIVE',
-      );
-    }
-
-    if (!offering.isBranchMenuItemActive) {
-      throw new CartMenuItemNotOrderableError(
-        branchMenuItemId,
-        'BRANCH_MENU_ITEM_INACTIVE',
-      );
-    }
-
-    if (!offering.isMenuItemActive) {
-      throw new CartMenuItemNotOrderableError(
-        branchMenuItemId,
-        'MENU_ITEM_INACTIVE',
-      );
-    }
-
-    if (!offering.isAvailable) {
-      throw new CartMenuItemNotAvailableError(branchMenuItemId);
     }
 
     return offering;
@@ -128,8 +107,15 @@ export class CartReadModelAssembler {
 
     const items: CartItemReadModel[] = cart.items.map((item) => {
       const offering = offeringsById.get(item.branchMenuItemId);
-      const unavailableReason = this.resolveUnavailableReason(offering);
-      const isOrderable = unavailableReason === null;
+      const pricedLine = pricingSnapshot.linesByBranchMenuItemId.get(
+        item.branchMenuItemId,
+      );
+
+      // Authoritative orderability, unavailable reason, and monetary totals come from Pricing
+      const unavailableReason: CartItemUnavailableReason | null = pricedLine
+        ? pricedLine.unavailableReason
+        : 'OFFERING_NOT_FOUND';
+      const isOrderable = pricedLine ? pricedLine.isOrderable : false;
 
       totalQuantity += item.quantity;
 
@@ -137,14 +123,10 @@ export class CartReadModelAssembler {
         unavailableItemsCount += 1;
       }
 
-      const pricedLine = pricingSnapshot.linesByBranchMenuItemId.get(
-        item.branchMenuItemId,
-      );
-
       return {
         id: item.id,
         branchMenuItemId: item.branchMenuItemId,
-        menuItemId: offering?.menuItemId ?? null,
+        menuItemId: pricedLine?.menuItemId ?? offering?.menuItemId ?? null,
         nameFa: offering?.nameFa ?? null,
         nameEn: offering?.nameEn ?? null,
         imageId: offering?.imageId ?? null,
@@ -158,6 +140,12 @@ export class CartReadModelAssembler {
       };
     });
 
+    const hasBranchInactivePricingLine = items.some(
+      (line) =>
+        line.unavailableReason === 'ORGANIZATION_INACTIVE' ||
+        line.unavailableReason === 'BRANCH_INACTIVE',
+    );
+
     const branch: CartBranchSummaryReadModel | null = branchSummary
       ? {
           id: branchSummary.branchId,
@@ -165,7 +153,9 @@ export class CartReadModelAssembler {
           nameFa: branchSummary.nameFa,
           nameEn: branchSummary.nameEn,
           isActive:
-            branchSummary.isOrganizationActive && branchSummary.isBranchActive,
+            branchSummary.isOrganizationActive &&
+            branchSummary.isBranchActive &&
+            !hasBranchInactivePricingLine,
         }
       : null;
 
@@ -186,35 +176,5 @@ export class CartReadModelAssembler {
       updatedAt: cart.updatedAt,
       lastActivityAt: cart.lastActivityAt,
     };
-  }
-
-  private resolveUnavailableReason(
-    offering: CartMenuOffering | undefined,
-  ): CartItemUnavailableReason | null {
-    if (!offering) {
-      return 'OFFERING_NOT_FOUND';
-    }
-
-    if (!offering.isOrganizationActive) {
-      return 'ORGANIZATION_INACTIVE';
-    }
-
-    if (!offering.isBranchActive) {
-      return 'BRANCH_INACTIVE';
-    }
-
-    if (!offering.isBranchMenuItemActive) {
-      return 'BRANCH_MENU_ITEM_INACTIVE';
-    }
-
-    if (!offering.isMenuItemActive) {
-      return 'MENU_ITEM_INACTIVE';
-    }
-
-    if (!offering.isAvailable) {
-      return 'ITEM_UNAVAILABLE';
-    }
-
-    return null;
   }
 }

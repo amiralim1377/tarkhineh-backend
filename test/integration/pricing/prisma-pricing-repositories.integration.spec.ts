@@ -148,6 +148,7 @@ describe('Pricing Persistence (Integration)', () => {
       now,
     });
 
+    const branchMenuItemId = randomUUID();
     const quote = new PricingCalculationDomainService().calculateQuote({
       organizationId: orgId,
       branchId,
@@ -160,10 +161,10 @@ describe('Pricing Persistence (Integration)', () => {
       status: PRICE_QUOTE_STATUS.ISSUED,
       lines: [
         {
-          branchMenuItemId: randomUUID(),
+          branchMenuItemId,
           quantity: 2,
           offering: {
-            branchMenuItemId: 'ignored-by-this-test',
+            branchMenuItemId,
             menuItemId: randomUUID(),
             organizationId: orgId,
             branchId,
@@ -185,6 +186,7 @@ describe('Pricing Persistence (Integration)', () => {
     const reloaded = await quoteRepository.findById(quote.id);
     expect(reloaded).not.toBeNull();
     expect(reloaded?.id).toBe(quote.id);
+    expect(reloaded?.isPolicyConfigured).toBe(true);
     expect(reloaded?.status).toBe(PRICE_QUOTE_STATUS.ISSUED);
     expect(reloaded?.lines).toHaveLength(1);
     expect(reloaded?.lines[0].resolvedPrice?.source).toBe(
@@ -197,5 +199,12 @@ describe('Pricing Persistence (Integration)', () => {
     expect(reloaded?.breakdown.chargesTotal.amountInToman).toBe(10_000);
     expect(reloaded?.breakdown.taxSummary.taxAmount.amountInToman).toBe(33_300);
     expect(reloaded?.breakdown.finalTotal.amountInToman).toBe(403_300);
+
+    // Unconfigured ISSUED records in database must fail domain invariant on reconstitution
+    await prisma.priceQuote.update({
+      where: { id: quote.id },
+      data: { isPolicyConfigured: false },
+    });
+    await expect(quoteRepository.findById(quote.id)).rejects.toThrow();
   });
 });

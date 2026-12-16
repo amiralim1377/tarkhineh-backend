@@ -1,5 +1,6 @@
 import type {
   CartAppliedChargeReadModel,
+  CartItemUnavailableReason,
   CartPricingSummaryReadModel,
 } from '../read-models/cart.read-model.js';
 
@@ -17,8 +18,12 @@ export interface CalculateCartPricingInput {
 }
 
 export interface CartPricedLineSnapshot {
+  readonly menuItemId: string | null;
   readonly unitPriceInToman: number | null;
   readonly lineTotalInToman: number | null;
+  readonly isOrderable: boolean;
+  readonly includedInSubtotal: boolean;
+  readonly unavailableReason: CartItemUnavailableReason | null;
 }
 
 export interface CartPricingSnapshot {
