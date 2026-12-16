@@ -47,13 +47,14 @@ export class CartReadModelAssembler {
     branchMenuItemId: string,
     expectedBranchId?: string,
   ): CartMenuOffering {
-    if (!offering) {
-      throw new CartMenuItemNotFoundError(branchMenuItemId);
-    }
+    const normalizedItemId = branchMenuItemId.trim();
+    const normalizedBranchId = expectedBranchId?.trim();
 
     if (
-      expectedBranchId !== undefined &&
-      offering.branchId !== expectedBranchId.trim()
+      !offering ||
+      offering.branchMenuItemId !== normalizedItemId ||
+      (normalizedBranchId !== undefined &&
+        offering.branchId !== normalizedBranchId)
     ) {
       throw new CartMenuItemNotFoundError(branchMenuItemId);
     }
@@ -190,7 +191,7 @@ export class CartReadModelAssembler {
     }
 
     if (!offering.isBranchMenuItemActive) {
-      return 'ITEM_INACTIVE';
+      return 'BRANCH_MENU_ITEM_INACTIVE';
     }
 
     if (!offering.isMenuItemActive) {
