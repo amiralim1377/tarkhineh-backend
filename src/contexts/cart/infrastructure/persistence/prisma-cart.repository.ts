@@ -20,47 +20,6 @@ const CART_INCLUDE = {
   },
 } satisfies Prisma.CartInclude;
 
-function isSerializationConflict(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2034'
-  );
-}
-
-function isActiveCartUniqueViolation(error: unknown): boolean {
-  if (
-    !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-    error.code !== 'P2002'
-  ) {
-    return false;
-  }
-
-  const target = error.meta?.target;
-  const normalizedTarget = (
-    Array.isArray(target)
-      ? target.join('_')
-      : typeof target === 'string'
-        ? target
-        : ''
-  ).toLowerCase();
-
-  const driverAdapterError = error.meta?.driverAdapterError as
-    { cause?: { constraint?: { index?: string } } } | undefined;
-  const constraintIndex = (
-    driverAdapterError?.cause?.constraint?.index ?? ''
-  ).toLowerCase();
-
-  const message = error.message.toLowerCase();
-  const haystack = `${normalizedTarget} ${constraintIndex} ${message}`;
-
-  return (
-    haystack.includes('customerid') ||
-    haystack.includes('guestid') ||
-    haystack.includes('cart_customerid_key') ||
-    haystack.includes('cart_guestid_key')
-  );
-}
-
 @Injectable()
 export class PrismaCartRepository implements CartRepository {
   constructor(
@@ -83,7 +42,7 @@ export class PrismaCartRepository implements CartRepository {
         include: CART_INCLUDE,
       });
     } catch (error) {
-      if (isSerializationConflict(error)) {
+      if (this.isSerializationConflict(error)) {
         throw error;
       }
 
@@ -119,7 +78,7 @@ export class PrismaCartRepository implements CartRepository {
         include: CART_INCLUDE,
       });
     } catch (error) {
-      if (isSerializationConflict(error)) {
+      if (this.isSerializationConflict(error)) {
         throw error;
       }
 
@@ -152,11 +111,11 @@ export class PrismaCartRepository implements CartRepository {
         },
       });
     } catch (error) {
-      if (isSerializationConflict(error)) {
+      if (this.isSerializationConflict(error)) {
         throw error;
       }
 
-      if (isActiveCartUniqueViolation(error)) {
+      if (this.isActiveCartUniqueViolation(error)) {
         throw new ActiveCartAlreadyExistsError(cart.owner.type);
       }
 
@@ -235,16 +194,57 @@ export class PrismaCartRepository implements CartRepository {
     } catch (error) {
       if (
         error instanceof CartConcurrencyConflictError ||
-        isSerializationConflict(error)
+        this.isSerializationConflict(error)
       ) {
         throw error;
       }
 
-      if (isActiveCartUniqueViolation(error)) {
+      if (this.isActiveCartUniqueViolation(error)) {
         throw new ActiveCartAlreadyExistsError(cart.owner.type);
       }
 
       throw normalizePrismaError(error);
     }
+  }
+
+  private isSerializationConflict(error: unknown): boolean {
+    return (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2034'
+    );
+  }
+
+  private isActiveCartUniqueViolation(error: unknown): boolean {
+    if (
+      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+      error.code !== 'P2002'
+    ) {
+      return false;
+    }
+
+    const target = error.meta?.target;
+    const normalizedTarget = (
+      Array.isArray(target)
+        ? target.join('_')
+        : typeof target === 'string'
+          ? target
+          : ''
+    ).toLowerCase();
+
+    const driverAdapterError = error.meta?.driverAdapterError as
+      { cause?: { constraint?: { index?: string } } } | undefined;
+    const constraintIndex = (
+      driverAdapterError?.cause?.constraint?.index ?? ''
+    ).toLowerCase();
+
+    const message = error.message.toLowerCase();
+    const haystack = `${normalizedTarget} ${constraintIndex} ${message}`;
+
+    return (
+      haystack.includes('customerid') ||
+      haystack.includes('guestid') ||
+      haystack.includes('cart_customerid_key') ||
+      haystack.includes('cart_guestid_key')
+    );
   }
 }
