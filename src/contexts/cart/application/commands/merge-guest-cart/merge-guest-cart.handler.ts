@@ -13,11 +13,11 @@ import {
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
-import { transferGuestCartToCustomer } from '../../services/guest-cart-transfer.helper.js';
 import {
   MergeGuestCartCommand,
   type MergeGuestCartResult,
 } from './merge-guest-cart.command.js';
+import { GuestCartTransferService } from '../../services/guest-cart-transfer.service.js';
 
 @CommandHandler(MergeGuestCartCommand)
 export class MergeGuestCartHandler implements ICommandHandler<
@@ -32,6 +32,7 @@ export class MergeGuestCartHandler implements ICommandHandler<
     @Inject(LOGGER_PORT)
     private readonly logger: LoggerPort,
     private readonly assembler: CartReadModelAssembler,
+    private readonly guestCartTransferService: GuestCartTransferService,
   ) {}
 
   async execute(command: MergeGuestCartCommand): Promise<MergeGuestCartResult> {
@@ -39,7 +40,7 @@ export class MergeGuestCartHandler implements ICommandHandler<
 
     const txResult = await this.unitOfWork.execute(
       async ({ cartRepository, guestCartSessionRepository }) =>
-        transferGuestCartToCustomer({
+        this.guestCartTransferService.transferGuestCartToCustomer({
           customerId,
           guestId,
           guestSessionId,

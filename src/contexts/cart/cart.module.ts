@@ -32,6 +32,7 @@ import { PrismaCartUnitOfWork } from './infrastructure/persistence/prisma-cart.u
 import { PrismaGuestCartSessionRepository } from './infrastructure/persistence/prisma-guest-cart-session.repository.js';
 import { CartActorResolver } from './presentation/http/auth/cart-actor.resolver.js';
 import { CartController } from './presentation/http/controllers/cart.controller.js';
+import { GuestCartTransferService } from './application/services/guest-cart-transfer.service.js';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { CartController } from './presentation/http/controllers/cart.controller.
     // Application services
     CartReadModelAssembler,
     GuestCartSessionAuthenticator,
+    GuestCartTransferService,
 
     // Presentation helpers
     CartActorResolver,
