@@ -14,7 +14,7 @@ import type {
   CartItemReadModel,
   CartItemUnavailableReason,
   CartReadModel,
-} from '../queries/cart.read-model.js';
+} from '../read-models/cart.read-model.js';
 
 function resolveUnavailableReason(
   offering: CartMenuOffering | undefined,

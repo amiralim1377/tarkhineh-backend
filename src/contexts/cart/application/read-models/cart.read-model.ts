@@ -51,10 +51,3 @@ export interface CartReadModel {
   readonly updatedAt: Date | null;
   readonly lastActivityAt: Date | null;
 }
-
-export interface IssuedGuestCartSession {
-  readonly guestId: string;
-  readonly rawSessionToken: string;
-  readonly rawCsrfToken: string;
-  readonly expiresAt: Date;
-}

@@ -9,8 +9,8 @@ import type {
   CreateGuestCartSessionInput,
   GuestCartSessionRecord,
   GuestCartSessionRepository,
-  GuestCartSessionRevocationReason,
 } from '../../application/ports/guest-cart-session.repository.port.js';
+import { GuestCartSessionRevocationReason } from '../../application/types/guest-cart-session-revocation-reason.type.js';
 
 type GuestCartSessionPrismaClient = Pick<
   Prisma.TransactionClient,

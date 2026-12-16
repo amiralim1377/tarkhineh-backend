@@ -19,7 +19,7 @@ import {
   type GuestCartSessionRecord,
   type GuestCartSessionRepository,
 } from '../ports/guest-cart-session.repository.port.js';
-import type { IssuedGuestCartSession } from '../queries/cart.read-model.js';
+import type { IssuedGuestCartSession } from '../types/issued-guest-cart-session.type.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 

@@ -1,11 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
+
+import { CartStatus } from '../../../domain/enums/cart-status.enum.js';
 import type {
   CartBranchSummaryReadModel,
   CartItemReadModel,
   CartItemUnavailableReason,
   CartReadModel,
-} from '../../../application/queries/cart.read-model.js';
-import { CartStatus } from '../../../domain/enums/cart-status.enum.js';
+} from '../../../application/read-models/cart.read-model.js';
 
 export class CartBranchSummaryResponseDto {
   @ApiProperty()
@@ -31,7 +32,9 @@ export class CartBranchSummaryResponseDto {
     this.isActive = branch.isActive;
   }
 
-  static from(branch: CartBranchSummaryReadModel): CartBranchSummaryResponseDto {
+  static from(
+    branch: CartBranchSummaryReadModel,
+  ): CartBranchSummaryResponseDto {
     return new CartBranchSummaryResponseDto(branch);
   }
 }
