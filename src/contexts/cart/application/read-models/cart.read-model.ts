@@ -4,7 +4,7 @@ export type CartItemUnavailableReason =
   | 'OFFERING_NOT_FOUND'
   | 'ORGANIZATION_INACTIVE'
   | 'BRANCH_INACTIVE'
-  | 'ITEM_INACTIVE'
+  | 'BRANCH_MENU_ITEM_INACTIVE'
   | 'MENU_ITEM_INACTIVE'
   | 'ITEM_UNAVAILABLE';
 
@@ -50,11 +50,4 @@ export interface CartReadModel {
   readonly createdAt: Date | null;
   readonly updatedAt: Date | null;
   readonly lastActivityAt: Date | null;
-}
-
-export interface IssuedGuestCartSession {
-  readonly guestId: string;
-  readonly rawSessionToken: string;
-  readonly rawCsrfToken: string;
-  readonly expiresAt: Date;
 }

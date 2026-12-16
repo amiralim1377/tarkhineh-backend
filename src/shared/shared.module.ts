@@ -6,6 +6,8 @@ import { CryptoSecureTokenFactory } from './infrastructure/security/crypto-secur
 import { PinoLoggerAdapter } from './infrastructure/logging/pino-logger.adapter.js';
 import { LOGGER_PORT } from './application/ports/logger.port.js';
 import { PaginationModule } from './infrastructure/pagination/pagination.module.js';
+import { RECURRING_JOB_SCHEDULER_PORT } from './application/ports/recurring-job-scheduler.port.js';
+import { BullMqRecurringJobSchedulerAdapter } from './infrastructure/scheduling/bullmq-recurring-job-scheduler.adapter.js';
 
 @Module({
   imports: [PaginationModule],
@@ -23,7 +25,17 @@ import { PaginationModule } from './infrastructure/pagination/pagination.module.
       provide: LOGGER_PORT,
       useExisting: PinoLoggerAdapter,
     },
+    {
+      provide: RECURRING_JOB_SCHEDULER_PORT,
+      useClass: BullMqRecurringJobSchedulerAdapter,
+    },
   ],
-  exports: [CLOCK, SECURE_TOKEN_FACTORY, LOGGER_PORT, PaginationModule],
+  exports: [
+    CLOCK,
+    SECURE_TOKEN_FACTORY,
+    LOGGER_PORT,
+    PaginationModule,
+    RECURRING_JOB_SCHEDULER_PORT,
+  ],
 })
 export class SharedModule {}

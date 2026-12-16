@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import type { ClaimGuestCartResult } from '../../../application/commands/claim-guest-cart/claim-guest-cart.command.js';
-import type { GuestCartTransferOutcome } from '../../../application/services/guest-cart-transfer.helper.js';
 import { CartResponseDto } from './cart-response.dto.js';
+import type { GuestCartTransferOutcome } from '../../../application/types/guest-cart-transfer-outcome.type.js';
 
 export class ClaimGuestCartResponseDto {
   @ApiProperty({ enum: ['CLAIMED', 'MERGED', 'NO_GUEST_CART'] })

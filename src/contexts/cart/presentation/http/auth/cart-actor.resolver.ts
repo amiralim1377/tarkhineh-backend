@@ -6,8 +6,7 @@ import {
 } from '../../../../identity-access/presentation/http/auth/contracts/authentication-strategy.js';
 import { AuthType } from '../../../../identity-access/presentation/http/auth/contracts/auth-type.enum.js';
 import { ACCESS_TOKEN_COOKIE_NAME } from '../../../../identity-access/presentation/http/auth/strategies/cookie-jwt.strategy.js';
-import type { GuestCartSessionRecord } from '../../../application/ports/guest-cart-session.repository.js';
-import type { IssuedGuestCartSession } from '../../../application/queries/cart.read-model.js';
+import type { GuestCartSessionRecord } from '../../../application/ports/guest-cart-session.repository.port.js';
 import { GuestCartSessionAuthenticator } from '../../../application/services/guest-cart-session-authenticator.service.js';
 import {
   CART_COOKIE_PATH,
@@ -15,6 +14,7 @@ import {
   CART_GUEST_SESSION_COOKIE_NAME,
 } from './cart-cookie.constants.js';
 import type { CartActor } from '../../../application/types/cart-actor.types.js';
+import type { IssuedGuestCartSession } from '../../../application/types/issued-guest-cart-session.type.js';
 
 function extractSingleCookie(
   cookieHeader: string | undefined,

@@ -14,37 +14,7 @@ import type {
   CartItemReadModel,
   CartItemUnavailableReason,
   CartReadModel,
-} from '../queries/cart.read-model.js';
-
-function resolveUnavailableReason(
-  offering: CartMenuOffering | undefined,
-): CartItemUnavailableReason | null {
-  if (!offering) {
-    return 'OFFERING_NOT_FOUND';
-  }
-
-  if (!offering.isOrganizationActive) {
-    return 'ORGANIZATION_INACTIVE';
-  }
-
-  if (!offering.isBranchActive) {
-    return 'BRANCH_INACTIVE';
-  }
-
-  if (!offering.isBranchMenuItemActive) {
-    return 'ITEM_INACTIVE';
-  }
-
-  if (!offering.isMenuItemActive) {
-    return 'MENU_ITEM_INACTIVE';
-  }
-
-  if (!offering.isAvailable) {
-    return 'ITEM_UNAVAILABLE';
-  }
-
-  return null;
-}
+} from '../read-models/cart.read-model.js';
 
 @Injectable()
 export class CartReadModelAssembler {
@@ -72,18 +42,19 @@ export class CartReadModelAssembler {
     };
   }
 
-  assertOrderableOffering(
+  assertOfferingCanBeOrdered(
     offering: CartMenuOffering | null,
     branchMenuItemId: string,
     expectedBranchId?: string,
   ): CartMenuOffering {
-    if (!offering) {
-      throw new CartMenuItemNotFoundError(branchMenuItemId);
-    }
+    const normalizedItemId = branchMenuItemId.trim();
+    const normalizedBranchId = expectedBranchId?.trim();
 
     if (
-      expectedBranchId !== undefined &&
-      offering.branchId !== expectedBranchId.trim()
+      !offering ||
+      offering.branchMenuItemId !== normalizedItemId ||
+      (normalizedBranchId !== undefined &&
+        offering.branchId !== normalizedBranchId)
     ) {
       throw new CartMenuItemNotFoundError(branchMenuItemId);
     }
@@ -141,7 +112,7 @@ export class CartReadModelAssembler {
 
     const items: CartItemReadModel[] = cart.items.map((item) => {
       const offering = offeringsById.get(item.branchMenuItemId);
-      const unavailableReason = resolveUnavailableReason(offering);
+      const unavailableReason = this.resolveUnavailableReason(offering);
       const isOrderable = unavailableReason === null;
 
       totalQuantity += item.quantity;
@@ -202,5 +173,35 @@ export class CartReadModelAssembler {
       updatedAt: cart.updatedAt,
       lastActivityAt: cart.lastActivityAt,
     };
+  }
+
+  private resolveUnavailableReason(
+    offering: CartMenuOffering | undefined,
+  ): CartItemUnavailableReason | null {
+    if (!offering) {
+      return 'OFFERING_NOT_FOUND';
+    }
+
+    if (!offering.isOrganizationActive) {
+      return 'ORGANIZATION_INACTIVE';
+    }
+
+    if (!offering.isBranchActive) {
+      return 'BRANCH_INACTIVE';
+    }
+
+    if (!offering.isBranchMenuItemActive) {
+      return 'BRANCH_MENU_ITEM_INACTIVE';
+    }
+
+    if (!offering.isMenuItemActive) {
+      return 'MENU_ITEM_INACTIVE';
+    }
+
+    if (!offering.isAvailable) {
+      return 'ITEM_UNAVAILABLE';
+    }
+
+    return null;
   }
 }

@@ -111,6 +111,18 @@ export const envSchema = z
       .positive()
       .default(604800),
 
+    CART_ABANDONMENT_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(604800),
+
+    CART_INACTIVITY_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(2592000),
+
     EMAIL_VERIFICATION_TTL_SECONDS: z.coerce
       .number()
       .int()

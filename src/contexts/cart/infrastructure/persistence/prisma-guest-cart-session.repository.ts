@@ -9,8 +9,8 @@ import type {
   CreateGuestCartSessionInput,
   GuestCartSessionRecord,
   GuestCartSessionRepository,
-  GuestCartSessionRevocationReason,
-} from '../../application/ports/guest-cart-session.repository.js';
+} from '../../application/ports/guest-cart-session.repository.port.js';
+import { GuestCartSessionRevocationReason } from '../../application/types/guest-cart-session-revocation-reason.type.js';
 
 type GuestCartSessionPrismaClient = Pick<
   Prisma.TransactionClient,
@@ -25,9 +25,7 @@ function isSerializationConflict(error: unknown): boolean {
 }
 
 @Injectable()
-export class PrismaGuestCartSessionRepository
-  implements GuestCartSessionRepository
-{
+export class PrismaGuestCartSessionRepository implements GuestCartSessionRepository {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: GuestCartSessionPrismaClient,

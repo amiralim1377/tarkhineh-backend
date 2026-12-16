@@ -15,11 +15,11 @@ import {
   type GuestCartSessionPolicy,
 } from '../ports/guest-cart-session-policy.port.js';
 import {
-  GUEST_CART_SESSION_REPOSITORY,
+  GUEST_CART_SESSION_REPOSITORY_PORT,
   type GuestCartSessionRecord,
   type GuestCartSessionRepository,
-} from '../ports/guest-cart-session.repository.js';
-import type { IssuedGuestCartSession } from '../queries/cart.read-model.js';
+} from '../ports/guest-cart-session.repository.port.js';
+import type { IssuedGuestCartSession } from '../types/issued-guest-cart-session.type.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -46,7 +46,7 @@ export interface IssuedGuestCartSessionData {
 @Injectable()
 export class GuestCartSessionAuthenticator {
   constructor(
-    @Inject(GUEST_CART_SESSION_REPOSITORY)
+    @Inject(GUEST_CART_SESSION_REPOSITORY_PORT)
     private readonly guestCartSessionRepository: GuestCartSessionRepository,
     @Inject(SECURE_TOKEN_FACTORY)
     private readonly secureTokenFactory: SecureTokenFactory,
@@ -73,7 +73,10 @@ export class GuestCartSessionAuthenticator {
 
     const now = this.clock.now();
 
-    if (session.revokedAt !== null || session.expiresAt.getTime() <= now.getTime()) {
+    if (
+      session.revokedAt !== null ||
+      session.expiresAt.getTime() <= now.getTime()
+    ) {
       throw new GuestCartSessionInvalidError();
     }
 

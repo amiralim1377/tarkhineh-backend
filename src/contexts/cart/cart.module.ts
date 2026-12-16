@@ -15,13 +15,13 @@ import { MergeGuestCartHandler } from './application/commands/merge-guest-cart/m
 import { RemoveCartItemHandler } from './application/commands/remove-cart-item/remove-cart-item.handler.js';
 import { ReplaceCartHandler } from './application/commands/replace-cart/replace-cart.handler.js';
 import { CART_MENU_READ_PORT } from './application/ports/cart-menu-read.port.js';
-import { CART_UNIT_OF_WORK } from './application/ports/cart-unit-of-work.port.js';
-import { CART_REPOSITORY } from './application/ports/cart.repository.js';
+import { CART_UNIT_OF_WORK_PORT } from './application/ports/cart-unit-of-work.port.js';
+import { CART_REPOSITORY_PORT } from './application/ports/cart.repository.port.js';
 import {
   GUEST_CART_SESSION_POLICY,
   type GuestCartSessionPolicy,
 } from './application/ports/guest-cart-session-policy.port.js';
-import { GUEST_CART_SESSION_REPOSITORY } from './application/ports/guest-cart-session.repository.js';
+import { GUEST_CART_SESSION_REPOSITORY_PORT } from './application/ports/guest-cart-session.repository.port.js';
 import { GetActiveCartHandler } from './application/queries/get-active-cart/get-active-cart.handler.js';
 import { GetCartByIdHandler } from './application/queries/get-cart-by-id/get-cart-by-id.handler.js';
 import { CartReadModelAssembler } from './application/services/cart-read-model.assembler.js';
@@ -32,7 +32,13 @@ import { PrismaCartUnitOfWork } from './infrastructure/persistence/prisma-cart.u
 import { PrismaGuestCartSessionRepository } from './infrastructure/persistence/prisma-guest-cart-session.repository.js';
 import { CartActorResolver } from './presentation/http/auth/cart-actor.resolver.js';
 import { CartController } from './presentation/http/controllers/cart.controller.js';
-
+import { GuestCartTransferService } from './application/services/guest-cart-transfer.service.js';
+import { BullModule } from '@nestjs/bullmq';
+import { CartExpirationScheduler } from './infrastructure/jobs/cart-expiration.scheduler.js';
+import { CartLifecycleProcessor } from './infrastructure/jobs/cart-expiration.processor.js';
+import { CartLifecyclePolicy } from './domain/policies/cart-lifecycle.policy.js';
+import { CartLifecycleService } from './application/services/cart-lifecycle.service.js';
+import { CART_EXPIRATION_QUEUE } from './infrastructure/scheduling/cart-expiration.constants.js';
 @Module({
   imports: [
     ConfigModule,
@@ -41,12 +47,19 @@ import { CartController } from './presentation/http/controllers/cart.controller.
     SharedModule,
     IdentityAccessModule,
     MenuModule,
+    BullModule.registerQueue({
+      name: CART_EXPIRATION_QUEUE,
+    }),
   ],
   controllers: [CartController],
   providers: [
     // Application services
     CartReadModelAssembler,
     GuestCartSessionAuthenticator,
+    GuestCartTransferService,
+    CartLifecycleProcessor,
+    CartExpirationScheduler,
+    CartLifecycleService,
 
     // Presentation helpers
     CartActorResolver,
@@ -68,15 +81,15 @@ import { CartController } from './presentation/http/controllers/cart.controller.
 
     // Ports & adapters
     {
-      provide: CART_REPOSITORY,
+      provide: CART_REPOSITORY_PORT,
       useClass: PrismaCartRepository,
     },
     {
-      provide: GUEST_CART_SESSION_REPOSITORY,
+      provide: GUEST_CART_SESSION_REPOSITORY_PORT,
       useClass: PrismaGuestCartSessionRepository,
     },
     {
-      provide: CART_UNIT_OF_WORK,
+      provide: CART_UNIT_OF_WORK_PORT,
       useClass: PrismaCartUnitOfWork,
     },
     {
@@ -91,6 +104,19 @@ import { CartController } from './presentation/http/controllers/cart.controller.
           'GUEST_CART_SESSION_TTL_SECONDS',
         ),
       }),
+    },
+    {
+      provide: CartLifecyclePolicy,
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService): CartLifecyclePolicy =>
+        new CartLifecyclePolicy({
+          abandonmentAfterSeconds: configService.getOrThrow<number>(
+            'CART_ABANDONMENT_TTL_SECONDS',
+          ),
+          expirationAfterSeconds: configService.getOrThrow<number>(
+            'CART_INACTIVITY_TTL_SECONDS',
+          ),
+        }),
     },
   ],
   exports: [],

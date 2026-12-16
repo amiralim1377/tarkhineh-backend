@@ -33,6 +33,10 @@ export class MenuContextCartMenuReadAdapter implements CartMenuReadPort {
   async findOfferingsByIds(
     branchMenuItemIds: readonly string[],
   ): Promise<ReadonlyMap<string, CartMenuOffering>> {
+    if (branchMenuItemIds.length === 0) {
+      return new Map();
+    }
+
     const items = await this.lookup.findByIds(branchMenuItemIds);
     const map = new Map<string, CartMenuOffering>();
 

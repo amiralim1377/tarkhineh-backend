@@ -4,7 +4,7 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import { ActiveCartAlreadyExistsError } from '../../application/errors/active-cart-already-exists.error.js';
 import { CartConcurrencyConflictError } from '../../application/errors/cart-concurrency-conflict.error.js';
-import type { CartRepository } from '../../application/ports/cart.repository.js';
+import type { CartRepository } from '../../application/ports/cart.repository.port.js';
 import type { Cart } from '../../domain/entities/cart.js';
 import type { CartOwner } from '../../domain/types/cart-owner.type.js';
 import {
@@ -19,48 +19,6 @@ const CART_INCLUDE = {
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   },
 } satisfies Prisma.CartInclude;
-
-function isSerializationConflict(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2034'
-  );
-}
-
-function isActiveCartUniqueViolation(error: unknown): boolean {
-  if (
-    !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-    error.code !== 'P2002'
-  ) {
-    return false;
-  }
-
-  const target = error.meta?.target;
-  const normalizedTarget = (
-    Array.isArray(target)
-      ? target.join('_')
-      : typeof target === 'string'
-        ? target
-        : ''
-  ).toLowerCase();
-
-  const driverAdapterError = error.meta?.driverAdapterError as
-    | { cause?: { constraint?: { index?: string } } }
-    | undefined;
-  const constraintIndex = (
-    driverAdapterError?.cause?.constraint?.index ?? ''
-  ).toLowerCase();
-
-  const message = error.message.toLowerCase();
-  const haystack = `${normalizedTarget} ${constraintIndex} ${message}`;
-
-  return (
-    haystack.includes('customerid') ||
-    haystack.includes('guestid') ||
-    haystack.includes('cart_customerid_key') ||
-    haystack.includes('cart_guestid_key')
-  );
-}
 
 @Injectable()
 export class PrismaCartRepository implements CartRepository {
@@ -84,7 +42,7 @@ export class PrismaCartRepository implements CartRepository {
         include: CART_INCLUDE,
       });
     } catch (error) {
-      if (isSerializationConflict(error)) {
+      if (this.isSerializationConflict(error)) {
         throw error;
       }
 
@@ -120,7 +78,7 @@ export class PrismaCartRepository implements CartRepository {
         include: CART_INCLUDE,
       });
     } catch (error) {
-      if (isSerializationConflict(error)) {
+      if (this.isSerializationConflict(error)) {
         throw error;
       }
 
@@ -132,6 +90,81 @@ export class PrismaCartRepository implements CartRepository {
     }
 
     return PrismaCartMapper.toDomain(record);
+  }
+
+  async findCartsEligibleForAbandonment(
+    abandonmentBefore: Date,
+    expirationBefore: Date,
+    limit: number,
+  ): Promise<string[]> {
+    this.validateBatchLimit(limit);
+    this.validateDate(abandonmentBefore, 'abandonmentBefore');
+    this.validateDate(expirationBefore, 'expirationBefore');
+
+    if (expirationBefore.getTime() >= abandonmentBefore.getTime()) {
+      throw new RangeError(
+        'Expiration cutoff must be earlier than abandonment cutoff.',
+      );
+    }
+
+    try {
+      const carts = await this.prisma.cart.findMany({
+        where: {
+          status: 'ACTIVE',
+          lastActivityAt: {
+            lte: abandonmentBefore,
+            gt: expirationBefore,
+          },
+        },
+        orderBy: [{ lastActivityAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+        select: {
+          id: true,
+        },
+      });
+
+      return carts.map((cart) => cart.id);
+    } catch (error) {
+      if (this.isSerializationConflict(error)) {
+        throw error;
+      }
+
+      throw normalizePrismaError(error);
+    }
+  }
+
+  async findCartsEligibleForExpiration(
+    expirationBefore: Date,
+    limit: number,
+  ): Promise<string[]> {
+    this.validateBatchLimit(limit);
+    this.validateDate(expirationBefore, 'expirationBefore');
+
+    try {
+      const carts = await this.prisma.cart.findMany({
+        where: {
+          status: {
+            in: ['ACTIVE', 'ABANDONED'],
+          },
+          lastActivityAt: {
+            lte: expirationBefore,
+          },
+        },
+        orderBy: [{ lastActivityAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+        select: {
+          id: true,
+        },
+      });
+
+      return carts.map((cart) => cart.id);
+    } catch (error) {
+      if (this.isSerializationConflict(error)) {
+        throw error;
+      }
+
+      throw normalizePrismaError(error);
+    }
   }
 
   async save(cart: Cart): Promise<void> {
@@ -153,11 +186,11 @@ export class PrismaCartRepository implements CartRepository {
         },
       });
     } catch (error) {
-      if (isSerializationConflict(error)) {
+      if (this.isSerializationConflict(error)) {
         throw error;
       }
 
-      if (isActiveCartUniqueViolation(error)) {
+      if (this.isActiveCartUniqueViolation(error)) {
         throw new ActiveCartAlreadyExistsError(cart.owner.type);
       }
 
@@ -236,16 +269,69 @@ export class PrismaCartRepository implements CartRepository {
     } catch (error) {
       if (
         error instanceof CartConcurrencyConflictError ||
-        isSerializationConflict(error)
+        this.isSerializationConflict(error)
       ) {
         throw error;
       }
 
-      if (isActiveCartUniqueViolation(error)) {
+      if (this.isActiveCartUniqueViolation(error)) {
         throw new ActiveCartAlreadyExistsError(cart.owner.type);
       }
 
       throw normalizePrismaError(error);
+    }
+  }
+
+  private isSerializationConflict(error: unknown): boolean {
+    return (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2034'
+    );
+  }
+
+  private isActiveCartUniqueViolation(error: unknown): boolean {
+    if (
+      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+      error.code !== 'P2002'
+    ) {
+      return false;
+    }
+
+    const target = error.meta?.target;
+    const normalizedTarget = (
+      Array.isArray(target)
+        ? target.join('_')
+        : typeof target === 'string'
+          ? target
+          : ''
+    ).toLowerCase();
+
+    const driverAdapterError = error.meta?.driverAdapterError as
+      { cause?: { constraint?: { index?: string } } } | undefined;
+    const constraintIndex = (
+      driverAdapterError?.cause?.constraint?.index ?? ''
+    ).toLowerCase();
+
+    const message = error.message.toLowerCase();
+    const haystack = `${normalizedTarget} ${constraintIndex} ${message}`;
+
+    return (
+      haystack.includes('customerid') ||
+      haystack.includes('guestid') ||
+      haystack.includes('cart_customerid_key') ||
+      haystack.includes('cart_guestid_key')
+    );
+  }
+
+  private validateBatchLimit(limit: number): void {
+    if (!Number.isSafeInteger(limit) || limit <= 0) {
+      throw new RangeError('Limit must be a positive safe integer.');
+    }
+  }
+
+  private validateDate(date: Date, field: string): void {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+      throw new TypeError(`${field} must be a valid date.`);
     }
   }
 }

@@ -5,14 +5,14 @@ import {
   type Clock,
 } from '../../../../../shared/application/ports/clock.port.js';
 import {
-  CART_UNIT_OF_WORK,
+  CART_UNIT_OF_WORK_PORT,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
-import type { CartReadModel } from '../../queries/cart.read-model.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { ClearCartCommand } from './clear-cart.command.js';
 import { toCartOwner } from '../../converters/cart-owner.converter.js';
 import { GuestCartSessionInvalidError } from '../../errors/guest-cart-session-invalid.error.js';
+import type { CartReadModel } from '../../read-models/cart.read-model.js';
 
 @CommandHandler(ClearCartCommand)
 export class ClearCartHandler implements ICommandHandler<
@@ -20,7 +20,7 @@ export class ClearCartHandler implements ICommandHandler<
   CartReadModel
 > {
   constructor(
-    @Inject(CART_UNIT_OF_WORK)
+    @Inject(CART_UNIT_OF_WORK_PORT)
     private readonly unitOfWork: CartUnitOfWork,
     @Inject(CLOCK)
     private readonly clock: Clock,

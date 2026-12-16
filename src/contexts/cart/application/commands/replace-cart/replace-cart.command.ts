@@ -1,4 +1,4 @@
-import type { CartReadModel } from '../../queries/cart.read-model.js';
+import type { CartReadModel } from '../../read-models/cart.read-model.js';
 
 export type CartReplacementStrategy = 'KEEP_CUSTOMER' | 'USE_GUEST';
 

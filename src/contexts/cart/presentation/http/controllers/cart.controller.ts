@@ -50,7 +50,6 @@ import {
   ReplaceCartCommand,
   type ReplaceCartResult,
 } from '../../../application/commands/replace-cart/replace-cart.command.js';
-import type { CartReadModel } from '../../../application/queries/cart.read-model.js';
 import { GetActiveCartQuery } from '../../../application/queries/get-active-cart/get-active-cart.query.js';
 import { CartActorResolver } from '../auth/cart-actor.resolver.js';
 import { AddCartItemDto } from '../dto/add-cart-item.dto.js';
@@ -61,6 +60,7 @@ import { ClaimGuestCartResponseDto } from '../dto/claim-guest-cart-response.dto.
 import { MergeGuestCartResponseDto } from '../dto/merge-guest-cart-response.dto.js';
 import { ReplaceCartResponseDto } from '../dto/replace-cart-response.dto.js';
 import { ReplaceCartDto } from '../dto/replace-cart.dto.js';
+import type { CartReadModel } from '../../../application/read-models/cart.read-model.js';
 
 @ApiTags('Cart')
 @Controller('cart')

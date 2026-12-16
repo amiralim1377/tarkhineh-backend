@@ -1,12 +1,7 @@
-export const GUEST_CART_SESSION_REPOSITORY = Symbol(
-  'GUEST_CART_SESSION_REPOSITORY',
+import type { GuestCartSessionRevocationReason } from '../types/guest-cart-session-revocation-reason.type.js';
+export const GUEST_CART_SESSION_REPOSITORY_PORT = Symbol(
+  'GUEST_CART_SESSION_REPOSITORY_PORT',
 );
-
-export type GuestCartSessionRevocationReason =
-  | 'CLAIMED'
-  | 'MERGED'
-  | 'REPLACED'
-  | 'EXPIRED';
 
 export interface GuestCartSessionRecord {
   readonly id: string;

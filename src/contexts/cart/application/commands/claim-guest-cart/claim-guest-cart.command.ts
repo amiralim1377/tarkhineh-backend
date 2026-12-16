@@ -1,5 +1,5 @@
-import type { CartReadModel } from '../../queries/cart.read-model.js';
-import type { GuestCartTransferOutcome } from '../../services/guest-cart-transfer.helper.js';
+import type { CartReadModel } from '../../read-models/cart.read-model.js';
+import type { GuestCartTransferOutcome } from '../../types/guest-cart-transfer-outcome.type.js';
 
 export interface ClaimGuestCartCommandInput {
   readonly customerId: string;
