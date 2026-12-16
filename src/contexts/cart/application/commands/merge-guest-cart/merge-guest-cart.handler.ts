@@ -18,6 +18,7 @@ import {
   type MergeGuestCartResult,
 } from './merge-guest-cart.command.js';
 import { GuestCartTransferService } from '../../services/guest-cart-transfer.service.js';
+import { GuestCartMergeTargetCartNotFoundError } from '../../errors/guest-cart-merge-target-cart-not-found.error.js';
 
 @CommandHandler(MergeGuestCartCommand)
 export class MergeGuestCartHandler implements ICommandHandler<
@@ -52,7 +53,7 @@ export class MergeGuestCartHandler implements ICommandHandler<
     );
 
     if (!txResult.cart || txResult.outcome === 'NO_GUEST_CART') {
-      throw new Error('Guest cart merge returned no target cart.');
+      throw new GuestCartMergeTargetCartNotFoundError();
     }
 
     const cartReadModel = await this.assembler.assemble(txResult.cart);
