@@ -72,6 +72,7 @@ export class GuestCartTransferService {
     }
 
     // Claim the guest cart when the customer has no active cart.
+    // In this case, a new cart is not created; the same guest cart belongs to the customer.
     if (!customerCart) {
       guestCart.claimByCustomer(customerId);
 
@@ -114,7 +115,7 @@ export class GuestCartTransferService {
       cart: customerCart,
     };
   }
-
+  // Creating a standard result when the guest cart does not exist
   private createNoGuestCartResult(
     customerCart: Cart | null,
   ): TransferGuestCartResult {
@@ -124,6 +125,7 @@ export class GuestCartTransferService {
     };
   }
 
+  // Checking the compatibility of branches
   private assertCartBranchesCompatible(
     customerCart: Cart,
     guestCart: Cart,
