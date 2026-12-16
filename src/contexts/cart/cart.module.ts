@@ -33,6 +33,10 @@ import { PrismaGuestCartSessionRepository } from './infrastructure/persistence/p
 import { CartActorResolver } from './presentation/http/auth/cart-actor.resolver.js';
 import { CartController } from './presentation/http/controllers/cart.controller.js';
 import { GuestCartTransferService } from './application/services/guest-cart-transfer.service.js';
+import {
+  CART_INACTIVITY_POLICY,
+  type CartInactivityPolicy,
+} from './application/ports/cart-inactivity.policy.js';
 
 @Module({
   imports: [
@@ -91,6 +95,15 @@ import { GuestCartTransferService } from './application/services/guest-cart-tran
       useFactory: (configService: ConfigService): GuestCartSessionPolicy => ({
         ttlSeconds: configService.getOrThrow<number>(
           'GUEST_CART_SESSION_TTL_SECONDS',
+        ),
+      }),
+    },
+    {
+      provide: CART_INACTIVITY_POLICY,
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService): CartInactivityPolicy => ({
+        ttlSeconds: configService.getOrThrow<number>(
+          'CART_INACTIVITY_TTL_SECONDS',
         ),
       }),
     },

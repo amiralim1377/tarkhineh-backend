@@ -10,4 +10,9 @@ export interface CartRepository {
   save(cart: Cart): Promise<void>;
 
   update(cart: Cart): Promise<void>;
+
+  findInactiveActiveCarts(
+    inactiveBefore: Date,
+    limit: number,
+  ): Promise<string[]>;
 }

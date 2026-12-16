@@ -92,6 +92,39 @@ export class PrismaCartRepository implements CartRepository {
     return PrismaCartMapper.toDomain(record);
   }
 
+  async findInactiveActiveCarts(
+    inactiveBefore: Date,
+    limit: number,
+  ): Promise<string[]> {
+    if (!Number.isSafeInteger(limit) || limit <= 0) {
+      throw new RangeError('Limit must be a positive safe integer.');
+    }
+
+    try {
+      const carts = await this.prisma.cart.findMany({
+        where: {
+          status: 'ACTIVE',
+          lastActivityAt: {
+            lt: inactiveBefore,
+          },
+        },
+        orderBy: [{ lastActivityAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+        select: {
+          id: true,
+        },
+      });
+
+      return carts.map((cart) => cart.id);
+    } catch (error) {
+      if (this.isSerializationConflict(error)) {
+        throw error;
+      }
+
+      throw normalizePrismaError(error);
+    }
+  }
+
   async save(cart: Cart): Promise<void> {
     const data = PrismaCartMapper.toPersistence(cart);
 
