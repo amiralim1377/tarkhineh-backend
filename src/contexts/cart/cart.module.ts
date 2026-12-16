@@ -21,7 +21,7 @@ import {
   GUEST_CART_SESSION_POLICY,
   type GuestCartSessionPolicy,
 } from './application/ports/guest-cart-session-policy.port.js';
-import { GUEST_CART_SESSION_REPOSITORY } from './application/ports/guest-cart-session.repository.js';
+import { GUEST_CART_SESSION_REPOSITORY_PORT } from './application/ports/guest-cart-session.repository.port.js';
 import { GetActiveCartHandler } from './application/queries/get-active-cart/get-active-cart.handler.js';
 import { GetCartByIdHandler } from './application/queries/get-cart-by-id/get-cart-by-id.handler.js';
 import { CartReadModelAssembler } from './application/services/cart-read-model.assembler.js';
@@ -72,7 +72,7 @@ import { CartController } from './presentation/http/controllers/cart.controller.
       useClass: PrismaCartRepository,
     },
     {
-      provide: GUEST_CART_SESSION_REPOSITORY,
+      provide: GUEST_CART_SESSION_REPOSITORY_PORT,
       useClass: PrismaGuestCartSessionRepository,
     },
     {

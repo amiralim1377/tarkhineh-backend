@@ -11,7 +11,7 @@ import {
 import {
   GUEST_CART_SESSION_REPOSITORY,
   type GuestCartSessionRepository,
-} from '../../ports/guest-cart-session.repository.js';
+} from '../../ports/guest-cart-session.repository.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import type { CartReadModel } from '../cart.read-model.js';
 import { GetActiveCartQuery } from './get-active-cart.query.js';

@@ -7,7 +7,7 @@ import { CartBranchConflictResolutionRequiredError } from '../../errors/cart-bra
 import type { CartMenuReadPort } from '../../ports/cart-menu-read.port.js';
 import type { CartUnitOfWork } from '../../ports/cart-unit-of-work.port.js';
 import type { CartRepository } from '../../ports/cart.repository.port.js';
-import type { GuestCartSessionRepository } from '../../ports/guest-cart-session.repository.js';
+import type { GuestCartSessionRepository } from '../../ports/guest-cart-session.repository.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { ClaimGuestCartCommand } from '../claim-guest-cart/claim-guest-cart.command.js';
 import { ClaimGuestCartHandler } from '../claim-guest-cart/claim-guest-cart.handler.js';

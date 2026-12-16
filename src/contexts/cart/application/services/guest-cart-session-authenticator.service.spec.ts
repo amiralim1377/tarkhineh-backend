@@ -7,7 +7,7 @@ import { GuestCartSessionInvalidError } from '../errors/guest-cart-session-inval
 import type {
   GuestCartSessionRecord,
   GuestCartSessionRepository,
-} from '../ports/guest-cart-session.repository.js';
+} from '../ports/guest-cart-session.repository.port.js';
 import { GuestCartSessionAuthenticator } from './guest-cart-session-authenticator.service.js';
 
 const VALID_SESSION_TOKEN = 'A'.repeat(43);

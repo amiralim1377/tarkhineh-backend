@@ -6,7 +6,7 @@ import {
 } from '../../../../identity-access/presentation/http/auth/contracts/authentication-strategy.js';
 import { AuthType } from '../../../../identity-access/presentation/http/auth/contracts/auth-type.enum.js';
 import { ACCESS_TOKEN_COOKIE_NAME } from '../../../../identity-access/presentation/http/auth/strategies/cookie-jwt.strategy.js';
-import type { GuestCartSessionRecord } from '../../../application/ports/guest-cart-session.repository.js';
+import type { GuestCartSessionRecord } from '../../../application/ports/guest-cart-session.repository.port.js';
 import type { IssuedGuestCartSession } from '../../../application/queries/cart.read-model.js';
 import { GuestCartSessionAuthenticator } from '../../../application/services/guest-cart-session-authenticator.service.js';
 import {

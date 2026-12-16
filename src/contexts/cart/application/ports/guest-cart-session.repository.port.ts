@@ -1,12 +1,9 @@
-export const GUEST_CART_SESSION_REPOSITORY = Symbol(
-  'GUEST_CART_SESSION_REPOSITORY',
+export const GUEST_CART_SESSION_REPOSITORY_PORT = Symbol(
+  'GUEST_CART_SESSION_REPOSITORY_PORT',
 );
 
 export type GuestCartSessionRevocationReason =
-  | 'CLAIMED'
-  | 'MERGED'
-  | 'REPLACED'
-  | 'EXPIRED';
+  'CLAIMED' | 'MERGED' | 'REPLACED' | 'EXPIRED';
 
 export interface GuestCartSessionRecord {
   readonly id: string;

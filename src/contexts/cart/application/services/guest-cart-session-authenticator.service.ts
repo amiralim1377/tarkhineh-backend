@@ -18,7 +18,7 @@ import {
   GUEST_CART_SESSION_REPOSITORY,
   type GuestCartSessionRecord,
   type GuestCartSessionRepository,
-} from '../ports/guest-cart-session.repository.js';
+} from '../ports/guest-cart-session.repository.port.js';
 import type { IssuedGuestCartSession } from '../queries/cart.read-model.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -73,7 +73,10 @@ export class GuestCartSessionAuthenticator {
 
     const now = this.clock.now();
 
-    if (session.revokedAt !== null || session.expiresAt.getTime() <= now.getTime()) {
+    if (
+      session.revokedAt !== null ||
+      session.expiresAt.getTime() <= now.getTime()
+    ) {
       throw new GuestCartSessionInvalidError();
     }
 

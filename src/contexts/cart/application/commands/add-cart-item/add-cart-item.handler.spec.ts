@@ -14,7 +14,7 @@ import type {
   CartUnitOfWorkContext,
 } from '../../ports/cart-unit-of-work.port.js';
 import type { CartRepository } from '../../ports/cart.repository.port.js';
-import type { GuestCartSessionRepository } from '../../ports/guest-cart-session.repository.js';
+import type { GuestCartSessionRepository } from '../../ports/guest-cart-session.repository.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { GuestCartSessionAuthenticator } from '../../services/guest-cart-session-authenticator.service.js';
 import { AddCartItemCommand } from './add-cart-item.command.js';
