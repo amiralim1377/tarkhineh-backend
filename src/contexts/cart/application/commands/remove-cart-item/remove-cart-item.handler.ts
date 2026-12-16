@@ -10,10 +10,10 @@ import {
   CART_UNIT_OF_WORK_PORT,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
-import type { CartReadModel } from '../../queries/cart.read-model.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { RemoveCartItemCommand } from './remove-cart-item.command.js';
 import { toCartOwner } from '../../converters/cart-owner.converter.js';
+import type { CartReadModel } from '../../read-models/cart.read-model.js';
 
 @CommandHandler(RemoveCartItemCommand)
 export class RemoveCartItemHandler implements ICommandHandler<

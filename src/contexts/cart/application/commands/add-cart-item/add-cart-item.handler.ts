@@ -52,7 +52,7 @@ export class AddCartItemHandler implements ICommandHandler<
     CartQuantity.create(quantity);
 
     const offering = await this.menuReadPort.findOfferingById(branchMenuItemId);
-    const validatedOffering = this.assembler.assertOrderableOffering(
+    const validatedOffering = this.assembler.assertOfferingCanBeOrdered(
       offering,
       branchMenuItemId,
       branchId,

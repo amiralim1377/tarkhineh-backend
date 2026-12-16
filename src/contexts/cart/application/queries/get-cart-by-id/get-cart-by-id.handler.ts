@@ -7,8 +7,8 @@ import {
   type CartRepository,
 } from '../../ports/cart.repository.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
-import type { CartReadModel } from '../cart.read-model.js';
 import { GetCartByIdQuery } from './get-cart-by-id.query.js';
+import type { CartReadModel } from '../../read-models/cart.read-model.js';
 
 @QueryHandler(GetCartByIdQuery)
 export class GetCartByIdHandler implements IQueryHandler<

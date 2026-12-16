@@ -16,10 +16,10 @@ import {
   CART_UNIT_OF_WORK_PORT,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
-import type { CartReadModel } from '../../queries/cart.read-model.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { ChangeCartItemQuantityCommand } from './change-cart-item-quantity.command.js';
 import { toCartOwner } from '../../converters/cart-owner.converter.js';
+import type { CartReadModel } from '../../read-models/cart.read-model.js';
 
 @CommandHandler(ChangeCartItemQuantityCommand)
 export class ChangeCartItemQuantityHandler implements ICommandHandler<
@@ -65,7 +65,7 @@ export class ChangeCartItemQuantityHandler implements ICommandHandler<
           const offering = await this.menuReadPort.findOfferingById(
             existingItem.branchMenuItemId,
           );
-          this.assembler.assertOrderableOffering(
+          this.assembler.assertOfferingCanBeOrdered(
             offering,
             existingItem.branchMenuItemId,
           );

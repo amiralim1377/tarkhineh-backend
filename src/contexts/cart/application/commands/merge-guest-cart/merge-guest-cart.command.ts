@@ -1,4 +1,4 @@
-import type { CartReadModel } from '../../queries/cart.read-model.js';
+import type { CartReadModel } from '../../read-models/cart.read-model.js';
 import type { GuestCartTransferOutcome } from '../../services/guest-cart-transfer.helper.js';
 
 export interface MergeGuestCartCommandInput {

@@ -13,9 +13,9 @@ import {
   type GuestCartSessionRepository,
 } from '../../ports/guest-cart-session.repository.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
-import type { CartReadModel } from '../cart.read-model.js';
 import { GetActiveCartQuery } from './get-active-cart.query.js';
 import { toCartOwner } from '../../converters/cart-owner.converter.js';
+import type { CartReadModel } from '../../read-models/cart.read-model.js';
 
 @QueryHandler(GetActiveCartQuery)
 export class GetActiveCartHandler implements IQueryHandler<

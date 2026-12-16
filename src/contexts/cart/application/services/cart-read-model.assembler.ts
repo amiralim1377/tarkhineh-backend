@@ -42,7 +42,7 @@ export class CartReadModelAssembler {
     };
   }
 
-  assertOrderableOffering(
+  assertOfferingCanBeOrdered(
     offering: CartMenuOffering | null,
     branchMenuItemId: string,
     expectedBranchId?: string,
