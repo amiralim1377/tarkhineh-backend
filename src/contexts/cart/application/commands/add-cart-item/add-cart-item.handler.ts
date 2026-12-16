@@ -18,7 +18,6 @@ import {
   CART_UNIT_OF_WORK_PORT,
   type CartUnitOfWork,
 } from '../../ports/cart-unit-of-work.port.js';
-import type { IssuedGuestCartSession } from '../../queries/cart.read-model.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
 import { GuestCartSessionAuthenticator } from '../../services/guest-cart-session-authenticator.service.js';
 import {
@@ -27,6 +26,7 @@ import {
 } from './add-cart-item.command.js';
 import { toCartOwner } from '../../converters/cart-owner.converter.js';
 import { CartOwnerType } from '../../../domain/enums/cart-owner-type.enum.js';
+import type { IssuedGuestCartSession } from '../../types/issued-guest-cart-session.type.js';
 
 @CommandHandler(AddCartItemCommand)
 export class AddCartItemHandler implements ICommandHandler<
