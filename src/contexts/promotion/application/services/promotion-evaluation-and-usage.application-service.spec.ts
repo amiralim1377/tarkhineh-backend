@@ -57,15 +57,30 @@ describe('PromotionEvaluationApplicationService & CouponUsageApplicationService'
       findPage: vi.fn(),
     };
     const couponUsageRepo: CouponUsageRepository = {
+      countActiveTotalUsageForCoupons: vi.fn().mockResolvedValue(new Map()),
       countActiveCustomerUsageForCoupons: vi.fn().mockResolvedValue(new Map()),
+      countActiveTotalUsageForPromotions: vi.fn().mockResolvedValue(new Map()),
       countActiveCustomerUsageForPromotions: vi
         .fn()
         .mockResolvedValue(new Map()),
+      reserveUsagesAtomically: vi.fn().mockResolvedValue({
+        promotionUsages: [],
+        couponUsages: [],
+      }),
       reserveCouponsAtomically: vi.fn().mockResolvedValue([]),
       confirmRedemptionsAtomically: vi.fn().mockResolvedValue([]),
+      confirmAllRedemptionsAtomically: vi.fn().mockResolvedValue({
+        promotionUsages: [],
+        couponUsages: [],
+      }),
       releaseReservationsAtomically: vi.fn().mockResolvedValue([]),
+      releaseAllReservationsAtomically: vi.fn().mockResolvedValue({
+        promotionUsages: [],
+        couponUsages: [],
+      }),
       expireStaleReservations: vi.fn().mockResolvedValue(0),
       findSummaryByCouponId: vi.fn(),
+      findSummaryByPromotionId: vi.fn(),
       findRecordsPageByCouponId: vi.fn(),
     };
     const menuReadPort: PromotionMenuReadPort = {
@@ -88,8 +103,6 @@ describe('PromotionEvaluationApplicationService & CouponUsageApplicationService'
       findBranchMenuItemsByIds: vi.fn().mockResolvedValue(new Map()),
       findMenuCategoriesByIds: vi.fn().mockResolvedValue(new Map()),
       findBranchMenuCategoriesByIds: vi.fn().mockResolvedValue(new Map()),
-      findPublicBranchOfferingsByIds: vi.fn().mockResolvedValue(new Map()),
-      findBranchSummary: vi.fn().mockResolvedValue(null),
     };
 
     return {
@@ -263,5 +276,140 @@ describe('PromotionEvaluationApplicationService & CouponUsageApplicationService'
       );
     }
     expect(deps.couponUsageRepo.reserveCouponsAtomically).not.toHaveBeenCalled();
+  });
+
+  it('uses authoritative active ledger counts rather than stale reservedCount during evaluation', async () => {
+    const deps = createDeps();
+    const limitedAutoPromo = Promotion.create({
+      id: 'p-limited-auto',
+      organizationId: 'org-1',
+      ownerType: PROMOTION_OWNER_TYPE.ORGANIZATION,
+      name: 'Limited Auto',
+      scopeType: EXECUTION_SCOPE_TYPE.ALL_ORGANIZATION_BRANCHES,
+      startsAt: start,
+      endsAt: end,
+      status: 'ENABLED',
+      activationMode: PROMOTION_ACTIVATION_MODE.AUTOMATIC,
+      targetType: DISCOUNT_TARGET_TYPE.ORDER,
+      effectType: DISCOUNT_EFFECT_TYPE.PERCENTAGE,
+      percentageBps: 1500,
+      maxTotalApplications: 1,
+      reservedCount: 1, // stale cached counter still 1 before cleanup runs
+      stackingMode: STACKING_MODE.COMBINABLE,
+      now: start,
+    });
+
+    vi.mocked(
+      deps.promotionRepo.findActiveAutomaticCandidatesForBranch,
+    ).mockResolvedValue([limitedAutoPromo]);
+    // Ledger reports 0 active non-expired rows
+    vi.mocked(
+      deps.couponUsageRepo.countActiveTotalUsageForPromotions,
+    ).mockResolvedValue(new Map([['p-limited-auto', 0]]));
+
+    const evalService = new PromotionEvaluationApplicationService(
+      deps.promotionRepo,
+      deps.campaignRepo,
+      deps.couponRepo,
+      deps.couponUsageRepo,
+      deps.menuReadPort,
+      clock,
+    );
+
+    const availableResult = await evalService.evaluatePromotions({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      fulfillmentType: 'DELIVERY',
+      customerId: 'cust-1',
+      itemsSubtotalInToman: 500_000,
+      lines: [
+        {
+          branchMenuItemId: 'bmi-1',
+          menuItemId: 'mi-1',
+          quantity: 1,
+          isOrderable: true,
+        },
+      ],
+    });
+    expect(availableResult.instructions.map((i) => i.promotionId)).toEqual([
+      'p-limited-auto',
+    ]);
+
+    // When ledger reports 1 active usage, promotion is rejected
+    vi.mocked(
+      deps.couponUsageRepo.countActiveTotalUsageForPromotions,
+    ).mockResolvedValue(new Map([['p-limited-auto', 1]]));
+
+    const exhaustedResult = await evalService.evaluatePromotions({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      fulfillmentType: 'DELIVERY',
+      customerId: 'cust-1',
+      itemsSubtotalInToman: 500_000,
+      lines: [
+        {
+          branchMenuItemId: 'bmi-1',
+          menuItemId: 'mi-1',
+          quantity: 1,
+          isOrderable: true,
+        },
+      ],
+    });
+    expect(exhaustedResult.instructions).toEqual([]);
+  });
+
+  it('delegates mixed AUTOMATIC + COUPON reservations atomically through reservePromotionUsages', async () => {
+    const deps = createDeps();
+    const usageService = new CouponUsageApplicationService(
+      deps.couponRepo,
+      deps.promotionRepo,
+      deps.campaignRepo,
+      deps.couponUsageRepo,
+      clock,
+      logger,
+    );
+
+    await usageService.reservePromotionUsages({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      customerId: 'cust-1',
+      reservationKey: 'price-quote:q-mix',
+      referenceType: 'PRICE_QUOTE',
+      referenceId: 'q-mix',
+      applications: [
+        {
+          promotionId: 'p-auto',
+          activationChannel: 'AUTOMATIC',
+          couponCode: null,
+          discountAmountInToman: 10_000,
+        },
+        {
+          promotionId: 'p-coupon',
+          activationChannel: 'COUPON',
+          couponCode: ' save10 ',
+          discountAmountInToman: 20_000,
+        },
+      ],
+    });
+
+    expect(deps.couponUsageRepo.reserveUsagesAtomically).toHaveBeenCalledTimes(
+      1,
+    );
+    const reserveArg = vi.mocked(deps.couponUsageRepo.reserveUsagesAtomically)
+      .mock.calls[0][0];
+    expect(reserveArg.applications).toEqual([
+      expect.objectContaining({
+        promotionId: 'p-auto',
+        activationChannel: 'AUTOMATIC',
+        normalizedCouponCode: null,
+        discountAmountInToman: 10_000,
+      }),
+      expect.objectContaining({
+        promotionId: 'p-coupon',
+        activationChannel: 'COUPON',
+        normalizedCouponCode: 'SAVE10',
+        discountAmountInToman: 20_000,
+      }),
+    ]);
   });
 });

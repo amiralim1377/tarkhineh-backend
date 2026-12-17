@@ -35,15 +35,6 @@ export interface PromotionBranchMenuCategoryRef {
   readonly menuCategoryId: string;
 }
 
-export interface PromotionPublicBranchOffering {
-  readonly branchMenuItemId: string;
-  readonly menuItemId: string;
-  readonly organizationId: string;
-  readonly branchId: string;
-  readonly isOrderable: boolean;
-  readonly effectivePriceInToman: number;
-}
-
 export interface PromotionMenuReadPort {
   findBranchMenuItemCategories(
     branchId: string,
@@ -69,12 +60,4 @@ export interface PromotionMenuReadPort {
     organizationId: string,
     ids: readonly string[],
   ): Promise<ReadonlyMap<string, PromotionBranchMenuCategoryRef>>;
-
-  findPublicBranchOfferingsByIds(
-    branchMenuItemIds: readonly string[],
-  ): Promise<ReadonlyMap<string, PromotionPublicBranchOffering>>;
-
-  findBranchSummary(
-    branchId: string,
-  ): Promise<{ readonly branchId: string; readonly organizationId: string } | null>;
 }

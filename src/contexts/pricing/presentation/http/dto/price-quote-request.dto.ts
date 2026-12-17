@@ -91,7 +91,7 @@ export class IssuePriceQuoteDto {
     example: 'ORDER_CHECKOUT',
   })
   @IsOptional()
-  @IsIn([QUOTE_PURPOSE.ORDER_CHECKOUT, QUOTE_PURPOSE.MANUAL_QUOTE])
+  @IsIn([QUOTE_PURPOSE.ORDER_CHECKOUT])
   purpose?: QuotePurpose;
 
   @ApiPropertyOptional({

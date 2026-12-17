@@ -9,6 +9,10 @@ import { QUOTE_PURPOSE } from '../types/quote-purpose.type.js';
 import { ROUNDING_MODE } from '../types/rounding-mode.type.js';
 import { TAX_CALCULATION_BASIS } from '../types/tax-calculation-basis.type.js';
 import { Money } from '../value-objects/money.vo.js';
+import {
+  AppliedPromotionSnapshot,
+  PromotionLineAllocationSnapshot,
+} from '../value-objects/applied-promotion-snapshot.vo.js';
 import { PriceBreakdown } from '../value-objects/price-breakdown.vo.js';
 import { PricedLineItem } from '../value-objects/priced-line-item.vo.js';
 import { PricingQuantity } from '../value-objects/pricing-quantity.vo.js';
@@ -173,5 +177,121 @@ describe('PriceQuote & PriceBreakdown invariants', () => {
       status: PRICE_QUOTE_STATUS.CALCULATED,
     });
     expect(previewQuote.isPolicyConfigured).toBe(false);
+  });
+
+  it('enforces usageReservationKey on ISSUED ORDER_CHECKOUT with promotions, forbids MANUAL_QUOTE promotions, and enforces idempotency pair', () => {
+    const resolvedPrice = EffectivePriceResolutionPolicy.resolve({
+      basePriceInToman: 200_000,
+      priceOverrideInToman: null,
+    });
+    const subtotal = Money.fromToman(200_000);
+    const discount = Money.fromToman(20_000);
+    const discountedSubtotal = Money.fromToman(180_000);
+    const zero = Money.zero();
+    const discountedLine = PricedLineItem.create({
+      branchMenuItemId: 'bmi-1',
+      menuItemId: 'mi-1',
+      quantity: PricingQuantity.create(1),
+      resolvedPrice,
+      lineTotal: subtotal,
+      lineDiscountTotal: discount,
+      orderDiscountAllocated: zero,
+      totalDiscount: discount,
+      discountedLineTotal: discountedSubtotal,
+      isOrderable: true,
+      includedInSubtotal: true,
+      unavailableReason: null,
+    });
+    const promoSnap = AppliedPromotionSnapshot.create({
+      promotionId: 'promo-1',
+      promotionName: 'Promo 10%',
+      promotionVersion: 1,
+      campaignId: null,
+      campaignName: null,
+      activationSource: 'COUPON',
+      couponId: 'c-1',
+      couponCode: 'SAVE10',
+      targetType: 'PRODUCT',
+      effectType: 'PERCENTAGE',
+      percentageBps: 1000,
+      fixedAmountInToman: null,
+      applicationBasis: null,
+      maxDiscountAmountInToman: null,
+      priority: 100,
+      stackingMode: 'COMBINABLE',
+      exclusivityGroup: null,
+      discountAmount: discount,
+      lineAllocations: [
+        PromotionLineAllocationSnapshot.create({
+          branchMenuItemId: 'bmi-1',
+          allocatedDiscount: discount,
+        }),
+      ],
+    });
+    const breakdown = PriceBreakdown.create({
+      currency: PRICING_CURRENCY.TOMAN,
+      itemsSubtotal: subtotal,
+      lineDiscountsTotal: discount,
+      orderDiscountsTotal: zero,
+      discountsTotal: discount,
+      discountedItemsSubtotal: discountedSubtotal,
+      appliedPromotions: [promoSnap],
+      charges: [],
+      chargesTotal: zero,
+      taxSummary: TaxSummary.create({
+        taxRate: TaxRate.zero(),
+        basis: TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL,
+        roundingMode: ROUNDING_MODE.HALF_UP,
+        taxableAmount: discountedSubtotal,
+        taxAmount: zero,
+      }),
+      finalTotal: discountedSubtotal,
+      orderableItemsCount: 1,
+      unavailableItemsCount: 0,
+      totalQuantity: 1,
+    });
+
+    expect(() =>
+      PriceQuote.create({
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        isPolicyConfigured: true,
+        purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
+        fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+        lines: [discountedLine],
+        breakdown,
+        status: PRICE_QUOTE_STATUS.ISSUED,
+      }),
+    ).toThrow(InvalidPricingDataError);
+
+    expect(() =>
+      PriceQuote.create({
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        isPolicyConfigured: true,
+        purpose: QUOTE_PURPOSE.MANUAL_QUOTE,
+        fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+        usageReservationKey: 'manual-key',
+        lines: [discountedLine],
+        breakdown,
+        status: PRICE_QUOTE_STATUS.ISSUED,
+      }),
+    ).toThrow(InvalidPricingDataError);
+
+    expect(() =>
+      PriceQuote.create({
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        isPolicyConfigured: true,
+        purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
+        fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+        usageReservationKey: 'res-1',
+        idempotencyKey: 'idem-only',
+        requestFingerprint: null,
+        lines: [discountedLine],
+        breakdown,
+        status: PRICE_QUOTE_STATUS.ISSUED,
+      }),
+    ).toThrow(InvalidPricingDataError);
   });
 });

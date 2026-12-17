@@ -40,11 +40,18 @@ export interface EvaluatePricingPromotionsResult {
   readonly couponOutcomes: readonly PricingCouponOutcome[];
 }
 
-export interface ReservePricingCouponsInput {
+export interface ReservePricingUsageApplicationItem {
+  readonly promotionId: string;
+  readonly activationChannel: 'AUTOMATIC' | 'COUPON';
+  readonly couponCode?: string | null;
+  readonly discountAmountInToman?: number | null;
+}
+
+export interface ReservePricingUsagesInput {
   readonly organizationId: string;
   readonly branchId: string;
   readonly customerId: string | null;
-  readonly couponCodes: readonly string[];
+  readonly applications: readonly ReservePricingUsageApplicationItem[];
   readonly reservationKey: string;
   readonly referenceType: string;
   readonly referenceId?: string | null;
@@ -52,9 +59,10 @@ export interface ReservePricingCouponsInput {
   readonly now?: Date;
 }
 
-export interface ReleasePricingCouponsInput {
+export interface ReleasePricingUsagesInput {
   readonly organizationId: string;
   readonly reservationKey: string;
+  readonly customerId?: string | null;
   readonly reason?: string | null;
   readonly now?: Date;
 }
@@ -64,7 +72,9 @@ export interface PricingPromotionEvaluationPort {
     input: EvaluatePricingPromotionsInput,
   ): Promise<EvaluatePricingPromotionsResult>;
 
-  reserveCoupons(input: ReservePricingCouponsInput): Promise<void>;
+  reserveUsages(input: ReservePricingUsagesInput): Promise<void>;
 
-  releaseCoupons(input: ReleasePricingCouponsInput): Promise<void>;
+  releaseUsages(input: ReleasePricingUsagesInput): Promise<void>;
+
+  sanitizePublicCouponRejectionReason(reason: string | null): string | null;
 }

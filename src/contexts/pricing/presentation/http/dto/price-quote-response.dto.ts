@@ -108,25 +108,10 @@ export class PromotionLineAllocationResponseDto {
 
 export class AppliedPromotionResponseDto {
   @ApiProperty()
-  readonly promotionId: string;
-
-  @ApiProperty()
-  readonly promotionName: string;
-
-  @ApiProperty()
-  readonly promotionVersion: number;
-
-  @ApiProperty({ nullable: true })
-  readonly campaignId: string | null;
-
-  @ApiProperty({ nullable: true })
-  readonly campaignName: string | null;
+  readonly title: string;
 
   @ApiProperty({ enum: ['AUTOMATIC', 'COUPON'] })
   readonly activationSource: 'AUTOMATIC' | 'COUPON';
-
-  @ApiProperty({ nullable: true })
-  readonly couponId: string | null;
 
   @ApiProperty({ nullable: true })
   readonly couponCode: string | null;
@@ -137,22 +122,6 @@ export class AppliedPromotionResponseDto {
   @ApiProperty({ enum: ['PERCENTAGE', 'FIXED_AMOUNT'] })
   readonly effectType: 'PERCENTAGE' | 'FIXED_AMOUNT';
 
-  @ApiProperty({ nullable: true })
-  readonly percentageBps: number | null;
-
-  @ApiProperty({ nullable: true })
-  readonly fixedAmountInToman: number | null;
-
-  @ApiProperty({ nullable: true })
-  readonly applicationBasis:
-    | 'PER_ELIGIBLE_UNIT'
-    | 'ONCE_PER_ELIGIBLE_LINE'
-    | 'ONCE_PER_ORDER'
-    | null;
-
-  @ApiProperty({ nullable: true })
-  readonly maxDiscountAmountInToman: number | null;
-
   @ApiProperty()
   readonly discountAmountInToman: number;
 
@@ -160,20 +129,11 @@ export class AppliedPromotionResponseDto {
   readonly lineAllocations: PromotionLineAllocationResponseDto[];
 
   constructor(promo: AppliedPromotionContractView) {
-    this.promotionId = promo.promotionId;
-    this.promotionName = promo.promotionName;
-    this.promotionVersion = promo.promotionVersion;
-    this.campaignId = promo.campaignId;
-    this.campaignName = promo.campaignName;
+    this.title = promo.promotionName;
     this.activationSource = promo.activationSource;
-    this.couponId = promo.couponId;
     this.couponCode = promo.couponCode;
     this.targetType = promo.targetType;
     this.effectType = promo.effectType;
-    this.percentageBps = promo.percentageBps;
-    this.fixedAmountInToman = promo.fixedAmountInToman;
-    this.applicationBasis = promo.applicationBasis;
-    this.maxDiscountAmountInToman = promo.maxDiscountAmountInToman;
     this.discountAmountInToman = promo.discountAmountInToman;
     this.lineAllocations = promo.lineAllocations.map((allocation) =>
       PromotionLineAllocationResponseDto.from(allocation),
@@ -194,12 +154,6 @@ export class PricingCouponOutcomeResponseDto {
   @ApiProperty({ nullable: true })
   readonly normalizedCode: string | null;
 
-  @ApiProperty({ nullable: true })
-  readonly couponId: string | null;
-
-  @ApiProperty({ nullable: true })
-  readonly promotionId: string | null;
-
   @ApiProperty()
   readonly isValid: boolean;
 
@@ -215,8 +169,6 @@ export class PricingCouponOutcomeResponseDto {
   constructor(outcome: PricingCouponOutcomeContractView) {
     this.submittedCode = outcome.submittedCode;
     this.normalizedCode = outcome.normalizedCode;
-    this.couponId = outcome.couponId;
-    this.promotionId = outcome.promotionId;
     this.isValid = outcome.isValid;
     this.applied = outcome.applied;
     this.deduplicatedWithAutomatic = outcome.deduplicatedWithAutomatic;

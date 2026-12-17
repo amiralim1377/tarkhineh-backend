@@ -52,6 +52,12 @@ enum PricingPriceSource {
   BRANCH_OVERRIDE
 }
 
+enum PricingCompensationStatus {
+  PENDING
+  RESOLVED
+  FAILED
+}
+
 model BranchPricingPolicy {
   id                  String                     @id
   organizationId      String
@@ -98,7 +104,9 @@ model PriceQuote {
   fulfillmentType                PricingFulfillmentType
   requestedByUserId              String?
   cartId                         String?
-  couponUsageReservationKey      String?
+  usageReservationKey            String?
+  idempotencyKey                 String?
+  requestFingerprint             String?
   status                         PricingQuoteStatus
   currency                       PricingCurrency            @default(TOMAN)
   itemsSubtotalInToman           BigInt
@@ -122,9 +130,11 @@ model PriceQuote {
   charges           PriceQuoteCharge[]
   appliedPromotions PriceQuoteAppliedPromotion[]
 
+  @@unique([requestedByUserId, idempotencyKey], where: raw("\"requestedByUserId\" IS NOT NULL AND \"idempotencyKey\" IS NOT NULL"))
   @@index([branchId, createdAt])
   @@index([cartId, createdAt])
   @@index([requestedByUserId, createdAt])
+  @@index([usageReservationKey])
 }
 
 model PriceQuoteLine {
@@ -216,4 +226,23 @@ model PriceQuoteCharge {
 
   @@unique([quoteId, code])
   @@index([quoteId, chargeOrder])
+}
+
+model PricingUsageCompensation {
+  id                String                    @id
+  organizationId    String
+  quoteId           String
+  reservationKey    String                    @unique
+  reason            String
+  originalErrorCode String?
+  lastErrorMessage  String?
+  status            PricingCompensationStatus @default(PENDING)
+  attempts          Int                       @default(0)
+  nextRetryAt       DateTime
+  resolvedAt        DateTime?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+
+  @@index([status, nextRetryAt])
+  @@index([organizationId, createdAt])
 }

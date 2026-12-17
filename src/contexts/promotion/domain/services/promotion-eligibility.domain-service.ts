@@ -26,6 +26,7 @@ export interface SubmittedCouponCandidate {
   readonly normalizedCode: string | null;
   readonly coupon: Coupon | null;
   readonly promotion: Promotion | null;
+  readonly activeTotalCouponUsageCount?: number;
   readonly customerCouponUsageCount: number;
   readonly customerPromotionUsageCount: number;
 }
@@ -40,6 +41,7 @@ export interface EvaluatePromotionEligibilityInput {
   readonly automaticPromotions: readonly Promotion[];
   readonly submittedCoupons: readonly SubmittedCouponCandidate[];
   readonly campaignsById: ReadonlyMap<string, Campaign>;
+  readonly activeTotalPromotionUsageCounts?: ReadonlyMap<string, number>;
   readonly customerPromotionUsageCounts: ReadonlyMap<string, number>;
   readonly now: Date;
 }
@@ -188,6 +190,7 @@ export class PromotionEligibilityDomainService {
         organizationId: input.organizationId,
         branchId: input.branchId,
         customerId: input.customerId,
+        activeTotalUsageCount: submitted.activeTotalCouponUsageCount,
         customerUsageCount: submitted.customerCouponUsageCount,
         now: input.now,
       });
@@ -395,7 +398,9 @@ export class PromotionEligibilityDomainService {
       }
     }
 
-    if (!promotion.hasAvailableTotalCapacity()) {
+    const activeTotalPromotionUsageCount =
+      input.activeTotalPromotionUsageCounts?.get(promotion.id);
+    if (!promotion.hasAvailableTotalCapacity(activeTotalPromotionUsageCount)) {
       return {
         eligible: false,
         reason: ELIGIBILITY_REJECTION_REASON.PROMOTION_USAGE_LIMIT_REACHED,

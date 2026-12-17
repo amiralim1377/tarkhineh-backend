@@ -1,8 +1,10 @@
 import type { Campaign } from '../../domain/entities/campaign.entity.js';
 import type { CouponUsage } from '../../domain/entities/coupon-usage.entity.js';
 import type { Coupon } from '../../domain/entities/coupon.entity.js';
+import type { PromotionUsage } from '../../domain/entities/promotion-usage.entity.js';
 import type { Promotion } from '../../domain/entities/promotion.entity.js';
 import type { ReservedCouponUsageContractView } from '../../contracts/coupon-usage.contract.js';
+import type { ReservedPromotionUsageContractView } from '../../contracts/promotion-usage.contract.js';
 import type { CampaignReadModel } from '../read-models/campaign.read-model.js';
 import type {
   CouponReadModel,
@@ -160,6 +162,20 @@ export class PromotionReadModelMapper {
       couponId: usage.couponId,
       promotionId: usage.promotionId,
       code,
+      status: usage.status,
+      reservedAt: usage.reservedAt,
+      expiresAt: usage.expiresAt,
+    };
+  }
+
+  static toReservedPromotionUsageContractView(
+    usage: PromotionUsage,
+  ): ReservedPromotionUsageContractView {
+    return {
+      usageId: usage.id,
+      promotionId: usage.promotionId,
+      activationChannel: usage.activationChannel,
+      couponId: usage.couponId,
       status: usage.status,
       reservedAt: usage.reservedAt,
       expiresAt: usage.expiresAt,

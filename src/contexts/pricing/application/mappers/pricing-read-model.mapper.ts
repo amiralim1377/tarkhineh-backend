@@ -48,7 +48,7 @@ export class PricingReadModelMapper {
       purpose: quote.purpose,
       fulfillmentType: quote.fulfillmentType,
       status: quote.status,
-      couponUsageReservationKey: quote.couponUsageReservationKey,
+      usageReservationKey: quote.usageReservationKey,
       couponOutcomes: Object.freeze([...couponOutcomes]),
       lines: quote.lines.map((line) => ({
         branchMenuItemId: line.branchMenuItemId,

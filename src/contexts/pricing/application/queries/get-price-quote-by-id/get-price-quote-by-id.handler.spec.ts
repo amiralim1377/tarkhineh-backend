@@ -75,6 +75,7 @@ describe('GetPriceQuoteByIdHandler', () => {
     const quote = createIssuedQuote('owner-user');
     const quoteRepository: PriceQuoteRepository = {
       findById: vi.fn().mockResolvedValue(quote),
+      findByIdempotencyKey: vi.fn().mockResolvedValue(null),
       save: vi.fn(),
     };
     const authorizationPort: PricingPolicyAuthorizationPort = {

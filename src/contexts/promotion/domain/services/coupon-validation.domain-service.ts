@@ -11,6 +11,7 @@ export interface ValidateCouponInput {
   readonly organizationId: string;
   readonly branchId: string;
   readonly customerId: string | null;
+  readonly activeTotalUsageCount?: number;
   readonly customerUsageCount: number;
   readonly now: Date;
 }
@@ -26,6 +27,7 @@ export class CouponValidationDomainService {
       organizationId,
       branchId,
       customerId,
+      activeTotalUsageCount,
       customerUsageCount,
       now,
     } = input;
@@ -74,7 +76,7 @@ export class CouponValidationDomainService {
       }
     }
 
-    if (!coupon.hasAvailableTotalCapacity()) {
+    if (!coupon.hasAvailableTotalCapacity(activeTotalUsageCount)) {
       return {
         isValid: false,
         reason: ELIGIBILITY_REJECTION_REASON.COUPON_USAGE_LIMIT_REACHED,

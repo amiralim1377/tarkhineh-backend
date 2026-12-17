@@ -15,7 +15,7 @@ describe('PricingContextCartPricingAdapter', () => {
       purpose: 'CART_PREVIEW',
       fulfillmentType: 'UNSPECIFIED',
       status: 'CALCULATED',
-      couponUsageReservationKey: null,
+      usageReservationKey: null,
       couponOutcomes: [],
       lines: [
         {

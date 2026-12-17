@@ -487,16 +487,7 @@ export class Promotion extends Entity<UniqueId> {
       );
     }
 
-    if (
-      props.activationMode === PROMOTION_ACTIVATION_MODE.AUTOMATIC &&
-      (props.maxTotalApplications !== null ||
-        props.maxApplicationsPerCustomer !== null)
-    ) {
-      throw new InvalidPromotionDataError(
-        PROMOTION_ERROR_CODE.USAGE_LIMIT_REQUIRES_COUPON_CHANNEL,
-        'Application usage limits in V1 require COUPON or AUTOMATIC_AND_COUPON activation mode.',
-      );
-    }
+    // Automatic, coupon, and dual-channel promotions may all define application limits.
 
     if (
       props.maxTotalApplications !== null &&
@@ -679,13 +670,15 @@ export class Promotion extends Entity<UniqueId> {
     return this._schedule.deriveStatusAt(now);
   }
 
-  hasAvailableTotalCapacity(): boolean {
+  hasAvailableTotalCapacity(activeTotalCount?: number): boolean {
     if (this._maxTotalApplications === null) {
       return true;
     }
-    return (
-      this._reservedCount + this._redeemedCount < this._maxTotalApplications
-    );
+    const used =
+      activeTotalCount !== undefined
+        ? activeTotalCount
+        : this._reservedCount + this._redeemedCount;
+    return used < this._maxTotalApplications;
   }
 
   coversBranch(branchId: string): boolean {

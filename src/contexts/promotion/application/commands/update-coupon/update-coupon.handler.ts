@@ -21,9 +21,9 @@ import {
   type PromotionAuthorizationPort,
 } from '../../ports/promotion-authorization.port.js';
 import {
-  PROMOTION_REPOSITORY_PORT,
-  type PromotionRepository,
-} from '../../ports/promotion.repository.port.js';
+  PROMOTION_TRANSACTION_RUNNER,
+  type PromotionTransactionRunner,
+} from '../../ports/promotion-transaction.port.js';
 import type { CouponReadModel } from '../../read-models/coupon.read-model.js';
 import { UpdateCouponCommand } from './update-coupon.command.js';
 
@@ -36,8 +36,8 @@ export class UpdateCouponHandler
     private readonly authorizationPort: PromotionAuthorizationPort,
     @Inject(COUPON_REPOSITORY_PORT)
     private readonly couponRepository: CouponRepository,
-    @Inject(PROMOTION_REPOSITORY_PORT)
-    private readonly promotionRepository: PromotionRepository,
+    @Inject(PROMOTION_TRANSACTION_RUNNER)
+    private readonly transactionRunner: PromotionTransactionRunner,
     @Inject(CLOCK)
     private readonly clock: Clock,
     @Inject(LOGGER_PORT)
@@ -55,18 +55,18 @@ export class UpdateCouponHandler
       maxUsesPerCustomer,
     } = command.input;
 
-    const coupon = await this.couponRepository.findById(
+    const initialCoupon = await this.couponRepository.findById(
       organizationId,
       couponId,
     );
-    if (!coupon) {
+    if (!initialCoupon) {
       throw new CouponNotFoundError(couponId);
     }
 
     const allowed = await this.authorizationPort.canManageResource({
       actorUserId,
-      organizationId: coupon.organizationId,
-      ownerBranchId: coupon.ownerBranchId,
+      organizationId: initialCoupon.organizationId,
+      ownerBranchId: initialCoupon.ownerBranchId,
       resource: 'COUPON',
     });
     if (!allowed) {
@@ -75,32 +75,41 @@ export class UpdateCouponHandler
       );
     }
 
-    const promotion = await this.promotionRepository.findById(
-      coupon.organizationId,
-      coupon.promotionId,
-    );
-    if (!promotion) {
-      throw new PromotionNotFoundError(coupon.promotionId);
-    }
-
     const now = this.clock.now();
-    coupon.update({
-      startsAt,
-      endsAt,
-      maxTotalUses,
-      maxUsesPerCustomer,
-      now,
+    await this.transactionRunner.run(async (tx) => {
+      const lockedPromotion = await tx.findAndLockPromotion(
+        initialCoupon.organizationId,
+        initialCoupon.promotionId,
+      );
+      if (!lockedPromotion) {
+        throw new PromotionNotFoundError(initialCoupon.promotionId);
+      }
+
+      await tx.findAndLockCoupon(initialCoupon.organizationId, couponId);
+      const reconciledCoupon = await tx.reconcileCouponCountersFromLedger(
+        initialCoupon.organizationId,
+        couponId,
+        now,
+      );
+      if (!reconciledCoupon) {
+        throw new CouponNotFoundError(couponId);
+      }
+
+      reconciledCoupon.update({
+        startsAt,
+        endsAt,
+        maxTotalUses,
+        maxUsesPerCustomer,
+        now,
+      });
+
+      reconciledCoupon.assertCompatibleWithPromotion(lockedPromotion);
+      await tx.updateCoupon(reconciledCoupon);
     });
 
-    coupon.assertCompatibleWithPromotion(promotion);
-
-    await this.couponRepository.update(coupon);
-
     const reloaded =
-      (await this.couponRepository.findById(
-        coupon.organizationId,
-        coupon.id,
-      )) ?? coupon;
+      (await this.couponRepository.findById(organizationId, couponId)) ??
+      initialCoupon;
 
     this.logger.info('Coupon updated', {
       event: 'promotion.coupon.updated',

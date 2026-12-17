@@ -1,4 +1,6 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { CqrsModule } from '@nestjs/cqrs';
 import { PrismaModule } from '../../prisma/prisma.module.js';
 import { SharedModule } from '../../shared/shared.module.js';
@@ -30,6 +32,7 @@ import { PROMOTION_AUTHORIZATION_PORT } from './application/ports/promotion-auth
 import { PROMOTION_MENU_READ_PORT } from './application/ports/promotion-menu-read.port.js';
 import { PROMOTION_ORGANIZATION_READ_PORT } from './application/ports/promotion-organization-read.port.js';
 import { PROMOTION_REPOSITORY_PORT } from './application/ports/promotion.repository.port.js';
+import { PROMOTION_TRANSACTION_RUNNER } from './application/ports/promotion-transaction.port.js';
 import { GetCampaignByIdHandler } from './application/queries/get-campaign-by-id/get-campaign-by-id.handler.js';
 import { GetCouponByIdHandler } from './application/queries/get-coupon-by-id/get-coupon-by-id.handler.js';
 import { GetCouponUsageHandler } from './application/queries/get-coupon-usage/get-coupon-usage.handler.js';
@@ -38,19 +41,24 @@ import { ListCampaignPromotionsHandler } from './application/queries/list-campai
 import { ListCampaignsHandler } from './application/queries/list-campaigns/list-campaigns.handler.js';
 import { ListCouponsHandler } from './application/queries/list-coupons/list-coupons.handler.js';
 import { ListPromotionsHandler } from './application/queries/list-promotions/list-promotions.handler.js';
-import { PreviewPromotionEvaluationHandler } from './application/queries/preview-promotion-evaluation/preview-promotion-evaluation.handler.js';
 import { CouponUsageApplicationService } from './application/services/coupon-usage.application-service.js';
 import { PromotionEvaluationApplicationService } from './application/services/promotion-evaluation.application-service.js';
 import { PromotionScopeAndTargetValidatorService } from './application/services/promotion-scope-and-target-validator.service.js';
+import { PromotionUsageExpirationService } from './application/services/promotion-usage-expiration.service.js';
 import { PROMOTION_COUPON_USAGE_SERVICE } from './contracts/coupon-usage.contract.js';
 import { PROMOTION_EVALUATION_SERVICE } from './contracts/promotion-evaluation.contract.js';
+import { PROMOTION_USAGE_SERVICE } from './contracts/promotion-usage.contract.js';
 import { PromotionAuthorizationAdapter } from './infrastructure/authorization/promotion-authorization.adapter.js';
+import { PromotionUsageExpirationProcessor } from './infrastructure/jobs/promotion-usage-expiration.processor.js';
+import { PromotionUsageExpirationScheduler } from './infrastructure/jobs/promotion-usage-expiration.scheduler.js';
 import { MenuContextPromotionReadAdapter } from './infrastructure/menu/menu-context-promotion-read.adapter.js';
 import { OrganizationContextPromotionReadAdapter } from './infrastructure/organization/organization-context-promotion-read.adapter.js';
 import { PrismaCampaignRepository } from './infrastructure/persistence/prisma-campaign.repository.js';
 import { PrismaCouponUsageRepository } from './infrastructure/persistence/prisma-coupon-usage.repository.js';
 import { PrismaCouponRepository } from './infrastructure/persistence/prisma-coupon.repository.js';
 import { PrismaPromotionRepository } from './infrastructure/persistence/prisma-promotion.repository.js';
+import { PrismaPromotionTransactionRunner } from './infrastructure/persistence/prisma-promotion-transaction.runner.js';
+import { PROMOTION_USAGE_EXPIRATION_QUEUE } from './infrastructure/scheduling/promotion-usage-expiration.constants.js';
 import { CampaignsController } from './presentation/http/controllers/campaigns.controller.js';
 import { CouponsController } from './presentation/http/controllers/coupons.controller.js';
 import { PromotionEvaluationController } from './presentation/http/controllers/promotion-evaluation.controller.js';
@@ -82,7 +90,6 @@ const QueryHandlers = [
   ListCampaignPromotionsHandler,
   GetPromotionByIdHandler,
   ListPromotionsHandler,
-  PreviewPromotionEvaluationHandler,
   GetCouponByIdHandler,
   ListCouponsHandler,
   GetCouponUsageHandler,
@@ -90,6 +97,7 @@ const QueryHandlers = [
 
 @Module({
   imports: [
+    ConfigModule,
     CqrsModule,
     PrismaModule,
     SharedModule,
@@ -97,6 +105,9 @@ const QueryHandlers = [
     AccessControlModule,
     OrganizationManagementModule,
     MenuModule,
+    BullModule.registerQueue({
+      name: PROMOTION_USAGE_EXPIRATION_QUEUE,
+    }),
   ],
   controllers: [
     PromotionEvaluationController,
@@ -110,6 +121,9 @@ const QueryHandlers = [
     PromotionScopeAndTargetValidatorService,
     PromotionEvaluationApplicationService,
     CouponUsageApplicationService,
+    PromotionUsageExpirationService,
+    PromotionUsageExpirationScheduler,
+    PromotionUsageExpirationProcessor,
     {
       provide: PROMOTION_AUTHORIZATION_PORT,
       useClass: PromotionAuthorizationAdapter,
@@ -139,6 +153,10 @@ const QueryHandlers = [
       useClass: PrismaCouponUsageRepository,
     },
     {
+      provide: PROMOTION_TRANSACTION_RUNNER,
+      useClass: PrismaPromotionTransactionRunner,
+    },
+    {
       provide: PROMOTION_EVALUATION_SERVICE,
       useExisting: PromotionEvaluationApplicationService,
     },
@@ -146,7 +164,15 @@ const QueryHandlers = [
       provide: PROMOTION_COUPON_USAGE_SERVICE,
       useExisting: CouponUsageApplicationService,
     },
+    {
+      provide: PROMOTION_USAGE_SERVICE,
+      useExisting: CouponUsageApplicationService,
+    },
   ],
-  exports: [PROMOTION_EVALUATION_SERVICE, PROMOTION_COUPON_USAGE_SERVICE],
+  exports: [
+    PROMOTION_EVALUATION_SERVICE,
+    PROMOTION_COUPON_USAGE_SERVICE,
+    PROMOTION_USAGE_SERVICE,
+  ],
 })
 export class PromotionModule {}

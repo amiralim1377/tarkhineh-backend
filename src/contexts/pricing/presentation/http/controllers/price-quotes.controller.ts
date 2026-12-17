@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -14,6 +15,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
+  ApiHeader,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
@@ -104,7 +106,13 @@ export class PriceQuotesController {
   @ApiOperation({
     summary: 'Issue Price Quote',
     description:
-      'Recalculates authoritative prices for orderable offerings and persists an immutable price quote snapshot.',
+      'Recalculates authoritative prices for orderable offerings and persists an immutable price quote snapshot with atomic promotion/coupon usage reservations.',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'Optional idempotency key (1-128 visible ASCII chars) scoped to the authenticated user.',
   })
   @ApiBody({ type: IssuePriceQuoteDto })
   @ApiCreatedResponse({
@@ -117,7 +125,7 @@ export class PriceQuotesController {
     description: 'The target branch or a requested offering was not found.',
   })
   @ApiProblemResponse(HttpStatus.CONFLICT, {
-    description: 'An offering belongs to a different branch.',
+    description: 'An offering belongs to a different branch, or Idempotency-Key conflicts.',
   })
   @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
     description:
@@ -127,15 +135,18 @@ export class PriceQuotesController {
     description: 'A required dependency is unavailable.',
   })
   async issueQuote(
+    @Req() request: Request,
     @Body() body: IssuePriceQuoteDto,
     @CurrentUser() principal: AuthenticatedPrincipal,
   ): Promise<PriceQuoteResponseDto> {
+    const idempotencyKey = this.extractIdempotencyKey(request);
     const result: PriceQuoteContractView = await this.commandBus.execute(
       new IssuePriceQuoteCommand({
         branchId: body.branchId,
         purpose: body.purpose,
         fulfillmentType: body.fulfillmentType,
         requestedByUserId: principal.userId,
+        idempotencyKey,
         cartId: body.cartId,
         couponCodes: body.couponCodes,
         items: body.items,
@@ -143,6 +154,28 @@ export class PriceQuotesController {
     );
 
     return PriceQuoteResponseDto.from(result);
+  }
+
+  private extractIdempotencyKey(request: Request): string | null {
+    const rawHeader = request.headers['idempotency-key'];
+    if (rawHeader === undefined) {
+      return null;
+    }
+
+    if (Array.isArray(rawHeader)) {
+      throw new BadRequestException(
+        'Multiple Idempotency-Key headers are not allowed.',
+      );
+    }
+
+    const trimmed = rawHeader.trim();
+    if (!/^[\x21-\x7E]{1,128}$/.test(trimmed)) {
+      throw new BadRequestException(
+        'Idempotency-Key header must be 1 to 128 visible non-whitespace ASCII characters.',
+      );
+    }
+
+    return trimmed;
   }
 
   @Auth(AuthType.Bearer, AuthType.Cookie)

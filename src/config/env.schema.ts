@@ -123,6 +123,18 @@ export const envSchema = z
       .positive()
       .default(2592000),
 
+    PROMOTION_USAGE_EXPIRATION_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(60_000),
+
+    PRICING_COMPENSATION_RETRY_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(30_000),
+
     EMAIL_VERIFICATION_TTL_SECONDS: z.coerce
       .number()
       .int()

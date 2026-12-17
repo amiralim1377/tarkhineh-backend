@@ -560,11 +560,15 @@ export class Coupon extends Entity<UniqueId> {
     return this._branchId === branchId.trim();
   }
 
-  hasAvailableTotalCapacity(): boolean {
+  hasAvailableTotalCapacity(activeTotalCount?: number): boolean {
     if (this._maxTotalUses === null) {
       return true;
     }
-    return this._reservedCount + this._redeemedCount < this._maxTotalUses;
+    const used =
+      activeTotalCount !== undefined
+        ? activeTotalCount
+        : this._reservedCount + this._redeemedCount;
+    return used < this._maxTotalUses;
   }
 
   update(input: UpdateCouponInput): void {

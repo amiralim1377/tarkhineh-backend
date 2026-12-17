@@ -10,18 +10,12 @@ import {
 } from '../../../../../shared/application/ports/logger.port.js';
 import type { Campaign } from '../../../domain/entities/campaign.entity.js';
 import { CampaignPromotionCompatibilityPolicy } from '../../../domain/policies/campaign-promotion-compatibility.policy.js';
+import { CampaignNotFoundError } from '../../errors/campaign-not-found.error.js';
+import { PromotionConcurrencyConflictError } from '../../errors/promotion-concurrency-conflict.error.js';
 import { PromotionForbiddenError } from '../../errors/promotion-forbidden.error.js';
 import { PromotionHasCouponsError } from '../../errors/promotion-has-coupons.error.js';
 import { PromotionNotFoundError } from '../../errors/promotion-not-found.error.js';
 import { PromotionReadModelMapper } from '../../mappers/promotion-read-model.mapper.js';
-import {
-  CAMPAIGN_REPOSITORY_PORT,
-  type CampaignRepository,
-} from '../../ports/campaign.repository.port.js';
-import {
-  COUPON_REPOSITORY_PORT,
-  type CouponRepository,
-} from '../../ports/coupon.repository.port.js';
 import {
   PROMOTION_AUTHORIZATION_PORT,
   type PromotionAuthorizationPort,
@@ -30,6 +24,10 @@ import {
   PROMOTION_REPOSITORY_PORT,
   type PromotionRepository,
 } from '../../ports/promotion.repository.port.js';
+import {
+  PROMOTION_TRANSACTION_RUNNER,
+  type PromotionTransactionRunner,
+} from '../../ports/promotion-transaction.port.js';
 import type { PromotionReadModel } from '../../read-models/promotion.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
 import { UpdatePromotionCommand } from './update-promotion.command.js';
@@ -43,10 +41,8 @@ export class UpdatePromotionHandler
     private readonly authorizationPort: PromotionAuthorizationPort,
     @Inject(PROMOTION_REPOSITORY_PORT)
     private readonly promotionRepository: PromotionRepository,
-    @Inject(CAMPAIGN_REPOSITORY_PORT)
-    private readonly campaignRepository: CampaignRepository,
-    @Inject(COUPON_REPOSITORY_PORT)
-    private readonly couponRepository: CouponRepository,
+    @Inject(PROMOTION_TRANSACTION_RUNNER)
+    private readonly transactionRunner: PromotionTransactionRunner,
     private readonly scopeValidator: PromotionScopeAndTargetValidatorService,
     @Inject(CLOCK)
     private readonly clock: Clock,
@@ -62,18 +58,18 @@ export class UpdatePromotionHandler
       ...updates
     } = command.input;
 
-    const promotion = await this.promotionRepository.findById(
+    const initialPromotion = await this.promotionRepository.findById(
       organizationId,
       promotionId,
     );
-    if (!promotion) {
+    if (!initialPromotion) {
       throw new PromotionNotFoundError(promotionId);
     }
 
     const allowed = await this.authorizationPort.canManageResource({
       actorUserId,
-      organizationId: promotion.organizationId,
-      ownerBranchId: promotion.ownerBranchId,
+      organizationId: initialPromotion.organizationId,
+      ownerBranchId: initialPromotion.ownerBranchId,
       resource: 'PROMOTION',
     });
     if (!allowed) {
@@ -83,60 +79,90 @@ export class UpdatePromotionHandler
     }
 
     const now = this.clock.now();
-    promotion.update({
+    initialPromotion.update({
       ...updates,
       now,
     });
 
     await this.scopeValidator.validateOrganizationAndBranches({
-      organizationId: promotion.organizationId,
-      ownerType: promotion.ownerType,
-      ownerBranchId: promotion.ownerBranchId,
-      scopeType: promotion.scope.scopeType,
-      selectedBranchIds: promotion.scope.selectedBranchIds,
+      organizationId: initialPromotion.organizationId,
+      ownerType: initialPromotion.ownerType,
+      ownerBranchId: initialPromotion.ownerBranchId,
+      scopeType: initialPromotion.scope.scopeType,
+      selectedBranchIds: initialPromotion.scope.selectedBranchIds,
     });
 
     await this.scopeValidator.validateDiscountTargetReferences({
-      organizationId: promotion.organizationId,
-      scope: promotion.scope,
-      target: promotion.target,
+      organizationId: initialPromotion.organizationId,
+      scope: initialPromotion.scope,
+      target: initialPromotion.target,
     });
 
-    const coupons = await this.couponRepository.findByPromotionId(
-      promotion.organizationId,
-      promotion.id,
-    );
-    const nonArchivedCoupons = coupons.filter((coupon) => !coupon.isArchived());
+    const { parentCampaign } = await this.transactionRunner.run(async (tx) => {
+      let lockedCampaign: Campaign | null = null;
+      if (initialPromotion.campaignId !== null) {
+        lockedCampaign = await tx.findAndLockCampaign(
+          organizationId,
+          initialPromotion.campaignId,
+        );
+        if (!lockedCampaign) {
+          throw new CampaignNotFoundError(initialPromotion.campaignId);
+        }
+      }
 
-    if (!promotion.supportsCoupon() && nonArchivedCoupons.length > 0) {
-      throw new PromotionHasCouponsError(promotion.id);
-    }
+      await tx.findAndLockPromotion(organizationId, promotionId);
+      const reconciledPromotion =
+        await tx.reconcilePromotionCountersFromLedger(
+          organizationId,
+          promotionId,
+          now,
+        );
+      if (!reconciledPromotion) {
+        throw new PromotionNotFoundError(promotionId);
+      }
 
-    for (const coupon of nonArchivedCoupons) {
-      coupon.assertCompatibleWithPromotion(promotion);
-    }
-
-    let parentCampaign: Campaign | null = null;
-    if (promotion.campaignId !== null) {
-      parentCampaign = await this.campaignRepository.findById(
-        promotion.organizationId,
-        promotion.campaignId,
-      );
-      if (parentCampaign) {
-        CampaignPromotionCompatibilityPolicy.assertCompatible(
-          parentCampaign,
-          promotion,
+      if (
+        reconciledPromotion.campaignId !== (initialPromotion.campaignId ?? null)
+      ) {
+        throw new PromotionConcurrencyConflictError(
+          'Promotion',
+          reconciledPromotion.id,
         );
       }
-    }
 
-    await this.promotionRepository.update(promotion);
+      const coupons = await tx.findAndLockCouponsByPromotionId(
+        reconciledPromotion.organizationId,
+        reconciledPromotion.id,
+      );
+
+      reconciledPromotion.update({
+        ...updates,
+        now,
+      });
+
+      const nonArchivedCoupons = coupons.filter((coupon) => !coupon.isArchived());
+      if (!reconciledPromotion.supportsCoupon() && nonArchivedCoupons.length > 0) {
+        throw new PromotionHasCouponsError(reconciledPromotion.id);
+      }
+
+      for (const coupon of nonArchivedCoupons) {
+        coupon.assertCompatibleWithPromotion(reconciledPromotion);
+      }
+
+      if (lockedCampaign) {
+        CampaignPromotionCompatibilityPolicy.assertCompatible(
+          lockedCampaign,
+          reconciledPromotion,
+        );
+      }
+
+      await tx.updatePromotion(reconciledPromotion);
+      return { parentCampaign: lockedCampaign };
+    });
 
     const reloaded =
-      (await this.promotionRepository.findById(
-        promotion.organizationId,
-        promotion.id,
-      )) ?? promotion;
+      (await this.promotionRepository.findById(organizationId, promotionId)) ??
+      initialPromotion;
 
     this.logger.info('Promotion updated', {
       event: 'promotion.promotion.updated',

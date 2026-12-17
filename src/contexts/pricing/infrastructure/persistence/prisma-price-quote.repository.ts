@@ -2,7 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../../generated/prisma/client.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
-import type { PriceQuoteRepository } from '../../application/ports/price-quote.repository.port.js';
+import {
+  DuplicatePriceQuoteIdempotencyError,
+  type PriceQuoteRepository,
+} from '../../application/ports/price-quote.repository.port.js';
 import type { PriceQuote } from '../../domain/entities/price-quote.entity.js';
 import {
   PrismaPriceQuoteMapper,
@@ -57,6 +60,31 @@ export class PrismaPriceQuoteRepository implements PriceQuoteRepository {
     return PrismaPriceQuoteMapper.toDomain(record);
   }
 
+  async findByIdempotencyKey(
+    requestedByUserId: string,
+    idempotencyKey: string,
+  ): Promise<PriceQuote | null> {
+    const normalizedUser = requestedByUserId.trim();
+    const normalizedKey = idempotencyKey.trim();
+    if (!normalizedUser || !normalizedKey) {
+      return null;
+    }
+
+    try {
+      const record = await this.prisma.priceQuote.findFirst({
+        where: {
+          requestedByUserId: normalizedUser,
+          idempotencyKey: normalizedKey,
+        },
+        include: QUOTE_INCLUDE,
+      });
+
+      return record ? PrismaPriceQuoteMapper.toDomain(record) : null;
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
   async save(quote: PriceQuote): Promise<void> {
     const data = PrismaPriceQuoteMapper.toPersistence(quote);
 
@@ -72,7 +100,9 @@ export class PrismaPriceQuoteRepository implements PriceQuoteRepository {
             fulfillmentType: data.fulfillmentType,
             requestedByUserId: data.requestedByUserId,
             cartId: data.cartId,
-            couponUsageReservationKey: data.couponUsageReservationKey,
+            usageReservationKey: data.usageReservationKey,
+            idempotencyKey: data.idempotencyKey,
+            requestFingerprint: data.requestFingerprint,
             status: data.status,
             currency: data.currency,
             itemsSubtotalInToman: data.itemsSubtotalInToman,
@@ -135,6 +165,19 @@ export class PrismaPriceQuoteRepository implements PriceQuoteRepository {
         }
       });
     } catch (error) {
+      if (
+        quote.requestedByUserId !== null &&
+        quote.idempotencyKey !== null &&
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'P2002'
+      ) {
+        throw new DuplicatePriceQuoteIdempotencyError(
+          quote.requestedByUserId,
+          quote.idempotencyKey,
+        );
+      }
       throw normalizePrismaError(error);
     }
   }

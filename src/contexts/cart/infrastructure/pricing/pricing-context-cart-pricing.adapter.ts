@@ -76,8 +76,7 @@ export class PricingContextCartPricingAdapter implements CartPricingPort {
           quote.breakdown.itemsSubtotalInToman,
         appliedPromotions: (quote.breakdown.appliedPromotions ?? []).map(
           (promo) => ({
-            promotionId: promo.promotionId,
-            promotionName: promo.promotionName,
+            title: promo.promotionName,
             activationSource: promo.activationSource,
             couponCode: promo.couponCode,
             targetType: promo.targetType,

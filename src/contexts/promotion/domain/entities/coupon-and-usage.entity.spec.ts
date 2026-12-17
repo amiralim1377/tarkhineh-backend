@@ -9,7 +9,13 @@ import { PROMOTION_OWNER_TYPE } from '../types/owner-type.type.js';
 import { STACKING_MODE } from '../types/stacking-mode.type.js';
 import { CouponUsage } from './coupon-usage.entity.js';
 import { Coupon } from './coupon.entity.js';
+import {
+  PROMOTION_USAGE_STATUS,
+  PromotionUsage,
+} from './promotion-usage.entity.js';
 import { Promotion } from './promotion.entity.js';
+import { PROMOTION_USAGE_ACTIVATION_CHANNEL } from '../types/promotion-usage-activation-channel.type.js';
+import { InvalidPromotionDataError } from '../errors/invalid-promotion-data.error.js';
 
 describe('Coupon and CouponUsage Entities', () => {
   const startsAt = new Date('2026-07-01T00:00:00.000Z');
@@ -114,5 +120,81 @@ describe('Coupon and CouponUsage Entities', () => {
     usage2.release(new Date('2026-07-05T10:01:00.000Z'), 'PAYMENT_CANCELLED');
     expect(usage2.status).toBe(COUPON_USAGE_STATUS.RELEASED);
     expect(usage2.releaseReason).toBe('PAYMENT_CANCELLED');
+  });
+
+  it('tracks PromotionUsage across AUTOMATIC and COUPON channels and checks exact idempotency scope', () => {
+    const reservedAt = new Date('2026-07-05T10:00:00.000Z');
+    const expiresAt = new Date('2026-07-05T10:15:00.000Z');
+
+    const autoUsage = PromotionUsage.reserve({
+      organizationId: 'org-1',
+      branchId: 'b1',
+      promotionId: 'promo-auto-1',
+      activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.AUTOMATIC,
+      couponId: null,
+      customerId: 'cust-1',
+      reservationKey: 'price-quote:q-1',
+      referenceType: 'PRICE_QUOTE',
+      referenceId: 'q-1',
+      expiresAt,
+      now: reservedAt,
+    });
+
+    expect(autoUsage.couponId).toBeNull();
+    expect(autoUsage.status).toBe(PROMOTION_USAGE_STATUS.RESERVED);
+    expect(
+      autoUsage.matchesReservationScope({
+        organizationId: 'org-1',
+        branchId: 'b1',
+        promotionId: 'promo-auto-1',
+        activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.AUTOMATIC,
+        couponId: null,
+        customerId: 'cust-1',
+        referenceType: 'PRICE_QUOTE',
+        referenceId: 'q-1',
+      }),
+    ).toBe(true);
+    expect(
+      autoUsage.matchesReservationScope({
+        organizationId: 'org-1',
+        branchId: 'b2',
+        promotionId: 'promo-auto-1',
+        activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.AUTOMATIC,
+        couponId: null,
+        customerId: 'cust-1',
+        referenceType: 'PRICE_QUOTE',
+        referenceId: 'q-1',
+      }),
+    ).toBe(false);
+
+    expect(() =>
+      PromotionUsage.reserve({
+        organizationId: 'org-1',
+        branchId: 'b1',
+        promotionId: 'promo-coupon-1',
+        activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON,
+        couponId: null,
+        customerId: 'cust-1',
+        reservationKey: 'k-bad',
+        referenceType: 'PRICE_QUOTE',
+        expiresAt,
+        now: reservedAt,
+      }),
+    ).toThrow(InvalidPromotionDataError);
+
+    expect(() =>
+      PromotionUsage.reserve({
+        organizationId: 'org-1',
+        branchId: 'b1',
+        promotionId: 'promo-auto-1',
+        activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.AUTOMATIC,
+        couponId: 'coupon-unexpected',
+        customerId: 'cust-1',
+        reservationKey: 'k-bad-2',
+        referenceType: 'PRICE_QUOTE',
+        expiresAt,
+        now: reservedAt,
+      }),
+    ).toThrow(InvalidPromotionDataError);
   });
 });

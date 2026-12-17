@@ -68,22 +68,23 @@ export class GetCouponUsageHandler
     }
 
     const now = this.clock.now();
-    await this.couponUsageRepository.expireStaleReservations(now);
-
-    const coupon =
-      (await this.couponRepository.findById(organizationId, couponId)) ??
-      initialCoupon;
+    const coupon = initialCoupon;
 
     const pagination = this.paginationProvider.resolveOffsetPagination({
       page,
       pageSize,
     });
 
-    const [metrics, recordsPage] = await Promise.all([
+    const [metrics, activeTotalCounts, recordsPage] = await Promise.all([
       this.couponUsageRepository.findSummaryByCouponId(
         coupon.organizationId,
         coupon.id,
       ),
+      this.couponUsageRepository.countActiveTotalUsageForCoupons({
+        organizationId: coupon.organizationId,
+        couponIds: [coupon.id],
+        now,
+      }),
       this.couponUsageRepository.findRecordsPageByCouponId({
         organizationId: coupon.organizationId,
         couponId: coupon.id,
@@ -97,6 +98,11 @@ export class GetCouponUsageHandler
       coupon,
       now,
     );
+    const activeTotalUses = activeTotalCounts.get(coupon.id) ?? 0;
+    const remainingTotalUses =
+      coupon.maxTotalUses === null
+        ? null
+        : Math.max(0, coupon.maxTotalUses - activeTotalUses);
 
     return {
       coupon: couponReadModel,
@@ -110,7 +116,7 @@ export class GetCouponUsageHandler
         redeemedCount: metrics.redeemedCount,
         releasedCount: metrics.releasedCount,
         expiredCount: metrics.expiredCount,
-        remainingTotalUses: couponReadModel.remainingTotalUses,
+        remainingTotalUses,
         totalDiscountGrantedInToman: metrics.totalDiscountGrantedInToman,
       },
       usages: this.paginationProvider.createPaginatedResult({

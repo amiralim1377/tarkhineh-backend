@@ -1,0 +1,7 @@
+export const PROMOTION_USAGE_ACTIVATION_CHANNEL = {
+  AUTOMATIC: 'AUTOMATIC',
+  COUPON: 'COUPON',
+} as const;
+
+export type PromotionUsageActivationChannel =
+  (typeof PROMOTION_USAGE_ACTIVATION_CHANNEL)[keyof typeof PROMOTION_USAGE_ACTIVATION_CHANNEL];

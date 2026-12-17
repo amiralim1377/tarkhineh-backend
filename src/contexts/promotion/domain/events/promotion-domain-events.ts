@@ -87,3 +87,32 @@ export interface CouponReservationReleasedEvent extends PromotionDomainEvent {
   readonly reservationKey: string;
   readonly reason: string | null;
 }
+
+export interface PromotionUsageReservedEvent extends PromotionDomainEvent {
+  readonly eventType: 'promotion.usage.reserved';
+  readonly promotionUsageId: string;
+  readonly promotionId: string;
+  readonly activationChannel: 'AUTOMATIC' | 'COUPON';
+  readonly couponId: string | null;
+  readonly branchId: string;
+  readonly reservationKey: string;
+}
+
+export interface PromotionUsageRedeemedEvent extends PromotionDomainEvent {
+  readonly eventType: 'promotion.usage.redeemed';
+  readonly promotionUsageId: string;
+  readonly promotionId: string;
+  readonly activationChannel: 'AUTOMATIC' | 'COUPON';
+  readonly couponId: string | null;
+  readonly branchId: string;
+  readonly reservationKey: string;
+}
+
+export interface PromotionUsageReleasedEvent extends PromotionDomainEvent {
+  readonly eventType: 'promotion.usage.released';
+  readonly promotionUsageId: string;
+  readonly promotionId: string;
+  readonly branchId: string;
+  readonly reservationKey: string;
+  readonly reason: string | null;
+}

@@ -108,12 +108,34 @@ describe('Promotion Entity', () => {
     ).toThrow(InvalidPromotionDataError);
   });
 
-  it('forbids per-customer or total application limits on AUTOMATIC-only promotions without a coupon', () => {
+  it('supports and validates per-customer and total application limits on AUTOMATIC-only promotions', () => {
+    const autoLimited = Promotion.create({
+      organizationId: 'org-1',
+      ownerType: PROMOTION_OWNER_TYPE.ORGANIZATION,
+      name: 'Auto with limits',
+      scopeType: EXECUTION_SCOPE_TYPE.ALL_ORGANIZATION_BRANCHES,
+      startsAt,
+      endsAt,
+      activationMode: PROMOTION_ACTIVATION_MODE.AUTOMATIC,
+      targetType: DISCOUNT_TARGET_TYPE.ORDER,
+      effectType: DISCOUNT_EFFECT_TYPE.PERCENTAGE,
+      percentageBps: 1000,
+      stackingMode: STACKING_MODE.COMBINABLE,
+      maxTotalApplications: 5,
+      maxApplicationsPerCustomer: 2,
+    });
+
+    expect(autoLimited.maxTotalApplications).toBe(5);
+    expect(autoLimited.maxApplicationsPerCustomer).toBe(2);
+    expect(autoLimited.hasAvailableTotalCapacity()).toBe(true);
+    expect(autoLimited.hasAvailableTotalCapacity(4)).toBe(true);
+    expect(autoLimited.hasAvailableTotalCapacity(5)).toBe(false);
+
     expect(() =>
       Promotion.create({
         organizationId: 'org-1',
         ownerType: PROMOTION_OWNER_TYPE.ORGANIZATION,
-        name: 'Auto with customer limit',
+        name: 'Invalid limit ordering',
         scopeType: EXECUTION_SCOPE_TYPE.ALL_ORGANIZATION_BRANCHES,
         startsAt,
         endsAt,
@@ -122,7 +144,8 @@ describe('Promotion Entity', () => {
         effectType: DISCOUNT_EFFECT_TYPE.PERCENTAGE,
         percentageBps: 1000,
         stackingMode: STACKING_MODE.COMBINABLE,
-        maxApplicationsPerCustomer: 1,
+        maxTotalApplications: 1,
+        maxApplicationsPerCustomer: 3,
       }),
     ).toThrow(InvalidPromotionDataError);
   });

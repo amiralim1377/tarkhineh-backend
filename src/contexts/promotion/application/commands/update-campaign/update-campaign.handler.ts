@@ -23,9 +23,9 @@ import {
   type PromotionAuthorizationPort,
 } from '../../ports/promotion-authorization.port.js';
 import {
-  PROMOTION_REPOSITORY_PORT,
-  type PromotionRepository,
-} from '../../ports/promotion.repository.port.js';
+  PROMOTION_TRANSACTION_RUNNER,
+  type PromotionTransactionRunner,
+} from '../../ports/promotion-transaction.port.js';
 import type { CampaignReadModel } from '../../read-models/campaign.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
 import { UpdateCampaignCommand } from './update-campaign.command.js';
@@ -39,8 +39,8 @@ export class UpdateCampaignHandler
     private readonly authorizationPort: PromotionAuthorizationPort,
     @Inject(CAMPAIGN_REPOSITORY_PORT)
     private readonly campaignRepository: CampaignRepository,
-    @Inject(PROMOTION_REPOSITORY_PORT)
-    private readonly promotionRepository: PromotionRepository,
+    @Inject(PROMOTION_TRANSACTION_RUNNER)
+    private readonly transactionRunner: PromotionTransactionRunner,
     private readonly scopeValidator: PromotionScopeAndTargetValidatorService,
     @Inject(CLOCK)
     private readonly clock: Clock,
@@ -61,18 +61,18 @@ export class UpdateCampaignHandler
       endsAt,
     } = command.input;
 
-    const campaign = await this.campaignRepository.findById(
+    const initialCampaign = await this.campaignRepository.findById(
       organizationId,
       campaignId,
     );
-    if (!campaign) {
+    if (!initialCampaign) {
       throw new CampaignNotFoundError(campaignId);
     }
 
     const allowed = await this.authorizationPort.canManageResource({
       actorUserId,
-      organizationId: campaign.organizationId,
-      ownerBranchId: campaign.ownerBranchId,
+      organizationId: initialCampaign.organizationId,
+      ownerBranchId: initialCampaign.ownerBranchId,
       resource: 'CAMPAIGN',
     });
 
@@ -83,7 +83,7 @@ export class UpdateCampaignHandler
     }
 
     const now = this.clock.now();
-    campaign.update({
+    initialCampaign.update({
       name,
       description,
       scopeType,
@@ -94,49 +94,63 @@ export class UpdateCampaignHandler
     });
 
     await this.scopeValidator.validateOrganizationAndBranches({
-      organizationId: campaign.organizationId,
-      ownerType: campaign.ownerType,
-      ownerBranchId: campaign.ownerBranchId,
-      scopeType: campaign.scope.scopeType,
-      selectedBranchIds: campaign.scope.selectedBranchIds,
+      organizationId: initialCampaign.organizationId,
+      ownerType: initialCampaign.ownerType,
+      ownerBranchId: initialCampaign.ownerBranchId,
+      scopeType: initialCampaign.scope.scopeType,
+      selectedBranchIds: initialCampaign.scope.selectedBranchIds,
     });
 
-    const attachedPromotions =
-      await this.promotionRepository.findAttachedToCampaign(
+    await this.transactionRunner.run(async (tx) => {
+      const campaign = await tx.findAndLockCampaign(organizationId, campaignId);
+      if (!campaign) {
+        throw new CampaignNotFoundError(campaignId);
+      }
+
+      const attachedPromotions = await tx.findAndLockAttachedPromotions(
         campaign.organizationId,
         campaign.id,
       );
 
-    for (const promotion of attachedPromotions) {
-      if (promotion.isArchived()) {
-        continue;
+      campaign.update({
+        name,
+        description,
+        scopeType,
+        selectedBranchIds,
+        startsAt,
+        endsAt,
+        now,
+      });
+
+      for (const promotion of attachedPromotions) {
+        if (promotion.isArchived()) {
+          continue;
+        }
+
+        try {
+          CampaignPromotionCompatibilityPolicy.assertCompatible(
+            campaign,
+            promotion,
+          );
+        } catch (error) {
+          const reason =
+            error instanceof CampaignPromotionIncompatibilityError
+              ? error.message
+              : 'Incompatible scope or schedule.';
+          throw new CampaignContainsIncompatiblePromotionsError(
+            campaign.id,
+            promotion.id,
+            reason,
+          );
+        }
       }
 
-      try {
-        CampaignPromotionCompatibilityPolicy.assertCompatible(
-          campaign,
-          promotion,
-        );
-      } catch (error) {
-        const reason =
-          error instanceof CampaignPromotionIncompatibilityError
-            ? error.message
-            : 'Incompatible scope or schedule.';
-        throw new CampaignContainsIncompatiblePromotionsError(
-          campaign.id,
-          promotion.id,
-          reason,
-        );
-      }
-    }
-
-    await this.campaignRepository.update(campaign);
+      await tx.updateCampaign(campaign);
+    });
 
     const reloaded =
-      (await this.campaignRepository.findById(
-        campaign.organizationId,
-        campaign.id,
-      )) ?? campaign;
+      (await this.campaignRepository.findById(organizationId, campaignId)) ??
+      initialCampaign;
 
     this.logger.info('Campaign updated', {
       event: 'promotion.campaign.updated',

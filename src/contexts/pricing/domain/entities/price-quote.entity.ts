@@ -32,7 +32,9 @@ export interface PriceQuoteProps {
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId: string | null;
   readonly cartId: string | null;
-  readonly couponUsageReservationKey: string | null;
+  readonly usageReservationKey: string | null;
+  readonly idempotencyKey: string | null;
+  readonly requestFingerprint: string | null;
   readonly lines: readonly PricedLineItem[];
   readonly breakdown: PriceBreakdown;
   readonly status: PriceQuoteStatus;
@@ -48,7 +50,9 @@ export interface CreatePriceQuoteInput {
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId?: string | null;
   readonly cartId?: string | null;
-  readonly couponUsageReservationKey?: string | null;
+  readonly usageReservationKey?: string | null;
+  readonly idempotencyKey?: string | null;
+  readonly requestFingerprint?: string | null;
   readonly lines: readonly PricedLineItem[];
   readonly breakdown: PriceBreakdown;
   readonly status: PriceQuoteStatus;
@@ -64,7 +68,9 @@ export interface ReconstitutePriceQuoteInput {
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId: string | null;
   readonly cartId: string | null;
-  readonly couponUsageReservationKey?: string | null;
+  readonly usageReservationKey?: string | null;
+  readonly idempotencyKey?: string | null;
+  readonly requestFingerprint?: string | null;
   readonly lines: readonly PricedLineItem[];
   readonly breakdown: PriceBreakdown;
   readonly status: PriceQuoteStatus;
@@ -80,7 +86,9 @@ export class PriceQuote extends Entity<UniqueId> {
   private readonly _fulfillmentType: FulfillmentType;
   private readonly _requestedByUserId: string | null;
   private readonly _cartId: string | null;
-  private readonly _couponUsageReservationKey: string | null;
+  private readonly _usageReservationKey: string | null;
+  private readonly _idempotencyKey: string | null;
+  private readonly _requestFingerprint: string | null;
   private readonly _lines: readonly PricedLineItem[];
   private readonly _breakdown: PriceBreakdown;
   private readonly _status: PriceQuoteStatus;
@@ -96,7 +104,9 @@ export class PriceQuote extends Entity<UniqueId> {
     this._fulfillmentType = props.fulfillmentType;
     this._requestedByUserId = props.requestedByUserId;
     this._cartId = props.cartId;
-    this._couponUsageReservationKey = props.couponUsageReservationKey;
+    this._usageReservationKey = props.usageReservationKey;
+    this._idempotencyKey = props.idempotencyKey;
+    this._requestFingerprint = props.requestFingerprint;
     this._lines = Object.freeze([...props.lines]);
     this._breakdown = props.breakdown;
     this._status = props.status;
@@ -156,9 +166,11 @@ export class PriceQuote extends Entity<UniqueId> {
       fulfillmentType: input.fulfillmentType,
       requestedByUserId: this.normalizeOptionalText(input.requestedByUserId),
       cartId: this.normalizeOptionalText(input.cartId),
-      couponUsageReservationKey: this.normalizeOptionalText(
-        input.couponUsageReservationKey,
+      usageReservationKey: this.normalizeOptionalText(
+        input.usageReservationKey,
       ),
+      idempotencyKey: this.normalizeOptionalText(input.idempotencyKey),
+      requestFingerprint: this.normalizeOptionalText(input.requestFingerprint),
       lines: input.lines,
       breakdown: input.breakdown,
       status: input.status,
@@ -188,9 +200,11 @@ export class PriceQuote extends Entity<UniqueId> {
       fulfillmentType: input.fulfillmentType,
       requestedByUserId: this.normalizeOptionalText(input.requestedByUserId),
       cartId: this.normalizeOptionalText(input.cartId),
-      couponUsageReservationKey: this.normalizeOptionalText(
-        input.couponUsageReservationKey,
+      usageReservationKey: this.normalizeOptionalText(
+        input.usageReservationKey,
       ),
+      idempotencyKey: this.normalizeOptionalText(input.idempotencyKey),
+      requestFingerprint: this.normalizeOptionalText(input.requestFingerprint),
       lines: input.lines,
       breakdown: input.breakdown,
       status: input.status,
@@ -292,6 +306,39 @@ export class PriceQuote extends Entity<UniqueId> {
       throw new InvalidPricingDataError(
         PRICING_ERROR_CODE.EMPTY_ORDER_QUOTE,
         'An order checkout price quote must contain at least one orderable item.',
+      );
+    }
+
+    if (
+      (props.idempotencyKey === null) !==
+      (props.requestFingerprint === null)
+    ) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.IDEMPOTENCY_INVALID,
+        'Price quote idempotencyKey and requestFingerprint must both be present or both null.',
+      );
+    }
+
+    if (
+      props.status === PRICE_QUOTE_STATUS.ISSUED &&
+      props.purpose === QUOTE_PURPOSE.ORDER_CHECKOUT &&
+      props.breakdown.appliedPromotions.length > 0 &&
+      props.usageReservationKey === null
+    ) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.USAGE_RESERVATION_REQUIRED,
+        'An issued ORDER_CHECKOUT price quote with applied promotions requires a server-controlled usageReservationKey.',
+      );
+    }
+
+    if (
+      props.status === PRICE_QUOTE_STATUS.ISSUED &&
+      props.purpose === QUOTE_PURPOSE.MANUAL_QUOTE &&
+      props.breakdown.appliedPromotions.length > 0
+    ) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.MANUAL_QUOTE_PROMOTIONS_FORBIDDEN,
+        'Persisted MANUAL_QUOTE snapshots cannot apply promotions or coupons without an order reservation.',
       );
     }
 
@@ -463,8 +510,16 @@ export class PriceQuote extends Entity<UniqueId> {
     return this._cartId;
   }
 
-  get couponUsageReservationKey(): string | null {
-    return this._couponUsageReservationKey;
+  get usageReservationKey(): string | null {
+    return this._usageReservationKey;
+  }
+
+  get idempotencyKey(): string | null {
+    return this._idempotencyKey;
+  }
+
+  get requestFingerprint(): string | null {
+    return this._requestFingerprint;
   }
 
   get lines(): readonly PricedLineItem[] {

@@ -15,10 +15,7 @@ import type {
 
 export class CartAppliedPromotionResponseDto {
   @ApiProperty()
-  readonly promotionId: string;
-
-  @ApiProperty()
-  readonly promotionName: string;
+  readonly title: string;
 
   @ApiProperty({ enum: ['AUTOMATIC', 'COUPON'] })
   readonly activationSource: 'AUTOMATIC' | 'COUPON';
@@ -36,8 +33,7 @@ export class CartAppliedPromotionResponseDto {
   readonly discountAmountInToman: number;
 
   constructor(promo: CartAppliedPromotionReadModel) {
-    this.promotionId = promo.promotionId;
-    this.promotionName = promo.promotionName;
+    this.title = promo.title;
     this.activationSource = promo.activationSource;
     this.couponCode = promo.couponCode;
     this.targetType = promo.targetType;

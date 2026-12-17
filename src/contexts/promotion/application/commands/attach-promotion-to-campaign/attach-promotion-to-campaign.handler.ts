@@ -28,6 +28,10 @@ import {
   type PromotionRepository,
 } from '../../ports/promotion.repository.port.js';
 import {
+  PROMOTION_TRANSACTION_RUNNER,
+  type PromotionTransactionRunner,
+} from '../../ports/promotion-transaction.port.js';
+import {
   AttachPromotionToCampaignCommand,
   type AttachPromotionToCampaignResult,
 } from './attach-promotion-to-campaign.command.js';
@@ -47,6 +51,8 @@ export class AttachPromotionToCampaignHandler
     private readonly campaignRepository: CampaignRepository,
     @Inject(PROMOTION_REPOSITORY_PORT)
     private readonly promotionRepository: PromotionRepository,
+    @Inject(PROMOTION_TRANSACTION_RUNNER)
+    private readonly transactionRunner: PromotionTransactionRunner,
     @Inject(CLOCK)
     private readonly clock: Clock,
     @Inject(LOGGER_PORT)
@@ -59,18 +65,18 @@ export class AttachPromotionToCampaignHandler
     const { actorUserId, organizationId, campaignId, promotionId } =
       command.input;
 
-    const campaign = await this.campaignRepository.findById(
+    const initialCampaign = await this.campaignRepository.findById(
       organizationId,
       campaignId,
     );
-    if (!campaign) {
+    if (!initialCampaign) {
       throw new CampaignNotFoundError(campaignId);
     }
 
     const canManageCampaign = await this.authorizationPort.canManageResource({
       actorUserId,
-      organizationId: campaign.organizationId,
-      ownerBranchId: campaign.ownerBranchId,
+      organizationId: initialCampaign.organizationId,
+      ownerBranchId: initialCampaign.ownerBranchId,
       resource: 'CAMPAIGN',
     });
     if (!canManageCampaign) {
@@ -79,18 +85,18 @@ export class AttachPromotionToCampaignHandler
       );
     }
 
-    const promotion = await this.promotionRepository.findById(
+    const initialPromotion = await this.promotionRepository.findById(
       organizationId,
       promotionId,
     );
-    if (!promotion) {
+    if (!initialPromotion) {
       throw new PromotionNotFoundError(promotionId);
     }
 
     const canManagePromotion = await this.authorizationPort.canManageResource({
       actorUserId,
-      organizationId: promotion.organizationId,
-      ownerBranchId: promotion.ownerBranchId,
+      organizationId: initialPromotion.organizationId,
+      ownerBranchId: initialPromotion.ownerBranchId,
       resource: 'PROMOTION',
     });
     if (!canManagePromotion) {
@@ -99,26 +105,66 @@ export class AttachPromotionToCampaignHandler
       );
     }
 
-    if (promotion.campaignId !== null && promotion.campaignId !== campaign.id) {
-      throw new CampaignPromotionIncompatibilityError(
-        PROMOTION_ERROR_CODE.CAMPAIGN_COMPATIBILITY_ALREADY_ATTACHED,
-        `Promotion "${promotion.id}" is already attached to campaign "${promotion.campaignId}" and must be detached first.`,
-      );
-    }
-
-    CampaignPromotionCompatibilityPolicy.assertCompatible(campaign, promotion);
-
     const now = this.clock.now();
-    let updatedPromotion = promotion;
-    if (promotion.campaignId !== campaign.id) {
-      promotion.attachToCampaign(campaign.id, now);
-      await this.promotionRepository.update(promotion);
-      updatedPromotion =
-        (await this.promotionRepository.findById(
+    const { campaign, promotion, mutated } = await this.transactionRunner.run(
+      async (tx) => {
+        const lockedCampaign = await tx.findAndLockCampaign(
+          organizationId,
+          campaignId,
+        );
+        if (!lockedCampaign) {
+          throw new CampaignNotFoundError(campaignId);
+        }
+
+        const lockedPromotion = await tx.findAndLockPromotion(
+          organizationId,
+          promotionId,
+        );
+        if (!lockedPromotion) {
+          throw new PromotionNotFoundError(promotionId);
+        }
+
+        if (
+          lockedPromotion.campaignId !== null &&
+          lockedPromotion.campaignId !== lockedCampaign.id
+        ) {
+          throw new CampaignPromotionIncompatibilityError(
+            PROMOTION_ERROR_CODE.CAMPAIGN_COMPATIBILITY_ALREADY_ATTACHED,
+            `Promotion "${lockedPromotion.id}" is already attached to campaign "${lockedPromotion.campaignId}" and must be detached first.`,
+          );
+        }
+
+        CampaignPromotionCompatibilityPolicy.assertCompatible(
+          lockedCampaign,
+          lockedPromotion,
+        );
+
+        if (lockedPromotion.campaignId !== lockedCampaign.id) {
+          lockedPromotion.attachToCampaign(lockedCampaign.id, now);
+          await tx.updatePromotion(lockedPromotion);
+          return {
+            campaign: lockedCampaign,
+            promotion: lockedPromotion,
+            mutated: true,
+          };
+        }
+
+        return {
+          campaign: lockedCampaign,
+          promotion: lockedPromotion,
+          mutated: false,
+        };
+      },
+    );
+
+    const updatedPromotion = mutated
+      ? ((await this.promotionRepository.findById(
           promotion.organizationId,
           promotion.id,
-        )) ?? promotion;
+        )) ?? promotion)
+      : promotion;
 
+    if (mutated) {
       this.logger.info('Promotion attached to campaign', {
         event: 'promotion.campaign.promotion_attached',
         context: 'promotion',

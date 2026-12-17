@@ -18,6 +18,10 @@ import {
 import { synchronizeAccessControlRegistry } from '../../../prisma/seed/access-control-seed.js';
 import { appCreate } from '../../../src/app.create.js';
 import { OUTBOUND_EMAIL_PROVIDER } from '../../../src/contexts/outbound-email/application/ports/outbound-email-provider.port.js';
+import { PRICE_QUOTE_REPOSITORY_PORT } from '../../../src/contexts/pricing/application/ports/price-quote.repository.port.js';
+import { PRICING_PROMOTION_EVALUATION_PORT } from '../../../src/contexts/pricing/application/ports/pricing-promotion-evaluation.port.js';
+import { PricingCompensationRecoveryService } from '../../../src/contexts/pricing/application/services/pricing-compensation-recovery.service.js';
+import { PromotionUsageExpirationService } from '../../../src/contexts/promotion/application/services/promotion-usage-expiration.service.js';
 import { PrismaService } from '../../../src/prisma/prisma.service.js';
 
 const originalDatabaseUrl = process.env.DATABASE_URL;
@@ -160,7 +164,16 @@ describe('Promotion Bounded Context & Pricing Integration (E2E)', () => {
 
       if (createdOrgIds.size > 0) {
         const orgIds = [...createdOrgIds];
+        await prisma.pricingUsageCompensation.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
+        await prisma.priceQuote.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
         await prisma.couponUsage.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
+        await prisma.promotionUsage.deleteMany({
           where: { organizationId: { in: orgIds } },
         });
         await prisma.coupon.deleteMany({
@@ -690,38 +703,79 @@ describe('Promotion Bounded Context & Pricing Integration (E2E)', () => {
     // Coupon WELCOME50 = 50,000 -> discounted subtotal = 370,000
     // Tax 9% of 370,000 = 33,300 -> finalTotal = 403,300
 
-    // Guest validation of per-customer-limited coupon requires authentication
+    // Guest validation of per-customer-limited coupon requires authentication & rejects financial fields cleanly
+    await request(app!.getHttpServer())
+      .post('/promotions/evaluate')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 2 }],
+      })
+      .expect(404);
+
     const guestValRes = await request(app!.getHttpServer())
       .post('/promotions/coupons/validate')
       .send({
         branchId: s.branch1Id,
         code: 'welcome50',
-        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 2 }],
       })
       .expect(200);
-    expect(guestValRes.body.coupon.isValid).toBe(false);
-    expect(guestValRes.body.coupon.rejectionReason).toBe(
+    expect(guestValRes.body.isValid).toBe(false);
+    expect(guestValRes.body.rejectionReason).toBe(
       'CUSTOMER_AUTHENTICATION_REQUIRED',
     );
+    expect(guestValRes.body.promotion).toBeNull();
+    expect(guestValRes.body.couponId).toBeUndefined();
+    expect(guestValRes.body.promotionId).toBeUndefined();
 
-    // Customer preview via /promotions/evaluate
-    const evalRes = await request(app!.getHttpServer())
-      .post('/promotions/evaluate')
+    // Oracle resistance: non-existent code collapses identically to COUPON_NOT_APPLICABLE
+    const unknownValRes = await request(app!.getHttpServer())
+      .post('/promotions/coupons/validate')
       .set('Authorization', `Bearer ${s.customerToken}`)
       .send({
         branchId: s.branch1Id,
-        fulfillmentType: 'DELIVERY',
-        couponCodes: ['WELCOME50'],
-        items: [
-          { branchMenuItemId: s.b1PizzaId, quantity: 2 },
-          { branchMenuItemId: s.b1ColaId, quantity: 2 },
-        ],
+        code: 'DOESNOTEXIST99',
       })
       .expect(200);
-    expect(evalRes.body.eligibleDiscounts).toHaveLength(2);
-    expect(evalRes.body.couponOutcomes[0].applied).toBe(true);
+    expect(unknownValRes.body.isValid).toBe(false);
+    expect(unknownValRes.body.rejectionReason).toBe('COUPON_NOT_APPLICABLE');
 
-    // Pricing preview
+    // Authenticated coupon validation returns safe summary with zero internal fields
+    const authValRes = await request(app!.getHttpServer())
+      .post('/promotions/coupons/validate')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        code: ' welcome50 ',
+        fulfillmentType: 'DELIVERY',
+      })
+      .expect(200);
+    expect(authValRes.body.isValid).toBe(true);
+    expect(authValRes.body.normalizedCode).toBe('WELCOME50');
+    expect(authValRes.body.promotion.title).toBe('Welcome 50k Off');
+    expect(authValRes.body.promotion.id).toBeUndefined();
+    expect(authValRes.body.promotion.priority).toBeUndefined();
+    expect(authValRes.body.promotion.stackingMode).toBeUndefined();
+    expect(authValRes.body.promotion.maxDiscountAmountInToman).toBeUndefined();
+
+    // Guest unauthenticated cart preview via Pricing applies Automatic promos & never creates usage records
+    const guestPreviewRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .send({
+        branchId: s.branch1Id,
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(200);
+    expect(guestPreviewRes.body.breakdown.discountsTotalInToman).toBe(40_000);
+    expect(guestPreviewRes.body.breakdown.appliedPromotions[0].title).toBe(
+      '20% Off All Pizzas',
+    );
+    expect(
+      guestPreviewRes.body.breakdown.appliedPromotions[0].promotionId,
+    ).toBeUndefined();
+
+    // Customer preview via Pricing (sole financial calculation authority)
     const previewRes = await request(app!.getHttpServer())
       .post('/pricing/quotes/preview')
       .set('Authorization', `Bearer ${s.customerToken}`)
@@ -744,8 +798,16 @@ describe('Promotion Bounded Context & Pricing Integration (E2E)', () => {
     );
     expect(previewRes.body.breakdown.tax.taxAmountInToman).toBe(33_300);
     expect(previewRes.body.breakdown.finalTotalInToman).toBe(403_300);
+    expect(
+      previewRes.body.breakdown.appliedPromotions[0].promotionId,
+    ).toBeUndefined();
+    expect(
+      previewRes.body.breakdown.appliedPromotions[0].percentageBps,
+    ).toBeUndefined();
+    expect(previewRes.body.couponOutcomes[0].couponId).toBeUndefined();
+    expect(previewRes.body.couponOutcomes[0].promotionId).toBeUndefined();
 
-    // Verify preview did NOT consume coupon quota!
+    // Verify previews did NOT consume coupon or promotion quota!
     const usageCheckRes = await request(app!.getHttpServer())
       .get(
         `/organizations/${s.orgId}/promotions/coupons/${couponRes.body.id}/usage`,
@@ -754,8 +816,25 @@ describe('Promotion Bounded Context & Pricing Integration (E2E)', () => {
       .expect(200);
     expect(usageCheckRes.body.coupon.reservedCount).toBe(0);
     expect(usageCheckRes.body.coupon.redeemedCount).toBe(0);
+    expect(
+      await prisma.promotionUsage.count({
+        where: { organizationId: s.orgId },
+      }),
+    ).toBe(0);
 
-    // Issue authoritative quote & verify historical snapshot immutability
+    // Public HTTP POST /pricing/quotes rejects MANUAL_QUOTE bypass attempts
+    await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'MANUAL_QUOTE',
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(400);
+
+    // Issue authoritative quote -> atomically reserves BOTH CouponUsage & PromotionUsage and sets server usageReservationKey
     const issuedRes = await request(app!.getHttpServer())
       .post('/pricing/quotes')
       .set('Authorization', `Bearer ${s.customerToken}`)
@@ -774,6 +853,36 @@ describe('Promotion Bounded Context & Pricing Integration (E2E)', () => {
     createdQuoteIds.add(quoteId);
     expect(issuedRes.body.breakdown.finalTotalInToman).toBe(403_300);
     expect(issuedRes.body.breakdown.appliedPromotions).toHaveLength(2);
+    expect(issuedRes.body.usageReservationKey).toBeUndefined();
+
+    const dbQuote = await prisma.priceQuote.findUniqueOrThrow({
+      where: { id: quoteId },
+      include: { appliedPromotions: true },
+    });
+    expect(dbQuote.usageReservationKey).toBe(`price-quote:${quoteId}`);
+
+    const reservedCouponUsages = await prisma.couponUsage.findMany({
+      where: {
+        organizationId: s.orgId,
+        reservationKey: `price-quote:${quoteId}`,
+      },
+    });
+    const reservedPromoUsages = await prisma.promotionUsage.findMany({
+      where: {
+        organizationId: s.orgId,
+        reservationKey: `price-quote:${quoteId}`,
+      },
+    });
+    expect(reservedCouponUsages).toHaveLength(1);
+    expect(reservedPromoUsages).toHaveLength(2);
+
+    const postIssueCouponUsage = await request(app!.getHttpServer())
+      .get(
+        `/organizations/${s.orgId}/promotions/coupons/${couponRes.body.id}/usage`,
+      )
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .expect(200);
+    expect(postIssueCouponUsage.body.coupon.reservedCount).toBe(1);
 
     // Now owner pauses & edits both promotions -> historical PriceQuote snapshot MUST NOT change!
     await request(app!.getHttpServer())
@@ -791,12 +900,22 @@ describe('Promotion Bounded Context & Pricing Integration (E2E)', () => {
       .set('Authorization', `Bearer ${s.customerToken}`)
       .expect(200);
     expect(historicalQuoteRes.body.breakdown.finalTotalInToman).toBe(403_300);
+    expect(historicalQuoteRes.body.breakdown.appliedPromotions[0].title).toBe(
+      '20% Off All Pizzas',
+    );
     expect(
-      historicalQuoteRes.body.breakdown.appliedPromotions[0].promotionName,
-    ).toBe('20% Off All Pizzas');
+      historicalQuoteRes.body.breakdown.appliedPromotions[0].promotionId,
+    ).toBeUndefined();
     expect(
       historicalQuoteRes.body.breakdown.appliedPromotions[0].percentageBps,
-    ).toBe(2000);
+    ).toBeUndefined();
+
+    // Verify snapshot internals persisted safely in DB
+    const dbPizzaSnap = dbQuote.appliedPromotions.find(
+      (p) => p.promotionId === pizzaPromoRes.body.id,
+    );
+    expect(dbPizzaSnap?.promotionName).toBe('20% Off All Pizzas');
+    expect(dbPizzaSnap?.percentageBps).toBe(2000);
 
     // Also verify Cart reflects automatic promotion seamlessly
     const cartRes = await request(app!.getHttpServer())
@@ -807,8 +926,6 @@ describe('Promotion Bounded Context & Pricing Integration (E2E)', () => {
         quantity: 1,
       })
       .expect(200);
-    // Notice we paused pizzaPromo above, so let's re-enable it or observe cart subtotal before/after:
-    // Re-enable pizzaPromo and fetch Cart to see automatic 20% off (40,000 off 200,000 -> 160,000 + 9% tax 14,400 = 174,400)
     await request(app!.getHttpServer())
       .post(
         `/organizations/${s.orgId}/promotions/${pizzaPromoRes.body.id}/enable`,
@@ -825,8 +942,362 @@ describe('Promotion Bounded Context & Pricing Integration (E2E)', () => {
     expect(updatedCartRes.body.pricing.discountsTotalInToman).toBe(10_000);
     expect(updatedCartRes.body.pricing.discountedSubtotalInToman).toBe(190_000);
     expect(updatedCartRes.body.pricing.totalInToman).toBe(207_100);
-    expect(updatedCartRes.body.pricing.appliedPromotions[0].promotionName).toBe(
+    expect(updatedCartRes.body.pricing.appliedPromotions[0].title).toBe(
       'Renamed Promo',
     );
+    expect(
+      updatedCartRes.body.pricing.appliedPromotions[0].promotionId,
+    ).toBeUndefined();
+  });
+
+  it('enforces Idempotency-Key replay/mismatch, Automatic promotion usage limits, independent Promotion vs Coupon limits, and Campaign pause', async () => {
+    const s = await setupRestaurantScenario();
+    const startsAt = new Date(Date.now() - 3600_000).toISOString();
+    const endsAt = new Date(Date.now() + 86_400_000).toISOString();
+
+    const campaignRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/campaigns`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        name: 'Quota Campaign',
+        scopeType: 'ALL_ORGANIZATION_BRANCHES',
+        startsAt,
+        endsAt,
+        status: 'ENABLED',
+      })
+      .expect(201);
+
+    // 1. Automatic promotion capped at 1 application total & 1 per customer
+    const limitedAutoRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/branches/${s.branch1Id}/promotions`)
+      .set('Authorization', `Bearer ${s.branch1MgrToken}`)
+      .send({
+        name: 'One-Time Auto 30k',
+        startsAt,
+        endsAt,
+        status: 'ENABLED',
+        activationMode: 'AUTOMATIC',
+        targetType: 'ORDER',
+        effectType: 'FIXED_AMOUNT',
+        fixedAmountInToman: 30_000,
+        applicationBasis: 'ONCE_PER_ORDER',
+        maxTotalApplications: 1,
+        maxApplicationsPerCustomer: 1,
+        priority: 300,
+        stackingMode: 'COMBINABLE',
+      })
+      .expect(201);
+
+    // Checkout 1 with Idempotency-Key -> consumes the single Automatic promotion slot
+    const q1Res = await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .set('Idempotency-Key', 'e2e-idem-auto-1')
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(201);
+    createdQuoteIds.add(q1Res.body.quoteId as string);
+    expect(q1Res.body.breakdown.discountsTotalInToman).toBe(30_000);
+
+    // Retry identical payload + Idempotency-Key -> returns exact same quoteId without extra reservation
+    const q1ReplayRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .set('Idempotency-Key', 'e2e-idem-auto-1')
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(201);
+    expect(q1ReplayRes.body.quoteId).toBe(q1Res.body.quoteId);
+    expect(
+      await prisma.promotionUsage.count({
+        where: {
+          organizationId: s.orgId,
+          promotionId: limitedAutoRes.body.id as string,
+        },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.couponUsage.count({ where: { organizationId: s.orgId } }),
+    ).toBe(0);
+
+    // Reuse same Idempotency-Key with different payload -> 409 Conflict
+    await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .set('Idempotency-Key', 'e2e-idem-auto-1')
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 2 }],
+      })
+      .expect(409);
+
+    // Second checkout WITHOUT Idempotency-Key -> automatic limit exhausted so discount drops to 0
+    const q2Res = await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(201);
+    createdQuoteIds.add(q2Res.body.quoteId as string);
+    expect(q2Res.body.breakdown.discountsTotalInToman).toBe(0);
+
+    // 2. Campaign Coupon Promo with maxTotalApplications=1 across TWO coupons CAPA & CAPB (each maxTotalUses=5)
+    const campPromoRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        campaignId: campaignRes.body.id,
+        name: 'Campaign 20k',
+        scopeType: 'ALL_ORGANIZATION_BRANCHES',
+        startsAt,
+        endsAt,
+        status: 'ENABLED',
+        activationMode: 'COUPON',
+        targetType: 'ORDER',
+        effectType: 'FIXED_AMOUNT',
+        fixedAmountInToman: 20_000,
+        applicationBasis: 'ONCE_PER_ORDER',
+        maxTotalApplications: 1,
+        priority: 100,
+        stackingMode: 'COMBINABLE',
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/coupons`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        promotionId: campPromoRes.body.id,
+        code: 'CAPA',
+        maxTotalUses: 5,
+        status: 'ENABLED',
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/coupons`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        promotionId: campPromoRes.body.id,
+        code: 'CAPB',
+        maxTotalUses: 5,
+        status: 'ENABLED',
+      })
+      .expect(201);
+
+    // Pause Campaign -> CAPA is rejected as COUPON_NOT_APPLICABLE (and checkout rejects it)
+    await request(app!.getHttpServer())
+      .post(
+        `/organizations/${s.orgId}/promotions/campaigns/${campaignRes.body.id}/pause`,
+      )
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .expect(200);
+
+    const pausedCampVal = await request(app!.getHttpServer())
+      .post('/promotions/coupons/validate')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({ branchId: s.branch1Id, code: 'CAPA' })
+      .expect(200);
+    expect(pausedCampVal.body.isValid).toBe(false);
+    expect(pausedCampVal.body.rejectionReason).toBe('COUPON_NOT_APPLICABLE');
+
+    // Re-enable Campaign -> CAPA reserves slot #1; CAPB is rejected by Promotion's independent limit!
+    await request(app!.getHttpServer())
+      .post(
+        `/organizations/${s.orgId}/promotions/campaigns/${campaignRes.body.id}/enable`,
+      )
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .expect(200);
+
+    const capARes = await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['CAPA'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(201);
+    createdQuoteIds.add(capARes.body.quoteId as string);
+    expect(capARes.body.breakdown.discountsTotalInToman).toBe(20_000);
+
+    const capBRejected = await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['CAPB'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(422);
+    expect(capBRejected.body.code).toBe('PRICING.COUPON_REJECTED');
+  });
+
+  it('recovers capacity on stale reservation expiration, releases reservations on quote save failure, and recovers async compensation failures', async () => {
+    const s = await setupRestaurantScenario();
+    const startsAt = new Date(Date.now() - 3600_000).toISOString();
+    const endsAt = new Date(Date.now() + 86_400_000).toISOString();
+
+    const promoRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        name: 'Recovery Test Coupon Promo',
+        scopeType: 'ALL_ORGANIZATION_BRANCHES',
+        startsAt,
+        endsAt,
+        status: 'ENABLED',
+        activationMode: 'COUPON',
+        targetType: 'ORDER',
+        effectType: 'FIXED_AMOUNT',
+        fixedAmountInToman: 25_000,
+        applicationBasis: 'ONCE_PER_ORDER',
+        priority: 100,
+        stackingMode: 'COMBINABLE',
+      })
+      .expect(201);
+
+    const couponRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/coupons`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        promotionId: promoRes.body.id,
+        code: 'RECOVER1',
+        maxTotalUses: 1,
+        status: 'ENABLED',
+      })
+      .expect(201);
+
+    // 1. Synchronous rollback on quoteRepository.save failure -> releases reservation immediately
+    const quoteRepo = app!.get(PRICE_QUOTE_REPOSITORY_PORT);
+    const saveSpy = vi
+      .spyOn(quoteRepo, 'save')
+      .mockRejectedValueOnce(new Error('Simulated DB Outage'));
+
+    await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['RECOVER1'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(500);
+    saveSpy.mockRestore();
+
+    const afterRollbackCoupon = await prisma.coupon.findUniqueOrThrow({
+      where: { id: couponRes.body.id as string },
+    });
+    expect(afterRollbackCoupon.reservedCount).toBe(0);
+
+    // 2. Both save AND synchronous release fail -> 503 + durable PricingUsageCompensation PENDING -> recovered to RESOLVED
+    const promoPort = app!.get(PRICING_PROMOTION_EVALUATION_PORT);
+    const saveSpy2 = vi
+      .spyOn(quoteRepo, 'save')
+      .mockRejectedValueOnce(new Error('DB Outage 2'));
+    const releaseSpy = vi
+      .spyOn(promoPort, 'releaseUsages')
+      .mockRejectedValueOnce(new Error('Release outage'));
+
+    const compFailRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['RECOVER1'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(503);
+    saveSpy2.mockRestore();
+    releaseSpy.mockRestore();
+    expect(compFailRes.body.code).toBe('PRICING.COMPENSATION_FAILED');
+
+    const pendingComps = await prisma.pricingUsageCompensation.findMany({
+      where: { organizationId: s.orgId, status: 'PENDING' },
+    });
+    expect(pendingComps).toHaveLength(1);
+
+    // Make due immediately & run PricingCompensationRecoveryService
+    await prisma.pricingUsageCompensation.updateMany({
+      where: { id: pendingComps[0].id },
+      data: { nextRetryAt: new Date(Date.now() - 1000) },
+    });
+    const recoveryService = app!.get(PricingCompensationRecoveryService);
+    const recoveredCount = await recoveryService.processPendingCompensations();
+    expect(recoveredCount).toBeGreaterThanOrEqual(1);
+
+    const resolvedComp = await prisma.pricingUsageCompensation.findUniqueOrThrow(
+      { where: { id: pendingComps[0].id } },
+    );
+    expect(resolvedComp.status).toBe('RESOLVED');
+    const postRecoveryCoupon = await prisma.coupon.findUniqueOrThrow({
+      where: { id: couponRes.body.id as string },
+    });
+    expect(postRecoveryCoupon.reservedCount).toBe(0);
+
+    // 3. Stale reservation expiresAt <= now -> worker expires it & restores capacity for checkout
+    const issued = await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['RECOVER1'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(201);
+    createdQuoteIds.add(issued.body.quoteId as string);
+
+    const pastReserved = new Date(Date.now() - 10_000);
+    const pastExpiry = new Date(Date.now() - 5_000);
+    await prisma.couponUsage.updateMany({
+      where: { organizationId: s.orgId, status: 'RESERVED' },
+      data: { reservedAt: pastReserved, expiresAt: pastExpiry },
+    });
+    await prisma.promotionUsage.updateMany({
+      where: { organizationId: s.orgId, status: 'RESERVED' },
+      data: { reservedAt: pastReserved, expiresAt: pastExpiry },
+    });
+
+    const expirationService = app!.get(PromotionUsageExpirationService);
+    const expiredCount = await expirationService.processStaleReservations();
+    expect(expiredCount).toBeGreaterThanOrEqual(1);
+
+    const recoveredCheckout = await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['RECOVER1'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(201);
+    createdQuoteIds.add(recoveredCheckout.body.quoteId as string);
+    expect(recoveredCheckout.body.breakdown.discountsTotalInToman).toBe(25_000);
   });
 });

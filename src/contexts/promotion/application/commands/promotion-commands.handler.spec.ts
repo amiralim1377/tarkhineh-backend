@@ -19,6 +19,10 @@ import type { CouponRepository } from '../ports/coupon.repository.port.js';
 import type { PromotionAuthorizationPort } from '../ports/promotion-authorization.port.js';
 import type { PromotionMenuReadPort } from '../ports/promotion-menu-read.port.js';
 import type { PromotionOrganizationReadPort } from '../ports/promotion-organization-read.port.js';
+import type {
+  PromotionMutationTransaction,
+  PromotionTransactionRunner,
+} from '../ports/promotion-transaction.port.js';
 import type { PromotionRepository } from '../ports/promotion.repository.port.js';
 import { PromotionScopeAndTargetValidatorService } from '../services/promotion-scope-and-target-validator.service.js';
 import { AttachPromotionToCampaignCommand } from './attach-promotion-to-campaign/attach-promotion-to-campaign.command.js';
@@ -112,8 +116,28 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
       findBranchMenuItemsByIds: vi.fn().mockResolvedValue(new Map()),
       findMenuCategoriesByIds: vi.fn().mockResolvedValue(new Map()),
       findBranchMenuCategoriesByIds: vi.fn().mockResolvedValue(new Map()),
-      findPublicBranchOfferingsByIds: vi.fn().mockResolvedValue(new Map()),
-      findBranchSummary: vi.fn().mockResolvedValue(null),
+    };
+    const tx: PromotionMutationTransaction = {
+      findAndLockCampaign: (orgId, id) => campaignRepo.findById(orgId, id),
+      findAndLockPromotion: (orgId, id) => promotionRepo.findById(orgId, id),
+      findAndLockAttachedPromotions: (orgId, campId) =>
+        promotionRepo.findAttachedToCampaign(orgId, campId),
+      findAndLockCouponsByPromotionId: (orgId, promoId) =>
+        couponRepo.findByPromotionId(orgId, promoId),
+      findAndLockCoupon: (orgId, id) => couponRepo.findById(orgId, id),
+      reconcilePromotionCountersFromLedger: (orgId, id) =>
+        promotionRepo.findById(orgId, id),
+      reconcileCouponCountersFromLedger: (orgId, id) =>
+        couponRepo.findById(orgId, id),
+      savePromotion: (promo) => promotionRepo.save(promo),
+      updatePromotion: (promo) => promotionRepo.update(promo),
+      updateCampaign: (camp) => campaignRepo.update(camp),
+      saveCoupon: (coupon) => couponRepo.save(coupon),
+      updateCoupon: (coupon) => couponRepo.update(coupon),
+    };
+    const transactionRunner: PromotionTransactionRunner = {
+      run: async <T>(work: (runnerTx: PromotionMutationTransaction) => Promise<T>) =>
+        work(tx),
     };
     const validator = new PromotionScopeAndTargetValidatorService(
       orgReadPort,
@@ -125,6 +149,7 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
       campaignRepo,
       promotionRepo,
       couponRepo,
+      transactionRunner,
       validator,
     };
   }
@@ -166,7 +191,7 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
     const handler = new UpdateCampaignHandler(
       deps.authPort,
       deps.campaignRepo,
-      deps.promotionRepo,
+      deps.transactionRunner,
       deps.validator,
       clock,
       logger,
@@ -221,6 +246,7 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
       deps.authPort,
       deps.campaignRepo,
       deps.promotionRepo,
+      deps.transactionRunner,
       clock,
       logger,
     );
@@ -281,8 +307,7 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
     const handler = new UpdatePromotionHandler(
       deps.authPort,
       deps.promotionRepo,
-      deps.campaignRepo,
-      deps.couponRepo,
+      deps.transactionRunner,
       deps.validator,
       clock,
       logger,
@@ -326,8 +351,8 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
 
     const handler = new CreateCouponHandler(
       deps.authPort,
-      deps.couponRepo,
       deps.promotionRepo,
+      deps.transactionRunner,
       deps.validator,
       clock,
       logger,

@@ -1,18 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  PROMOTION_COUPON_USAGE_SERVICE,
-  type PromotionCouponUsageService,
-} from '../../../promotion/contracts/coupon-usage.contract.js';
-import {
   PROMOTION_EVALUATION_SERVICE,
   type PromotionEvaluationService,
 } from '../../../promotion/contracts/promotion-evaluation.contract.js';
+import {
+  PROMOTION_USAGE_SERVICE,
+  type PromotionUsageService,
+} from '../../../promotion/contracts/promotion-usage.contract.js';
+import { sanitizePublicCouponRejectionReason } from '../../../promotion/domain/policies/public-coupon-rejection.policy.js';
 import type {
   EvaluatePricingPromotionsInput,
   EvaluatePricingPromotionsResult,
   PricingPromotionEvaluationPort,
-  ReleasePricingCouponsInput,
-  ReservePricingCouponsInput,
+  ReleasePricingUsagesInput,
+  ReservePricingUsagesInput,
 } from '../../application/ports/pricing-promotion-evaluation.port.js';
 
 @Injectable()
@@ -22,8 +23,8 @@ export class PromotionContextEvaluationAdapter
   constructor(
     @Inject(PROMOTION_EVALUATION_SERVICE)
     private readonly evaluationService: PromotionEvaluationService,
-    @Inject(PROMOTION_COUPON_USAGE_SERVICE)
-    private readonly couponUsageService: PromotionCouponUsageService,
+    @Inject(PROMOTION_USAGE_SERVICE)
+    private readonly promotionUsageService: PromotionUsageService,
   ) {}
 
   async evaluatePromotions(
@@ -66,26 +67,31 @@ export class PromotionContextEvaluationAdapter
     };
   }
 
-  async reserveCoupons(input: ReservePricingCouponsInput): Promise<void> {
-    await this.couponUsageService.reserveCouponUsages({
+  async reserveUsages(input: ReservePricingUsagesInput): Promise<void> {
+    await this.promotionUsageService.reservePromotionUsages({
       organizationId: input.organizationId,
       branchId: input.branchId,
       customerId: input.customerId,
-      couponCodes: input.couponCodes,
       reservationKey: input.reservationKey,
       referenceType: input.referenceType,
       referenceId: input.referenceId,
+      applications: input.applications,
       ttlSeconds: input.ttlSeconds,
       now: input.now,
     });
   }
 
-  async releaseCoupons(input: ReleasePricingCouponsInput): Promise<void> {
-    await this.couponUsageService.releaseCouponReservations({
+  async releaseUsages(input: ReleasePricingUsagesInput): Promise<void> {
+    await this.promotionUsageService.releaseReservations({
       organizationId: input.organizationId,
       reservationKey: input.reservationKey,
+      customerId: input.customerId,
       reason: input.reason,
       now: input.now,
     });
+  }
+
+  sanitizePublicCouponRejectionReason(reason: string | null): string | null {
+    return sanitizePublicCouponRejectionReason(reason);
   }
 }

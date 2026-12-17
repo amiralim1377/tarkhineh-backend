@@ -31,7 +31,7 @@ export interface CalculateCartQuoteContractInput {
   readonly items: readonly PricingQuoteLineRequest[];
 }
 
-export interface IssueOrderQuoteCouponReservationInput {
+export interface IssueOrderQuoteUsageReservationInput {
   readonly reservationKey: string;
   readonly referenceType: string;
   readonly referenceId?: string | null;
@@ -42,10 +42,11 @@ export interface IssueOrderQuoteContractInput {
   readonly branchId: string;
   readonly cartId?: string | null;
   readonly requestedByUserId?: string | null;
+  readonly idempotencyKey?: string | null;
   readonly fulfillmentType?: FulfillmentType;
   readonly explicitCharges?: readonly PricingExplicitChargeRequest[];
   readonly couponCodes?: readonly string[];
-  readonly couponReservation?: IssueOrderQuoteCouponReservationInput;
+  readonly usageReservation?: IssueOrderQuoteUsageReservationInput;
   readonly items: readonly PricingQuoteLineRequest[];
 }
 
@@ -150,7 +151,7 @@ export interface PriceQuoteContractView {
   readonly purpose: QuotePurpose;
   readonly fulfillmentType: FulfillmentType;
   readonly status: PriceQuoteStatus;
-  readonly couponUsageReservationKey: string | null;
+  readonly usageReservationKey: string | null;
   readonly couponOutcomes: readonly PricingCouponOutcomeContractView[];
   readonly lines: readonly PricedLineItemContractView[];
   readonly breakdown: PriceBreakdownContractView;

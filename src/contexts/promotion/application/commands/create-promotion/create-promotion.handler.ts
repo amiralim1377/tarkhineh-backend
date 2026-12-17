@@ -26,6 +26,10 @@ import {
   PROMOTION_REPOSITORY_PORT,
   type PromotionRepository,
 } from '../../ports/promotion.repository.port.js';
+import {
+  PROMOTION_TRANSACTION_RUNNER,
+  type PromotionTransactionRunner,
+} from '../../ports/promotion-transaction.port.js';
 import type { PromotionReadModel } from '../../read-models/promotion.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
 import { CreatePromotionCommand } from './create-promotion.command.js';
@@ -41,6 +45,8 @@ export class CreatePromotionHandler
     private readonly promotionRepository: PromotionRepository,
     @Inject(CAMPAIGN_REPOSITORY_PORT)
     private readonly campaignRepository: CampaignRepository,
+    @Inject(PROMOTION_TRANSACTION_RUNNER)
+    private readonly transactionRunner: PromotionTransactionRunner,
     private readonly scopeValidator: PromotionScopeAndTargetValidatorService,
     @Inject(CLOCK)
     private readonly clock: Clock,
@@ -163,14 +169,25 @@ export class CreatePromotionHandler
       target: promotion.target,
     });
 
-    if (parentCampaign) {
-      CampaignPromotionCompatibilityPolicy.assertCompatible(
-        parentCampaign,
-        promotion,
-      );
+    if (normalizedCampaignId !== null) {
+      parentCampaign = await this.transactionRunner.run(async (tx) => {
+        const lockedCampaign = await tx.findAndLockCampaign(
+          organizationId,
+          normalizedCampaignId,
+        );
+        if (!lockedCampaign) {
+          throw new CampaignNotFoundError(normalizedCampaignId);
+        }
+        CampaignPromotionCompatibilityPolicy.assertCompatible(
+          lockedCampaign,
+          promotion,
+        );
+        await tx.savePromotion(promotion);
+        return lockedCampaign;
+      });
+    } else {
+      await this.promotionRepository.save(promotion);
     }
-
-    await this.promotionRepository.save(promotion);
 
     this.logger.info('Promotion created', {
       event: 'promotion.promotion.created',

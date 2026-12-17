@@ -60,6 +60,7 @@ describe('PricingCalculationDomainService — Promotion Discount Calculations & 
       branchId: 'branch-1',
       purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
       fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+      usageReservationKey: 'res-test-1',
       allowNonOrderableItems: false,
       branchPolicy: makePolicy(900),
       discountInstructions: [instruction],
@@ -372,5 +373,285 @@ describe('PricingCalculationDomainService — Promotion Discount Calculations & 
     expect(quote.lines[1].lineDiscountTotal?.amountInToman).toBe(20_000);
     expect(quote.lines[2].lineDiscountTotal?.amountInToman).toBe(0);
     expect(quote.breakdown.finalTotal.amountInToman).toBe(290_000);
+  });
+
+  it('executes discounts in strict sequential priority order even when an ORDER promotion outranks a PRODUCT promotion', () => {
+    // Line: 1 item x 100,000 = 100,000
+    // Scenario 1: ORDER (priority 300): fixed 40,000 off -> remaining 60,000
+    //             then PRODUCT (priority 100): 50% off remaining 60,000 -> 30,000 -> net 30,000
+    const orderFirst: PricingDiscountInstructionInput = {
+      promotionId: 'promo-order-high',
+      promotionName: 'Order 40k Priority 300',
+      promotionVersion: 1,
+      campaignId: null,
+      campaignName: null,
+      activationSource: 'AUTOMATIC',
+      couponId: null,
+      couponCode: null,
+      targetType: 'ORDER',
+      eligibleBranchMenuItemIds: ['bmi-1'],
+      effectType: 'FIXED_AMOUNT',
+      percentageBps: null,
+      fixedAmountInToman: 40_000,
+      applicationBasis: 'ONCE_PER_ORDER',
+      maxDiscountAmountInToman: null,
+      priority: 300,
+      stackingMode: 'COMBINABLE',
+      exclusivityGroup: null,
+    };
+
+    const productSecond: PricingDiscountInstructionInput = {
+      promotionId: 'promo-product-low',
+      promotionName: 'Product 50% Priority 100',
+      promotionVersion: 1,
+      campaignId: null,
+      campaignName: null,
+      activationSource: 'AUTOMATIC',
+      couponId: null,
+      couponCode: null,
+      targetType: 'PRODUCT',
+      eligibleBranchMenuItemIds: ['bmi-1'],
+      effectType: 'PERCENTAGE',
+      percentageBps: 5000,
+      fixedAmountInToman: null,
+      applicationBasis: null,
+      maxDiscountAmountInToman: null,
+      priority: 100,
+      stackingMode: 'COMBINABLE',
+      exclusivityGroup: null,
+    };
+
+    const quoteOrderFirst = service.calculateQuote({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
+      fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+      usageReservationKey: 'res-order-first',
+      allowNonOrderableItems: false,
+      branchPolicy: makePolicy(0),
+      discountInstructions: [orderFirst, productSecond],
+      status: PRICE_QUOTE_STATUS.ISSUED,
+      now,
+      lines: [
+        {
+          branchMenuItemId: 'bmi-1',
+          quantity: 1,
+          offering: {
+            branchMenuItemId: 'bmi-1',
+            menuItemId: 'mi-1',
+            organizationId: 'org-1',
+            branchId: 'branch-1',
+            basePriceInToman: 100_000,
+            priceOverrideInToman: null,
+            isOrderable: true,
+            unavailableReason: null,
+          },
+        },
+      ],
+    });
+
+    expect(
+      quoteOrderFirst.breakdown.appliedPromotions.map((p) => p.promotionId),
+    ).toEqual(['promo-order-high', 'promo-product-low']);
+    expect(quoteOrderFirst.breakdown.orderDiscountsTotal.amountInToman).toBe(
+      40_000,
+    );
+    expect(quoteOrderFirst.breakdown.lineDiscountsTotal.amountInToman).toBe(
+      30_000,
+    );
+    expect(quoteOrderFirst.breakdown.finalTotal.amountInToman).toBe(30_000);
+
+    // Scenario 2: Reversed precedence -> PRODUCT 50% (off 100k = 50k), then ORDER 40k (off 50k -> net 10k)
+    const quoteProductFirst = service.calculateQuote({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
+      fulfillmentType: FULFILLMENT_TYPE.DELIVERY,
+      usageReservationKey: 'res-product-first',
+      allowNonOrderableItems: false,
+      branchPolicy: makePolicy(0),
+      discountInstructions: [
+        { ...productSecond, priority: 300 },
+        { ...orderFirst, priority: 100 },
+      ],
+      status: PRICE_QUOTE_STATUS.ISSUED,
+      now,
+      lines: [
+        {
+          branchMenuItemId: 'bmi-1',
+          quantity: 1,
+          offering: {
+            branchMenuItemId: 'bmi-1',
+            menuItemId: 'mi-1',
+            organizationId: 'org-1',
+            branchId: 'branch-1',
+            basePriceInToman: 100_000,
+            priceOverrideInToman: null,
+            isOrderable: true,
+            unavailableReason: null,
+          },
+        },
+      ],
+    });
+
+    expect(
+      quoteProductFirst.breakdown.appliedPromotions.map((p) => p.promotionId),
+    ).toEqual(['promo-product-low', 'promo-order-high']);
+    expect(quoteProductFirst.breakdown.lineDiscountsTotal.amountInToman).toBe(
+      50_000,
+    );
+    expect(quoteProductFirst.breakdown.orderDiscountsTotal.amountInToman).toBe(
+      40_000,
+    );
+    expect(quoteProductFirst.breakdown.finalTotal.amountInToman).toBe(10_000);
+  });
+
+  it('skips zero-remainder promotions after complete balance exhaustion and breaks equal Hamilton remainders deterministically', () => {
+    const consumeAll: PricingDiscountInstructionInput = {
+      promotionId: 'promo-100',
+      promotionName: 'Full 100k',
+      promotionVersion: 1,
+      campaignId: null,
+      campaignName: null,
+      activationSource: 'AUTOMATIC',
+      couponId: null,
+      couponCode: null,
+      targetType: 'PRODUCT',
+      eligibleBranchMenuItemIds: ['bmi-a', 'bmi-b'],
+      effectType: 'PERCENTAGE',
+      percentageBps: 10000,
+      fixedAmountInToman: null,
+      applicationBasis: null,
+      maxDiscountAmountInToman: null,
+      priority: 200,
+      stackingMode: 'COMBINABLE',
+      exclusivityGroup: null,
+    };
+    const trailingOrder: PricingDiscountInstructionInput = {
+      promotionId: 'promo-trailing',
+      promotionName: 'Trailing Order',
+      promotionVersion: 1,
+      campaignId: null,
+      campaignName: null,
+      activationSource: 'COUPON',
+      couponId: 'c-1',
+      couponCode: 'ZERO',
+      targetType: 'ORDER',
+      eligibleBranchMenuItemIds: ['bmi-a', 'bmi-b'],
+      effectType: 'FIXED_AMOUNT',
+      percentageBps: null,
+      fixedAmountInToman: 50_000,
+      applicationBasis: 'ONCE_PER_ORDER',
+      maxDiscountAmountInToman: null,
+      priority: 100,
+      stackingMode: 'COMBINABLE',
+      exclusivityGroup: null,
+    };
+
+    const consumedQuote = service.calculateQuote({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      purpose: QUOTE_PURPOSE.MANUAL_QUOTE,
+      fulfillmentType: FULFILLMENT_TYPE.PICKUP,
+      allowNonOrderableItems: false,
+      branchPolicy: makePolicy(0),
+      discountInstructions: [consumeAll, trailingOrder],
+      now,
+      lines: [
+        {
+          branchMenuItemId: 'bmi-a',
+          quantity: 1,
+          offering: {
+            branchMenuItemId: 'bmi-a',
+            menuItemId: 'mi-a',
+            organizationId: 'org-1',
+            branchId: 'branch-1',
+            basePriceInToman: 100_000,
+            priceOverrideInToman: null,
+            isOrderable: true,
+            unavailableReason: null,
+          },
+        },
+        {
+          branchMenuItemId: 'bmi-b',
+          quantity: 1,
+          offering: {
+            branchMenuItemId: 'bmi-b',
+            menuItemId: 'mi-b',
+            organizationId: 'org-1',
+            branchId: 'branch-1',
+            basePriceInToman: 100_000,
+            priceOverrideInToman: null,
+            isOrderable: true,
+            unavailableReason: null,
+          },
+        },
+      ],
+    });
+
+    expect(
+      consumedQuote.breakdown.appliedPromotions.map((p) => p.promotionId),
+    ).toEqual(['promo-100']);
+    expect(consumedQuote.breakdown.finalTotal.amountInToman).toBe(0);
+
+    // Equal weights: two 100k items share odd discount 5,001 -> exact remainder 2,501 vs 2,500 by bmi ID
+    const oddOrderDiscount: PricingDiscountInstructionInput = {
+      ...trailingOrder,
+      promotionId: 'promo-odd',
+      fixedAmountInToman: 5_001,
+    };
+
+    const tieBroken = service.calculateQuote({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      purpose: QUOTE_PURPOSE.MANUAL_QUOTE,
+      fulfillmentType: FULFILLMENT_TYPE.PICKUP,
+      allowNonOrderableItems: false,
+      branchPolicy: makePolicy(0),
+      discountInstructions: [oddOrderDiscount],
+      now,
+      lines: [
+        {
+          branchMenuItemId: 'bmi-b',
+          quantity: 1,
+          offering: {
+            branchMenuItemId: 'bmi-b',
+            menuItemId: 'mi-b',
+            organizationId: 'org-1',
+            branchId: 'branch-1',
+            basePriceInToman: 100_000,
+            priceOverrideInToman: null,
+            isOrderable: true,
+            unavailableReason: null,
+          },
+        },
+        {
+          branchMenuItemId: 'bmi-a',
+          quantity: 1,
+          offering: {
+            branchMenuItemId: 'bmi-a',
+            menuItemId: 'mi-a',
+            organizationId: 'org-1',
+            branchId: 'branch-1',
+            basePriceInToman: 100_000,
+            priceOverrideInToman: null,
+            isOrderable: true,
+            unavailableReason: null,
+          },
+        },
+      ],
+    });
+
+    const allocs = tieBroken.breakdown.appliedPromotions[0].lineAllocations;
+    const allocatedSum = allocs.reduce(
+      (s, a) => s + a.allocatedDiscount.amountInToman,
+      0,
+    );
+    expect(allocatedSum).toBe(5_001);
+    const byId = new Map(
+      allocs.map((a) => [a.branchMenuItemId, a.allocatedDiscount.amountInToman]),
+    );
+    expect(byId.get('bmi-b')).toBe(2_501);
+    expect(byId.get('bmi-a')).toBe(2_500);
   });
 });

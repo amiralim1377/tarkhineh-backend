@@ -3,10 +3,10 @@ import {
   Controller,
   HttpCode,
   HttpStatus,
+  Inject,
   Post,
   Req,
 } from '@nestjs/common';
-import { QueryBus } from '@nestjs/cqrs';
 import {
   ApiBody,
   ApiOkResponse,
@@ -14,6 +14,10 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
+import {
+  CLOCK,
+  type Clock,
+} from '../../../../../shared/application/ports/clock.port.js';
 import {
   ApiProblemBadRequestResponse,
   ApiProblemResponse,
@@ -23,67 +27,32 @@ import {
 import { AuthType } from '../../../../identity-access/presentation/http/auth/contracts/auth-type.enum.js';
 import { Auth } from '../../../../identity-access/presentation/http/auth/decorators/auth.decorator.js';
 import { OptionalPrincipalResolver } from '../../../../identity-access/presentation/http/auth/resolvers/optional-principal.resolver.js';
+import { PromotionBranchNotFoundError } from '../../../application/errors/promotion-branch-not-found.error.js';
 import {
-  PreviewPromotionEvaluationQuery,
-  type PreviewPromotionEvaluationResult,
-} from '../../../application/queries/preview-promotion-evaluation/preview-promotion-evaluation.query.js';
+  PROMOTION_ORGANIZATION_READ_PORT,
+  type PromotionOrganizationReadPort,
+} from '../../../application/ports/promotion-organization-read.port.js';
+import {
+  PROMOTION_USAGE_SERVICE,
+  type PromotionUsageService,
+} from '../../../contracts/promotion-usage.contract.js';
 import {
   CouponValidationResponseDto,
-  PreviewPromotionEvaluationDto,
-  PromotionEvaluationResponseDto,
   ValidateCouponRequestDto,
 } from '../dto/promotion-evaluation.dto.js';
 
-@ApiTags('Promotion Evaluation')
+@ApiTags('Promotion Coupon Validation')
 @Controller('promotions')
 export class PromotionEvaluationController {
   constructor(
-    private readonly queryBus: QueryBus,
+    @Inject(PROMOTION_ORGANIZATION_READ_PORT)
+    private readonly organizationReadPort: PromotionOrganizationReadPort,
+    @Inject(PROMOTION_USAGE_SERVICE)
+    private readonly promotionUsageService: PromotionUsageService,
     private readonly optionalPrincipalResolver: OptionalPrincipalResolver,
+    @Inject(CLOCK)
+    private readonly clock: Clock,
   ) {}
-
-  @Auth(AuthType.None)
-  @Post('evaluate')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Preview Eligible Promotions and Coupons',
-    description:
-      'Evaluates automatic promotions and submitted coupon codes against trusted branch menu items without consuming coupon quota or calculating payable totals.',
-  })
-  @ApiBody({ type: PreviewPromotionEvaluationDto })
-  @ApiOkResponse({
-    description: 'Eligible promotion instructions and coupon outcomes returned.',
-    type: PromotionEvaluationResponseDto,
-  })
-  @ApiProblemBadRequestResponse({ description: 'Invalid request payload.' })
-  @ApiProblemUnauthorizedResponse({
-    description: 'Invalid authentication credentials were supplied.',
-  })
-  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'Target branch or menu item was not found.',
-  })
-  @ApiProblemServiceUnavailableResponse({
-    description: 'A required dependency is unavailable.',
-  })
-  async evaluate(
-    @Req() request: Request,
-    @Body() body: PreviewPromotionEvaluationDto,
-  ): Promise<PromotionEvaluationResponseDto> {
-    const principal =
-      await this.optionalPrincipalResolver.resolveOptionalPrincipal(request);
-
-    const result: PreviewPromotionEvaluationResult = await this.queryBus.execute(
-      new PreviewPromotionEvaluationQuery({
-        branchId: body.branchId,
-        customerId: principal?.userId ?? null,
-        fulfillmentType: body.fulfillmentType,
-        couponCodes: body.couponCodes,
-        items: body.items,
-      }),
-    );
-
-    return PromotionEvaluationResponseDto.from(result);
-  }
 
   @Auth(AuthType.None)
   @Post('coupons/validate')
@@ -91,11 +60,11 @@ export class PromotionEvaluationController {
   @ApiOperation({
     summary: 'Validate Coupon Code',
     description:
-      'Validates a single coupon code for a branch (and optional cart items) without consuming coupon quota.',
+      'Validates a coupon code against active status, branch scope, schedule, fulfillment channel, and customer limits without consuming coupon quota or performing monetary pricing calculations (use POST /pricing/quotes/preview for full cart discount calculations).',
   })
   @ApiBody({ type: ValidateCouponRequestDto })
   @ApiOkResponse({
-    description: 'Coupon validation outcome returned.',
+    description: 'Customer-safe coupon validation outcome returned.',
     type: CouponValidationResponseDto,
   })
   @ApiProblemBadRequestResponse({ description: 'Invalid request payload.' })
@@ -103,7 +72,7 @@ export class PromotionEvaluationController {
     description: 'Invalid authentication credentials were supplied.',
   })
   @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'Target branch or menu item was not found.',
+    description: 'Target branch was not found.',
   })
   @ApiProblemServiceUnavailableResponse({
     description: 'A required dependency is unavailable.',
@@ -114,35 +83,29 @@ export class PromotionEvaluationController {
   ): Promise<CouponValidationResponseDto> {
     const principal =
       await this.optionalPrincipalResolver.resolveOptionalPrincipal(request);
+    const branchId = body.branchId.trim();
+    const branch = await this.organizationReadPort.findBranchById(branchId);
+    if (!branch) {
+      throw new PromotionBranchNotFoundError(branchId);
+    }
 
-    const result: PreviewPromotionEvaluationResult = await this.queryBus.execute(
-      new PreviewPromotionEvaluationQuery({
-        branchId: body.branchId,
-        customerId: principal?.userId ?? null,
-        fulfillmentType: body.fulfillmentType,
-        couponCodes: [body.code],
-        items: body.items ?? [],
-      }),
-    );
+    const now = this.clock.now();
+    const outcome = await this.promotionUsageService.validateCouponCode({
+      organizationId: branch.organizationId,
+      branchId: branch.id,
+      code: body.code,
+      fulfillmentType: body.fulfillmentType,
+      customerId: principal?.userId ?? null,
+      evaluatedAt: now,
+    });
 
-    const outcome = result.couponOutcomes[0] ?? {
-      submittedCode: body.code,
-      normalizedCode: null,
-      couponId: null,
-      promotionId: null,
-      isValid: false,
-      applied: false,
-      deduplicatedWithAutomatic: false,
-      rejectionReason: 'COUPON_NOT_FOUND' as const,
-    };
-
-    const matchedInstruction =
-      outcome.promotionId !== null
-        ? (result.eligibleDiscounts.find(
-            (instruction) => instruction.promotionId === outcome.promotionId,
-          ) ?? null)
-        : null;
-
-    return new CouponValidationResponseDto(result, outcome, matchedInstruction);
+    return new CouponValidationResponseDto({
+      evaluatedAt: now,
+      branchId: branch.id,
+      isValid: outcome.isValid,
+      normalizedCode: outcome.normalizedCode,
+      rejectionReason: outcome.publicRejectionReason,
+      promotionSummary: outcome.promotionSummary,
+    });
   }
 }

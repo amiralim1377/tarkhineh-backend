@@ -60,6 +60,16 @@ interface CouponUsageProps {
   readonly discountAmount: MonetaryAmount | null;
 }
 
+export interface CouponReservationScopeCheck {
+  readonly organizationId: string;
+  readonly branchId: string;
+  readonly promotionId: string;
+  readonly couponId: string;
+  readonly customerId: string | null;
+  readonly referenceType: string;
+  readonly referenceId: string | null;
+}
+
 export class CouponUsage extends Entity<UniqueId> {
   private readonly _id: UniqueId;
   private readonly _organizationId: string;
@@ -288,10 +298,22 @@ export class CouponUsage extends Entity<UniqueId> {
     return this._discountAmount;
   }
 
+  matchesReservationScope(input: CouponReservationScopeCheck): boolean {
+    return (
+      this._organizationId === input.organizationId.trim() &&
+      this._branchId === input.branchId.trim() &&
+      this._promotionId === input.promotionId.trim() &&
+      this._couponId === input.couponId.trim() &&
+      (this._customerId ?? null) === (input.customerId?.trim() || null) &&
+      this._referenceType === input.referenceType.trim() &&
+      (this._referenceId ?? null) === (input.referenceId?.trim() || null)
+    );
+  }
+
   isExpiredAt(now: Date): boolean {
     return (
       this._status === COUPON_USAGE_STATUS.RESERVED &&
-      now.getTime() >= this._expiresAt.getTime()
+      this._expiresAt.getTime() <= now.getTime()
     );
   }
 

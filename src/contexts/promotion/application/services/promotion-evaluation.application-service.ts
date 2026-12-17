@@ -165,26 +165,48 @@ export class PromotionEvaluationApplicationService
       ),
     ];
 
+    const limitedTotalCouponIds = matchedCoupons
+      .filter((c) => c.maxTotalUses !== null)
+      .map((c) => c.id);
     const limitedCouponIds = matchedCoupons
       .filter((c) => c.maxUsesPerCustomer !== null)
       .map((c) => c.id);
+    const limitedTotalPromotionIds = [...allCandidatePromotions.values()]
+      .filter((p) => p.maxTotalApplications !== null)
+      .map((p) => p.id);
     const limitedPromotionIds = [...allCandidatePromotions.values()]
       .filter((p) => p.maxApplicationsPerCustomer !== null)
       .map((p) => p.id);
 
     const [
       campaignsById,
+      activeTotalCouponUsageCounts,
       customerCouponUsageCounts,
+      activeTotalPromotionUsageCounts,
       customerPromotionUsageCounts,
     ] = await Promise.all([
       campaignIds.length > 0
         ? this.campaignRepository.findByIds(organizationId, campaignIds)
         : Promise.resolve(new Map()),
+      limitedTotalCouponIds.length > 0
+        ? this.couponUsageRepository.countActiveTotalUsageForCoupons({
+            organizationId,
+            couponIds: limitedTotalCouponIds,
+            now,
+          })
+        : Promise.resolve(new Map<string, number>()),
       customerId && limitedCouponIds.length > 0
         ? this.couponUsageRepository.countActiveCustomerUsageForCoupons({
             organizationId,
             customerId,
             couponIds: limitedCouponIds,
+            now,
+          })
+        : Promise.resolve(new Map<string, number>()),
+      limitedTotalPromotionIds.length > 0
+        ? this.couponUsageRepository.countActiveTotalUsageForPromotions({
+            organizationId,
+            promotionIds: limitedTotalPromotionIds,
             now,
           })
         : Promise.resolve(new Map<string, number>()),
@@ -214,6 +236,9 @@ export class PromotionEvaluationApplicationService
           normalizedCode,
           coupon,
           promotion,
+          activeTotalCouponUsageCount: coupon
+            ? (activeTotalCouponUsageCounts.get(coupon.id) ?? 0)
+            : 0,
           customerCouponUsageCount: coupon
             ? (customerCouponUsageCounts.get(coupon.id) ?? 0)
             : 0,
@@ -246,6 +271,7 @@ export class PromotionEvaluationApplicationService
       automaticPromotions,
       submittedCoupons,
       campaignsById,
+      activeTotalPromotionUsageCounts,
       customerPromotionUsageCounts,
       now,
     });

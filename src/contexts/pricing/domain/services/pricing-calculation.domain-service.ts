@@ -85,13 +85,16 @@ export interface CalculatePriceQuoteLineInput {
 }
 
 export interface CalculatePriceQuoteInput {
+  readonly id?: string;
   readonly organizationId: string | null;
   readonly branchId: string | null;
   readonly purpose: QuotePurpose;
   readonly fulfillmentType?: FulfillmentType;
   readonly requestedByUserId?: string | null;
   readonly cartId?: string | null;
-  readonly couponUsageReservationKey?: string | null;
+  readonly usageReservationKey?: string | null;
+  readonly idempotencyKey?: string | null;
+  readonly requestFingerprint?: string | null;
   readonly allowNonOrderableItems: boolean;
   readonly lines: readonly CalculatePriceQuoteLineInput[];
   readonly branchPolicy: BranchPricingPolicy | null;
@@ -353,6 +356,7 @@ export class PricingCalculationDomainService {
     });
 
     return PriceQuote.create({
+      id: input.id,
       organizationId: resolvedOrganizationId,
       branchId,
       isPolicyConfigured,
@@ -360,7 +364,9 @@ export class PricingCalculationDomainService {
       fulfillmentType,
       requestedByUserId: input.requestedByUserId,
       cartId: input.cartId,
-      couponUsageReservationKey: input.couponUsageReservationKey,
+      usageReservationKey: input.usageReservationKey,
+      idempotencyKey: input.idempotencyKey,
+      requestFingerprint: input.requestFingerprint,
       lines: discountResult.finalLines,
       breakdown,
       status,
@@ -421,9 +427,6 @@ export class PricingCalculationDomainService {
     });
 
     const seenPromotionIds = new Set<string>();
-    const lineInstructions: PricingDiscountInstructionInput[] = [];
-    const orderInstructions: PricingDiscountInstructionInput[] = [];
-
     for (const instruction of instructions) {
       if (seenPromotionIds.has(instruction.promotionId)) {
         throw new InvalidPricingDataError(
@@ -432,20 +435,105 @@ export class PricingCalculationDomainService {
         );
       }
       seenPromotionIds.add(instruction.promotionId);
-
-      if (instruction.targetType === 'ORDER') {
-        orderInstructions.push(instruction);
-      } else {
-        lineInstructions.push(instruction);
-      }
     }
 
     const appliedPromotions: AppliedPromotionSnapshot[] = [];
     let totalLineDiscountBigInt = 0n;
     let totalOrderDiscountBigInt = 0n;
 
-    // Phase 1: Line-level discounts (PRODUCT / CATEGORY) applied sequentially to remaining balance.
-    for (const instruction of lineInstructions) {
+    // Single deterministic sequential instruction pipeline honoring Promotion stacking precedence
+    // across PRODUCT, CATEGORY, and ORDER targets.
+    for (const instruction of instructions) {
+      if (instruction.targetType === 'ORDER') {
+        const remainingLines: Array<{
+          readonly branchMenuItemId: string;
+          readonly lineOrder: number;
+          readonly remaining: bigint;
+        }> = [];
+        let currentRemainingTotal = 0n;
+
+        for (const line of baseLines) {
+          if (!line.includedInSubtotal) {
+            continue;
+          }
+          const remaining = remainingById.get(line.branchMenuItemId) ?? 0n;
+          if (remaining > 0n) {
+            remainingLines.push({
+              branchMenuItemId: line.branchMenuItemId,
+              lineOrder: lineOrderById.get(line.branchMenuItemId) ?? 0,
+              remaining,
+            });
+            currentRemainingTotal += remaining;
+          }
+        }
+
+        if (currentRemainingTotal <= 0n) {
+          continue;
+        }
+
+        let rawOrderDiscount = this.computeOrderCandidateDiscount(
+          instruction,
+          currentRemainingTotal,
+          roundingMode,
+        );
+
+        if (instruction.maxDiscountAmountInToman !== null) {
+          const cap = BigInt(instruction.maxDiscountAmountInToman);
+          if (cap < rawOrderDiscount) {
+            rawOrderDiscount = cap;
+          }
+        }
+
+        const actualOrderDiscount =
+          rawOrderDiscount > currentRemainingTotal
+            ? currentRemainingTotal
+            : rawOrderDiscount;
+
+        if (actualOrderDiscount <= 0n) {
+          continue;
+        }
+
+        const allocatedMap = DiscountAllocationPolicy.allocateProportionally(
+          actualOrderDiscount,
+          remainingLines.map((entry) => ({
+            key: entry.branchMenuItemId,
+            weight: entry.remaining,
+            tieBreakOrder: entry.lineOrder,
+          })),
+        );
+
+        const lineAllocations: PromotionLineAllocationSnapshot[] = [];
+        for (const entry of remainingLines) {
+          const allocated = allocatedMap.get(entry.branchMenuItemId) ?? 0n;
+          if (allocated <= 0n) {
+            continue;
+          }
+          remainingById.set(
+            entry.branchMenuItemId,
+            entry.remaining - allocated,
+          );
+          orderDiscountAccum.set(
+            entry.branchMenuItemId,
+            (orderDiscountAccum.get(entry.branchMenuItemId) ?? 0n) + allocated,
+          );
+          lineAllocations.push(
+            PromotionLineAllocationSnapshot.create({
+              branchMenuItemId: entry.branchMenuItemId,
+              allocatedDiscount: Money.fromBigIntToman(
+                allocated,
+                'orderPromotionAllocation',
+              ),
+            }),
+          );
+        }
+
+        totalOrderDiscountBigInt += actualOrderDiscount;
+        appliedPromotions.push(
+          this.buildSnapshot(instruction, actualOrderDiscount, lineAllocations),
+        );
+        continue;
+      }
+
       const eligibleIdSet = new Set(instruction.eligibleBranchMenuItemIds);
 
       if (
@@ -520,7 +608,10 @@ export class PricingCalculationDomainService {
           if (allocated <= 0n) {
             continue;
           }
-          remainingById.set(entry.branchMenuItemId, entry.remaining - allocated);
+          remainingById.set(
+            entry.branchMenuItemId,
+            entry.remaining - allocated,
+          );
           lineDiscountAccum.set(
             entry.branchMenuItemId,
             (lineDiscountAccum.get(entry.branchMenuItemId) ?? 0n) + allocated,
@@ -654,94 +745,6 @@ export class PricingCalculationDomainService {
           this.buildSnapshot(instruction, promoTotal, lineAllocations),
         );
       }
-    }
-
-    // Phase 2: Order-level discounts applied sequentially to post-line-discount remaining subtotal
-    // and allocated deterministically across qualifying lines.
-    for (const instruction of orderInstructions) {
-      const remainingLines: Array<{
-        readonly branchMenuItemId: string;
-        readonly lineOrder: number;
-        readonly remaining: bigint;
-      }> = [];
-      let currentRemainingTotal = 0n;
-
-      for (const line of baseLines) {
-        if (!line.includedInSubtotal) {
-          continue;
-        }
-        const remaining = remainingById.get(line.branchMenuItemId) ?? 0n;
-        if (remaining > 0n) {
-          remainingLines.push({
-            branchMenuItemId: line.branchMenuItemId,
-            lineOrder: lineOrderById.get(line.branchMenuItemId) ?? 0,
-            remaining,
-          });
-          currentRemainingTotal += remaining;
-        }
-      }
-
-      if (currentRemainingTotal <= 0n) {
-        continue;
-      }
-
-      let rawOrderDiscount = this.computeOrderCandidateDiscount(
-        instruction,
-        currentRemainingTotal,
-        roundingMode,
-      );
-
-      if (instruction.maxDiscountAmountInToman !== null) {
-        const cap = BigInt(instruction.maxDiscountAmountInToman);
-        if (cap < rawOrderDiscount) {
-          rawOrderDiscount = cap;
-        }
-      }
-
-      const actualOrderDiscount =
-        rawOrderDiscount > currentRemainingTotal
-          ? currentRemainingTotal
-          : rawOrderDiscount;
-
-      if (actualOrderDiscount <= 0n) {
-        continue;
-      }
-
-      const allocatedMap = DiscountAllocationPolicy.allocateProportionally(
-        actualOrderDiscount,
-        remainingLines.map((entry) => ({
-          key: entry.branchMenuItemId,
-          weight: entry.remaining,
-          tieBreakOrder: entry.lineOrder,
-        })),
-      );
-
-      const lineAllocations: PromotionLineAllocationSnapshot[] = [];
-      for (const entry of remainingLines) {
-        const allocated = allocatedMap.get(entry.branchMenuItemId) ?? 0n;
-        if (allocated <= 0n) {
-          continue;
-        }
-        remainingById.set(entry.branchMenuItemId, entry.remaining - allocated);
-        orderDiscountAccum.set(
-          entry.branchMenuItemId,
-          (orderDiscountAccum.get(entry.branchMenuItemId) ?? 0n) + allocated,
-        );
-        lineAllocations.push(
-          PromotionLineAllocationSnapshot.create({
-            branchMenuItemId: entry.branchMenuItemId,
-            allocatedDiscount: Money.fromBigIntToman(
-              allocated,
-              'orderPromotionAllocation',
-            ),
-          }),
-        );
-      }
-
-      totalOrderDiscountBigInt += actualOrderDiscount;
-      appliedPromotions.push(
-        this.buildSnapshot(instruction, actualOrderDiscount, lineAllocations),
-      );
     }
 
     const finalLines = baseLines.map((line) => {

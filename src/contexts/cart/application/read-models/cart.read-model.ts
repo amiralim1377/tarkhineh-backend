@@ -33,8 +33,7 @@ export interface CartTaxSummaryReadModel {
 }
 
 export interface CartAppliedPromotionReadModel {
-  readonly promotionId: string;
-  readonly promotionName: string;
+  readonly title: string;
   readonly activationSource: 'AUTOMATIC' | 'COUPON';
   readonly couponCode: string | null;
   readonly targetType: 'PRODUCT' | 'CATEGORY' | 'ORDER';

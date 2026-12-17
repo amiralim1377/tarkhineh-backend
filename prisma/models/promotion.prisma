@@ -35,6 +35,11 @@ enum PromotionCouponUsageStatus {
   EXPIRED
 }
 
+enum PromotionUsageActivationChannel {
+  AUTOMATIC
+  COUPON
+}
+
 enum PromotionActivationMode {
   AUTOMATIC
   COUPON
@@ -145,6 +150,7 @@ model Promotion {
   branchScopes PromotionBranchScope[]
   targets      PromotionTarget[]
   coupons      Coupon[]
+  usages       PromotionUsage[]
 
   @@unique([id, organizationId])
   @@index([organizationId, campaignId, status])
@@ -196,8 +202,9 @@ model Coupon {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
-  promotion Promotion     @relation(fields: [promotionId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  usages    CouponUsage[]
+  promotion       Promotion        @relation(fields: [promotionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  usages          CouponUsage[]
+  promotionUsages PromotionUsage[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, code], where: raw("\"branchId\" IS NULL AND \"status\" <> 'ARCHIVED'"))
@@ -233,9 +240,45 @@ model CouponUsage {
   @@unique([couponId, reservationKey])
   @@index([organizationId, reservationKey])
   @@index([organizationId, couponId, status])
+  @@index([organizationId, couponId, status, expiresAt])
   @@index([organizationId, promotionId, status])
   @@index([organizationId, couponId, customerId, status])
+  @@index([organizationId, couponId, customerId, status, expiresAt])
   @@index([organizationId, promotionId, customerId, status])
   @@index([status, expiresAt])
   @@index([couponId, reservedAt, id])
+}
+
+model PromotionUsage {
+  id                    String                          @id
+  organizationId        String
+  promotionId           String
+  branchId              String
+  activationChannel     PromotionUsageActivationChannel
+  couponId              String?
+  customerId            String?
+  reservationKey        String
+  referenceType         String
+  referenceId           String?
+  status                PromotionCouponUsageStatus
+  reservedAt            DateTime
+  expiresAt             DateTime
+  redeemedAt            DateTime?
+  releasedAt            DateTime?
+  releaseReason         String?
+  discountAmountInToman BigInt?
+  createdAt             DateTime                        @default(now())
+  updatedAt             DateTime                        @updatedAt
+
+  promotion Promotion @relation(fields: [promotionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  coupon    Coupon?   @relation(fields: [couponId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([promotionId, reservationKey])
+  @@unique([id, organizationId])
+  @@index([organizationId, reservationKey])
+  @@index([organizationId, promotionId, status])
+  @@index([organizationId, promotionId, status, expiresAt])
+  @@index([organizationId, promotionId, customerId, status, expiresAt])
+  @@index([status, expiresAt])
+  @@index([promotionId, reservedAt, id])
 }

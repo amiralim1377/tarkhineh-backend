@@ -102,7 +102,9 @@ export interface PrismaPriceQuoteRecord {
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId: string | null;
   readonly cartId: string | null;
-  readonly couponUsageReservationKey: string | null;
+  readonly usageReservationKey: string | null;
+  readonly idempotencyKey: string | null;
+  readonly requestFingerprint: string | null;
   readonly status: PriceQuoteStatus;
   readonly currency: PricingCurrency;
   readonly itemsSubtotalInToman: bigint;
@@ -388,7 +390,9 @@ export class PrismaPriceQuoteMapper {
       fulfillmentType: record.fulfillmentType,
       requestedByUserId: record.requestedByUserId,
       cartId: record.cartId,
-      couponUsageReservationKey: record.couponUsageReservationKey,
+      usageReservationKey: record.usageReservationKey,
+      idempotencyKey: record.idempotencyKey,
+      requestFingerprint: record.requestFingerprint,
       lines,
       breakdown,
       status: record.status,
@@ -447,7 +451,9 @@ export class PrismaPriceQuoteMapper {
       fulfillmentType: quote.fulfillmentType,
       requestedByUserId: quote.requestedByUserId,
       cartId: quote.cartId,
-      couponUsageReservationKey: quote.couponUsageReservationKey,
+      usageReservationKey: quote.usageReservationKey,
+      idempotencyKey: quote.idempotencyKey,
+      requestFingerprint: quote.requestFingerprint,
       status: quote.status,
       currency: quote.breakdown.currency,
       itemsSubtotalInToman: BigInt(quote.breakdown.itemsSubtotal.amountInToman),

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BranchPricingPolicyConcurrencyConflictError } from '../../../src/contexts/pricing/application/errors/branch-pricing-policy-concurrency-conflict.error.js';
+import { DuplicatePriceQuoteIdempotencyError } from '../../../src/contexts/pricing/application/ports/price-quote.repository.port.js';
 import { BranchPricingPolicy } from '../../../src/contexts/pricing/domain/entities/branch-pricing-policy.entity.js';
 import { PricingCalculationDomainService } from '../../../src/contexts/pricing/domain/services/pricing-calculation.domain-service.js';
 import { CHARGE_APPLICABILITY } from '../../../src/contexts/pricing/domain/types/charge-applicability.type.js';
@@ -13,7 +14,9 @@ import { ROUNDING_MODE } from '../../../src/contexts/pricing/domain/types/roundi
 import { TAX_CALCULATION_BASIS } from '../../../src/contexts/pricing/domain/types/tax-calculation-basis.type.js';
 import { PrismaBranchPricingPolicyRepository } from '../../../src/contexts/pricing/infrastructure/persistence/prisma-branch-pricing-policy.repository.js';
 import { PrismaPriceQuoteRepository } from '../../../src/contexts/pricing/infrastructure/persistence/prisma-price-quote.repository.js';
+import { PrismaPricingUsageCompensationRepository } from '../../../src/contexts/pricing/infrastructure/persistence/prisma-pricing-usage-compensation.repository.js';
 import type { PrismaClient } from '../../../src/generated/prisma/client.js';
+import type { PrismaService } from '../../../src/prisma/prisma.service.js';
 import { registerIntegrationTestInfrastructure } from '../infrastructure/testing/integration-test-infrastructure.js';
 
 const infrastructure = registerIntegrationTestInfrastructure();
@@ -22,11 +25,16 @@ describe('Pricing Persistence (Integration)', () => {
   let prisma: PrismaClient;
   let policyRepository: PrismaBranchPricingPolicyRepository;
   let quoteRepository: PrismaPriceQuoteRepository;
+  let compensationRepository: PrismaPricingUsageCompensationRepository;
 
   beforeEach(() => {
     prisma = infrastructure.database.client;
-    policyRepository = new PrismaBranchPricingPolicyRepository(prisma);
-    quoteRepository = new PrismaPriceQuoteRepository(prisma);
+    const prismaService = prisma as unknown as PrismaService;
+    policyRepository = new PrismaBranchPricingPolicyRepository(prismaService);
+    quoteRepository = new PrismaPriceQuoteRepository(prismaService);
+    compensationRepository = new PrismaPricingUsageCompensationRepository(
+      prismaService,
+    );
   });
 
   it('saves, reloads, updates with optimistic concurrency, and detects stale versions on BranchPricingPolicy', async () => {
@@ -206,5 +214,144 @@ describe('Pricing Persistence (Integration)', () => {
       data: { isPolicyConfigured: false },
     });
     await expect(quoteRepository.findById(quote.id)).rejects.toThrow();
+  });
+
+  it('enforces unique PriceQuote (requestedByUserId, idempotencyKey) and persists PricingUsageCompensation backoff lifecycle', async () => {
+    const orgId = randomUUID();
+    const branchId = randomUUID();
+    const userId = randomUUID();
+    const branchMenuItemId = randomUUID();
+    const now = new Date('2026-12-17T12:00:00.000Z');
+    const policy = BranchPricingPolicy.create({
+      organizationId: orgId,
+      branchId,
+      taxRateBps: 0,
+      taxCalculationBasis: TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL,
+      roundingMode: ROUNDING_MODE.HALF_UP,
+      chargeRules: [],
+      now,
+    });
+    const calc = new PricingCalculationDomainService();
+    const q1 = calc.calculateQuote({
+      organizationId: orgId,
+      branchId,
+      purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
+      fulfillmentType: FULFILLMENT_TYPE.PICKUP,
+      requestedByUserId: userId,
+      idempotencyKey: 'pg-idem-1',
+      requestFingerprint: 'fp-1',
+      allowNonOrderableItems: false,
+      branchPolicy: policy,
+      now,
+      status: PRICE_QUOTE_STATUS.ISSUED,
+      lines: [
+        {
+          branchMenuItemId,
+          quantity: 1,
+          offering: {
+            branchMenuItemId,
+            menuItemId: randomUUID(),
+            organizationId: orgId,
+            branchId,
+            basePriceInToman: 100_000,
+            priceOverrideInToman: null,
+            isOrderable: true,
+            unavailableReason: null,
+          },
+        },
+      ],
+    });
+    const q2 = calc.calculateQuote({
+      organizationId: orgId,
+      branchId,
+      purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
+      fulfillmentType: FULFILLMENT_TYPE.PICKUP,
+      requestedByUserId: userId,
+      idempotencyKey: 'pg-idem-1',
+      requestFingerprint: 'fp-1',
+      allowNonOrderableItems: false,
+      branchPolicy: policy,
+      now,
+      status: PRICE_QUOTE_STATUS.ISSUED,
+      lines: [
+        {
+          branchMenuItemId,
+          quantity: 1,
+          offering: {
+            branchMenuItemId,
+            menuItemId: randomUUID(),
+            organizationId: orgId,
+            branchId,
+            basePriceInToman: 100_000,
+            priceOverrideInToman: null,
+            isOrderable: true,
+            unavailableReason: null,
+          },
+        },
+      ],
+    });
+
+    infrastructure.cleanup.add(async () => {
+      await prisma.pricingUsageCompensation.deleteMany({
+        where: { organizationId: orgId },
+      });
+      await prisma.priceQuote.deleteMany({
+        where: { requestedByUserId: userId },
+      });
+    });
+
+    await quoteRepository.save(q1);
+    await expect(quoteRepository.save(q2)).rejects.toThrow(
+      DuplicatePriceQuoteIdempotencyError,
+    );
+
+    const foundByKey = await quoteRepository.findByIdempotencyKey(
+      userId,
+      'pg-idem-1',
+    );
+    expect(foundByKey?.id).toBe(q1.id);
+
+    const comp = await compensationRepository.recordFailure({
+      organizationId: orgId,
+      quoteId: q1.id,
+      reservationKey: `price-quote:${q1.id}`,
+      reason: 'PRICE_QUOTE_SAVE_FAILED',
+      originalErrorCode: 'UNKNOWN',
+      lastErrorMessage: 'Initial release failure',
+      nextRetryAt: new Date(now.getTime() - 1000),
+      now,
+    });
+    expect(comp.status).toBe('PENDING');
+    expect(comp.attempts).toBe(1);
+
+    const due = await compensationRepository.findDuePending(now, 10);
+    expect(due.some((r) => r.id === comp.id)).toBe(true);
+
+    await compensationRepository.markAttemptFailed({
+      id: comp.id,
+      errorMessage: 'Retry 1 failed',
+      nextRetryAt: new Date(now.getTime() + 60_000),
+      exhaustAfterAttempts: 3,
+      now,
+    });
+    await compensationRepository.markAttemptFailed({
+      id: comp.id,
+      errorMessage: 'Retry 2 failed (final)',
+      nextRetryAt: new Date(now.getTime() + 120_000),
+      exhaustAfterAttempts: 3,
+      now,
+    });
+
+    const exhaustedRow = await prisma.pricingUsageCompensation.findUniqueOrThrow({
+      where: { id: comp.id },
+    });
+    expect(exhaustedRow.status).toBe('FAILED');
+    expect(exhaustedRow.attempts).toBe(3);
+
+    await compensationRepository.markResolved(comp.id, now);
+    const resolvedRow = await prisma.pricingUsageCompensation.findUniqueOrThrow({
+      where: { id: comp.id },
+    });
+    expect(resolvedRow.status).toBe('RESOLVED');
   });
 });

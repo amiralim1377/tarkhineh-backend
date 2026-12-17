@@ -13,10 +13,6 @@ import { PromotionForbiddenError } from '../../errors/promotion-forbidden.error.
 import { PromotionNotFoundError } from '../../errors/promotion-not-found.error.js';
 import { PromotionReadModelMapper } from '../../mappers/promotion-read-model.mapper.js';
 import {
-  COUPON_REPOSITORY_PORT,
-  type CouponRepository,
-} from '../../ports/coupon.repository.port.js';
-import {
   PROMOTION_AUTHORIZATION_PORT,
   type PromotionAuthorizationPort,
 } from '../../ports/promotion-authorization.port.js';
@@ -24,6 +20,10 @@ import {
   PROMOTION_REPOSITORY_PORT,
   type PromotionRepository,
 } from '../../ports/promotion.repository.port.js';
+import {
+  PROMOTION_TRANSACTION_RUNNER,
+  type PromotionTransactionRunner,
+} from '../../ports/promotion-transaction.port.js';
 import type { CouponReadModel } from '../../read-models/coupon.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
 import { CreateCouponCommand } from './create-coupon.command.js';
@@ -35,10 +35,10 @@ export class CreateCouponHandler
   constructor(
     @Inject(PROMOTION_AUTHORIZATION_PORT)
     private readonly authorizationPort: PromotionAuthorizationPort,
-    @Inject(COUPON_REPOSITORY_PORT)
-    private readonly couponRepository: CouponRepository,
     @Inject(PROMOTION_REPOSITORY_PORT)
     private readonly promotionRepository: PromotionRepository,
+    @Inject(PROMOTION_TRANSACTION_RUNNER)
+    private readonly transactionRunner: PromotionTransactionRunner,
     private readonly scopeValidator: PromotionScopeAndTargetValidatorService,
     @Inject(CLOCK)
     private readonly clock: Clock,
@@ -74,18 +74,18 @@ export class CreateCouponHandler
       );
     }
 
-    const promotion = await this.promotionRepository.findById(
+    const initialPromotion = await this.promotionRepository.findById(
       organizationId,
       promotionId,
     );
-    if (!promotion) {
+    if (!initialPromotion) {
       throw new PromotionNotFoundError(promotionId);
     }
 
     const canManagePromotion = await this.authorizationPort.canManageResource({
       actorUserId,
-      organizationId: promotion.organizationId,
-      ownerBranchId: promotion.ownerBranchId,
+      organizationId: initialPromotion.organizationId,
+      ownerBranchId: initialPromotion.ownerBranchId,
       resource: 'PROMOTION',
     });
     if (!canManagePromotion) {
@@ -96,8 +96,8 @@ export class CreateCouponHandler
 
     const now = this.clock.now();
     const coupon = Coupon.create({
-      organizationId: promotion.organizationId,
-      promotionId: promotion.id,
+      organizationId: initialPromotion.organizationId,
+      promotionId: initialPromotion.id,
       ownerType,
       ownerBranchId,
       branchId,
@@ -118,9 +118,17 @@ export class CreateCouponHandler
       );
     }
 
-    coupon.assertCompatibleWithPromotion(promotion);
-
-    await this.couponRepository.save(coupon);
+    await this.transactionRunner.run(async (tx) => {
+      const lockedPromotion = await tx.findAndLockPromotion(
+        organizationId,
+        promotionId,
+      );
+      if (!lockedPromotion) {
+        throw new PromotionNotFoundError(promotionId);
+      }
+      coupon.assertCompatibleWithPromotion(lockedPromotion);
+      await tx.saveCoupon(coupon);
+    });
 
     this.logger.info('Coupon created', {
       event: 'promotion.coupon.created',
