@@ -9,8 +9,6 @@ import {
   type PrismaPriceQuoteRecord,
 } from './mappers/prisma-price-quote.mapper.js';
 
-type PriceQuotePrismaClient = Pick<Prisma.TransactionClient, 'priceQuote'>;
-
 const QUOTE_INCLUDE = {
   lines: {
     orderBy: [{ lineOrder: 'asc' }],
@@ -18,13 +16,21 @@ const QUOTE_INCLUDE = {
   charges: {
     orderBy: [{ chargeOrder: 'asc' }],
   },
+  appliedPromotions: {
+    orderBy: [{ applicationOrder: 'asc' }],
+    include: {
+      lineAllocations: {
+        orderBy: [{ allocationOrder: 'asc' }],
+      },
+    },
+  },
 } satisfies Prisma.PriceQuoteInclude;
 
 @Injectable()
 export class PrismaPriceQuoteRepository implements PriceQuoteRepository {
   constructor(
     @Inject(PrismaService)
-    private readonly prisma: PriceQuotePrismaClient,
+    private readonly prisma: PrismaService,
   ) {}
 
   async findById(quoteId: string): Promise<PriceQuote | null> {
@@ -55,37 +61,78 @@ export class PrismaPriceQuoteRepository implements PriceQuoteRepository {
     const data = PrismaPriceQuoteMapper.toPersistence(quote);
 
     try {
-      await this.prisma.priceQuote.create({
-        data: {
-          id: data.id,
-          organizationId: data.organizationId,
-          branchId: data.branchId,
-          isPolicyConfigured: data.isPolicyConfigured,
-          purpose: data.purpose,
-          fulfillmentType: data.fulfillmentType,
-          requestedByUserId: data.requestedByUserId,
-          cartId: data.cartId,
-          status: data.status,
-          currency: data.currency,
-          itemsSubtotalInToman: data.itemsSubtotalInToman,
-          chargesTotalInToman: data.chargesTotalInToman,
-          taxRateBps: data.taxRateBps,
-          taxCalculationBasis: data.taxCalculationBasis,
-          roundingMode: data.roundingMode,
-          taxableAmountInToman: data.taxableAmountInToman,
-          taxAmountInToman: data.taxAmountInToman,
-          finalTotalInToman: data.finalTotalInToman,
-          orderableItemsCount: data.orderableItemsCount,
-          unavailableItemsCount: data.unavailableItemsCount,
-          totalQuantity: data.totalQuantity,
-          createdAt: data.createdAt,
-          lines: {
-            create: data.lines,
+      await this.prisma.$transaction(async (tx) => {
+        await tx.priceQuote.create({
+          data: {
+            id: data.id,
+            organizationId: data.organizationId,
+            branchId: data.branchId,
+            isPolicyConfigured: data.isPolicyConfigured,
+            purpose: data.purpose,
+            fulfillmentType: data.fulfillmentType,
+            requestedByUserId: data.requestedByUserId,
+            cartId: data.cartId,
+            couponUsageReservationKey: data.couponUsageReservationKey,
+            status: data.status,
+            currency: data.currency,
+            itemsSubtotalInToman: data.itemsSubtotalInToman,
+            lineDiscountsTotalInToman: data.lineDiscountsTotalInToman,
+            orderDiscountsTotalInToman: data.orderDiscountsTotalInToman,
+            discountsTotalInToman: data.discountsTotalInToman,
+            discountedItemsSubtotalInToman: data.discountedItemsSubtotalInToman,
+            chargesTotalInToman: data.chargesTotalInToman,
+            taxRateBps: data.taxRateBps,
+            taxCalculationBasis: data.taxCalculationBasis,
+            roundingMode: data.roundingMode,
+            taxableAmountInToman: data.taxableAmountInToman,
+            taxAmountInToman: data.taxAmountInToman,
+            finalTotalInToman: data.finalTotalInToman,
+            orderableItemsCount: data.orderableItemsCount,
+            unavailableItemsCount: data.unavailableItemsCount,
+            totalQuantity: data.totalQuantity,
+            createdAt: data.createdAt,
+            lines: {
+              create: data.lines,
+            },
+            charges: {
+              create: data.charges,
+            },
           },
-          charges: {
-            create: data.charges,
-          },
-        },
+        });
+
+        for (const promo of data.appliedPromotions) {
+          await tx.priceQuoteAppliedPromotion.create({
+            data: {
+              id: promo.id,
+              quoteId: promo.quoteId,
+              promotionId: promo.promotionId,
+              promotionName: promo.promotionName,
+              promotionVersion: promo.promotionVersion,
+              campaignId: promo.campaignId,
+              campaignName: promo.campaignName,
+              activationSource: promo.activationSource,
+              couponId: promo.couponId,
+              couponCode: promo.couponCode,
+              targetType: promo.targetType,
+              effectType: promo.effectType,
+              percentageBps: promo.percentageBps,
+              fixedAmountInToman: promo.fixedAmountInToman,
+              applicationBasis: promo.applicationBasis,
+              maxDiscountAmountInToman: promo.maxDiscountAmountInToman,
+              priority: promo.priority,
+              stackingMode: promo.stackingMode,
+              exclusivityGroup: promo.exclusivityGroup,
+              discountAmountInToman: promo.discountAmountInToman,
+              applicationOrder: promo.applicationOrder,
+              lineAllocations:
+                promo.lineAllocations.length > 0
+                  ? {
+                      create: promo.lineAllocations,
+                    }
+                  : undefined,
+            },
+          });
+        }
       });
     } catch (error) {
       throw normalizePrismaError(error);

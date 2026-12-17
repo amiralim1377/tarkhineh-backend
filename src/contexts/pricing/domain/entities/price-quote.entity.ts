@@ -32,6 +32,7 @@ export interface PriceQuoteProps {
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId: string | null;
   readonly cartId: string | null;
+  readonly couponUsageReservationKey: string | null;
   readonly lines: readonly PricedLineItem[];
   readonly breakdown: PriceBreakdown;
   readonly status: PriceQuoteStatus;
@@ -47,6 +48,7 @@ export interface CreatePriceQuoteInput {
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId?: string | null;
   readonly cartId?: string | null;
+  readonly couponUsageReservationKey?: string | null;
   readonly lines: readonly PricedLineItem[];
   readonly breakdown: PriceBreakdown;
   readonly status: PriceQuoteStatus;
@@ -62,6 +64,7 @@ export interface ReconstitutePriceQuoteInput {
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId: string | null;
   readonly cartId: string | null;
+  readonly couponUsageReservationKey?: string | null;
   readonly lines: readonly PricedLineItem[];
   readonly breakdown: PriceBreakdown;
   readonly status: PriceQuoteStatus;
@@ -77,6 +80,7 @@ export class PriceQuote extends Entity<UniqueId> {
   private readonly _fulfillmentType: FulfillmentType;
   private readonly _requestedByUserId: string | null;
   private readonly _cartId: string | null;
+  private readonly _couponUsageReservationKey: string | null;
   private readonly _lines: readonly PricedLineItem[];
   private readonly _breakdown: PriceBreakdown;
   private readonly _status: PriceQuoteStatus;
@@ -92,6 +96,7 @@ export class PriceQuote extends Entity<UniqueId> {
     this._fulfillmentType = props.fulfillmentType;
     this._requestedByUserId = props.requestedByUserId;
     this._cartId = props.cartId;
+    this._couponUsageReservationKey = props.couponUsageReservationKey;
     this._lines = Object.freeze([...props.lines]);
     this._breakdown = props.breakdown;
     this._status = props.status;
@@ -151,6 +156,9 @@ export class PriceQuote extends Entity<UniqueId> {
       fulfillmentType: input.fulfillmentType,
       requestedByUserId: this.normalizeOptionalText(input.requestedByUserId),
       cartId: this.normalizeOptionalText(input.cartId),
+      couponUsageReservationKey: this.normalizeOptionalText(
+        input.couponUsageReservationKey,
+      ),
       lines: input.lines,
       breakdown: input.breakdown,
       status: input.status,
@@ -180,6 +188,9 @@ export class PriceQuote extends Entity<UniqueId> {
       fulfillmentType: input.fulfillmentType,
       requestedByUserId: this.normalizeOptionalText(input.requestedByUserId),
       cartId: this.normalizeOptionalText(input.cartId),
+      couponUsageReservationKey: this.normalizeOptionalText(
+        input.couponUsageReservationKey,
+      ),
       lines: input.lines,
       breakdown: input.breakdown,
       status: input.status,
@@ -286,6 +297,9 @@ export class PriceQuote extends Entity<UniqueId> {
 
     const seenOfferingIds = new Set<string>();
     const subtotalComponents: Money[] = [];
+    const lineDiscountComponents: Money[] = [];
+    const orderDiscountComponents: Money[] = [];
+    const includedLineIds = new Set<string>();
     let expectedOrderableCount = 0;
     let expectedUnavailableCount = 0;
     let expectedTotalQuantity = 0;
@@ -315,7 +329,14 @@ export class PriceQuote extends Entity<UniqueId> {
       }
 
       if (line.includedInSubtotal && line.lineTotal !== null) {
+        includedLineIds.add(line.branchMenuItemId);
         subtotalComponents.push(line.lineTotal);
+        if (line.lineDiscountTotal) {
+          lineDiscountComponents.push(line.lineDiscountTotal);
+        }
+        if (line.orderDiscountAllocated) {
+          orderDiscountComponents.push(line.orderDiscountAllocated);
+        }
       }
     }
 
@@ -329,6 +350,73 @@ export class PriceQuote extends Entity<UniqueId> {
         PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
         'Quote breakdown itemsSubtotal does not equal sum of included line totals.',
       );
+    }
+
+    const expectedLineDiscountsTotal = Money.sum(
+      lineDiscountComponents,
+      props.breakdown.currency,
+    );
+    const expectedOrderDiscountsTotal = Money.sum(
+      orderDiscountComponents,
+      props.breakdown.currency,
+    );
+    if (
+      !props.breakdown.lineDiscountsTotal.equals(expectedLineDiscountsTotal) ||
+      !props.breakdown.orderDiscountsTotal.equals(expectedOrderDiscountsTotal)
+    ) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
+        'Quote breakdown discount totals do not equal sum of included line discounts.',
+      );
+    }
+
+    const lineAllocationTotals = new Map<
+      string,
+      { lineDiscount: bigint; orderDiscount: bigint }
+    >();
+    for (const promo of props.breakdown.appliedPromotions) {
+      for (const allocation of promo.lineAllocations) {
+        if (!includedLineIds.has(allocation.branchMenuItemId)) {
+          throw new InvalidPricingDataError(
+            PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
+            `Promotion allocation references non-included line "${allocation.branchMenuItemId}".`,
+          );
+        }
+        const current = lineAllocationTotals.get(
+          allocation.branchMenuItemId,
+        ) ?? {
+          lineDiscount: 0n,
+          orderDiscount: 0n,
+        };
+        const amount = BigInt(allocation.allocatedDiscount.amountInToman);
+        if (promo.targetType === 'ORDER') {
+          current.orderDiscount += amount;
+        } else {
+          current.lineDiscount += amount;
+        }
+        lineAllocationTotals.set(allocation.branchMenuItemId, current);
+      }
+    }
+
+    for (const line of props.lines) {
+      if (!line.includedInSubtotal) {
+        continue;
+      }
+      const allocated = lineAllocationTotals.get(line.branchMenuItemId) ?? {
+        lineDiscount: 0n,
+        orderDiscount: 0n,
+      };
+      if (
+        BigInt(line.lineDiscountTotal?.amountInToman ?? 0) !==
+          allocated.lineDiscount ||
+        BigInt(line.orderDiscountAllocated?.amountInToman ?? 0) !==
+          allocated.orderDiscount
+      ) {
+        throw new InvalidPricingDataError(
+          PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
+          `Line "${line.branchMenuItemId}" discount totals do not reconcile with promotion allocations.`,
+        );
+      }
     }
 
     if (
@@ -373,6 +461,10 @@ export class PriceQuote extends Entity<UniqueId> {
 
   get cartId(): string | null {
     return this._cartId;
+  }
+
+  get couponUsageReservationKey(): string | null {
+    return this._couponUsageReservationKey;
   }
 
   get lines(): readonly PricedLineItem[] {

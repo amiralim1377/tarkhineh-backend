@@ -77,6 +77,14 @@ export const PERMISSION_CODE = {
   ORGANIZATION_PRICING_POLICY_READ: 'organization.pricing.policy.read',
   ORGANIZATION_PRICING_POLICY_MANAGE: 'organization.pricing.policy.manage',
 
+  // Organization - Promotions, Campaigns & Coupons
+  ORGANIZATION_CAMPAIGNS_READ: 'organization.campaigns.read',
+  ORGANIZATION_CAMPAIGNS_MANAGE: 'organization.campaigns.manage',
+  ORGANIZATION_PROMOTIONS_READ: 'organization.promotions.read',
+  ORGANIZATION_PROMOTIONS_MANAGE: 'organization.promotions.manage',
+  ORGANIZATION_COUPONS_READ: 'organization.coupons.read',
+  ORGANIZATION_COUPONS_MANAGE: 'organization.coupons.manage',
+
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
 
@@ -134,6 +142,14 @@ export const PERMISSION_CODE = {
   // Branch - Pricing Policy
   BRANCH_PRICING_POLICY_READ: 'branch.pricing.policy.read',
   BRANCH_PRICING_POLICY_MANAGE: 'branch.pricing.policy.manage',
+
+  // Branch - Promotions, Campaigns & Coupons
+  BRANCH_CAMPAIGNS_READ: 'branch.campaigns.read',
+  BRANCH_CAMPAIGNS_MANAGE: 'branch.campaigns.manage',
+  BRANCH_PROMOTIONS_READ: 'branch.promotions.read',
+  BRANCH_PROMOTIONS_MANAGE: 'branch.promotions.manage',
+  BRANCH_COUPONS_READ: 'branch.coupons.read',
+  BRANCH_COUPONS_MANAGE: 'branch.coupons.manage',
 } as const;
 
 export type PermissionCode =
@@ -185,6 +201,9 @@ export const PERMISSION_RESOURCE = {
   ORGANIZATION_MENU_ITEMS: 'organization.menu.items',
   ORGANIZATION_MENU_ITEM_CATEGORIES: 'organization.menu.item-categories',
   ORGANIZATION_PRICING_POLICY: 'organization.pricing.policy',
+  ORGANIZATION_CAMPAIGNS: 'organization.campaigns',
+  ORGANIZATION_PROMOTIONS: 'organization.promotions',
+  ORGANIZATION_COUPONS: 'organization.coupons',
 
   BRANCH_DASHBOARD: 'branch.dashboard',
   BRANCH_STAFF: 'branch.staff',
@@ -194,6 +213,9 @@ export const PERMISSION_RESOURCE = {
   BRANCH_MENU_ITEMS: 'branch.menu.items',
   BRANCH_MENU_ITEM_CATEGORIES: 'branch.menu.item-categories',
   BRANCH_PRICING_POLICY: 'branch.pricing.policy',
+  BRANCH_CAMPAIGNS: 'branch.campaigns',
+  BRANCH_PROMOTIONS: 'branch.promotions',
+  BRANCH_COUPONS: 'branch.coupons',
 } as const;
 
 export type PermissionResource =
@@ -1407,5 +1429,189 @@ export const PERMISSION_CATALOG = {
     resource: PERMISSION_RESOURCE.BRANCH_PRICING_POLICY,
     action: PERMISSION_ACTION.MANAGE,
     delegable: false,
+  },
+
+  // ---------------------------------------------------------
+  // Organization & Branch - Campaigns, Promotions & Coupons
+  // ---------------------------------------------------------
+
+  [PERMISSION_CODE.ORGANIZATION_CAMPAIGNS_READ]: {
+    name: {
+      en: 'View Organization Campaigns',
+      fa: 'مشاهده کمپین‌های سازمان',
+    },
+    description: {
+      en: 'Allows viewing marketing campaigns within the organization.',
+      fa: 'امکان مشاهده کمپین‌های بازاریابی در سطح سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_CAMPAIGNS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_CAMPAIGNS_MANAGE]: {
+    name: {
+      en: 'Manage Organization Campaigns',
+      fa: 'مدیریت کمپین‌های سازمان',
+    },
+    description: {
+      en: 'Allows creating, updating, enabling, pausing, and archiving marketing campaigns within the organization.',
+      fa: 'امکان ایجاد، ویرایش، فعال‌سازی، توقف و بایگانی کمپین‌های بازاریابی در سطح سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_CAMPAIGNS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_PROMOTIONS_READ]: {
+    name: {
+      en: 'View Organization Promotions',
+      fa: 'مشاهده پروموشن‌های سازمان',
+    },
+    description: {
+      en: 'Allows viewing promotions and campaign assignments within the organization.',
+      fa: 'امکان مشاهده پروموشن‌ها و عضویت کمپین‌ها در سطح سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_PROMOTIONS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_PROMOTIONS_MANAGE]: {
+    name: {
+      en: 'Manage Organization Promotions',
+      fa: 'مدیریت پروموشن‌های سازمان',
+    },
+    description: {
+      en: 'Allows creating, updating, enabling, pausing, archiving, and linking promotions within the organization.',
+      fa: 'امکان ایجاد، ویرایش، فعال‌سازی، توقف، بایگانی و اتصال پروموشن‌ها در سطح سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_PROMOTIONS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_COUPONS_READ]: {
+    name: {
+      en: 'View Organization Coupons',
+      fa: 'مشاهده کدهای تخفیف سازمان',
+    },
+    description: {
+      en: 'Allows viewing coupon codes and usage summaries within the organization.',
+      fa: 'امکان مشاهده کدهای تخفیف و گزارش مصرف آن‌ها در سطح سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_COUPONS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_COUPONS_MANAGE]: {
+    name: {
+      en: 'Manage Organization Coupons',
+      fa: 'مدیریت کدهای تخفیف سازمان',
+    },
+    description: {
+      en: 'Allows creating, updating, enabling, pausing, and archiving coupon codes within the organization.',
+      fa: 'امکان ایجاد، ویرایش، فعال‌سازی، توقف و بایگانی کدهای تخفیف در سطح سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_COUPONS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_CAMPAIGNS_READ]: {
+    name: {
+      en: 'View Branch Campaigns',
+      fa: 'مشاهده کمپین‌های شعبه',
+    },
+    description: {
+      en: 'Allows viewing branch-owned marketing campaigns in an authorized branch.',
+      fa: 'امکان مشاهده کمپین‌های بازاریابی متعلق به شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_CAMPAIGNS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_CAMPAIGNS_MANAGE]: {
+    name: {
+      en: 'Manage Branch Campaigns',
+      fa: 'مدیریت کمپین‌های شعبه',
+    },
+    description: {
+      en: 'Allows creating, updating, enabling, pausing, and archiving marketing campaigns owned by an authorized branch.',
+      fa: 'امکان ایجاد، ویرایش، فعال‌سازی، توقف و بایگانی کمپین‌های متعلق به شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_CAMPAIGNS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_PROMOTIONS_READ]: {
+    name: {
+      en: 'View Branch Promotions',
+      fa: 'مشاهده پروموشن‌های شعبه',
+    },
+    description: {
+      en: 'Allows viewing branch-owned promotions in an authorized branch.',
+      fa: 'امکان مشاهده پروموشن‌های متعلق به شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_PROMOTIONS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_PROMOTIONS_MANAGE]: {
+    name: {
+      en: 'Manage Branch Promotions',
+      fa: 'مدیریت پروموشن‌های شعبه',
+    },
+    description: {
+      en: 'Allows creating, updating, enabling, pausing, archiving, and linking promotions owned by an authorized branch.',
+      fa: 'امکان ایجاد، ویرایش، فعال‌سازی، توقف، بایگانی و اتصال پروموشن‌های متعلق به شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_PROMOTIONS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_COUPONS_READ]: {
+    name: {
+      en: 'View Branch Coupons',
+      fa: 'مشاهده کدهای تخفیف شعبه',
+    },
+    description: {
+      en: 'Allows viewing branch-owned coupon codes and usage summaries in an authorized branch.',
+      fa: 'امکان مشاهده کدهای تخفیف و گزارش مصرف متعلق به شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_COUPONS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_COUPONS_MANAGE]: {
+    name: {
+      en: 'Manage Branch Coupons',
+      fa: 'مدیریت کدهای تخفیف شعبه',
+    },
+    description: {
+      en: 'Allows creating, updating, enabling, pausing, and archiving coupon codes owned by an authorized branch.',
+      fa: 'امکان ایجاد، ویرایش، فعال‌سازی، توقف و بایگانی کدهای تخفیف متعلق به شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_COUPONS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;

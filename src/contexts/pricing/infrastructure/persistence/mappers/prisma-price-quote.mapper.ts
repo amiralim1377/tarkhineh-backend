@@ -9,6 +9,15 @@ import type { QuotePurpose } from '../../../domain/types/quote-purpose.type.js';
 import type { RoundingMode } from '../../../domain/types/rounding-mode.type.js';
 import type { TaxCalculationBasis } from '../../../domain/types/tax-calculation-basis.type.js';
 import { AppliedCharge } from '../../../domain/value-objects/applied-charge.vo.js';
+import {
+  AppliedPromotionSnapshot,
+  PromotionLineAllocationSnapshot,
+  type AppliedPromotionActivationSource,
+  type AppliedPromotionApplicationBasis,
+  type AppliedPromotionEffectType,
+  type AppliedPromotionStackingMode,
+  type AppliedPromotionTargetType,
+} from '../../../domain/value-objects/applied-promotion-snapshot.vo.js';
 import { Money } from '../../../domain/value-objects/money.vo.js';
 import { PriceBreakdown } from '../../../domain/value-objects/price-breakdown.vo.js';
 import { PricedLineItem } from '../../../domain/value-objects/priced-line-item.vo.js';
@@ -29,10 +38,48 @@ export interface PrismaPriceQuoteLineRecord {
   readonly effectiveUnitPriceInToman: bigint | null;
   readonly priceSource: PriceSource | null;
   readonly lineTotalInToman: bigint | null;
+  readonly lineDiscountTotalInToman: bigint | null;
+  readonly orderDiscountAllocatedInToman: bigint | null;
+  readonly totalDiscountInToman: bigint | null;
+  readonly discountedLineTotalInToman: bigint | null;
   readonly isOrderable: boolean;
   readonly includedInSubtotal: boolean;
   readonly unavailableReason: string | null;
   readonly lineOrder: number;
+}
+
+export interface PrismaPriceQuotePromotionLineAllocationRecord {
+  readonly id: string;
+  readonly appliedPromotionId: string;
+  readonly quoteLineId: string;
+  readonly branchMenuItemId: string;
+  readonly allocatedDiscountInToman: bigint;
+  readonly allocationOrder: number;
+}
+
+export interface PrismaPriceQuoteAppliedPromotionRecord {
+  readonly id: string;
+  readonly quoteId: string;
+  readonly promotionId: string;
+  readonly promotionName: string;
+  readonly promotionVersion: number;
+  readonly campaignId: string | null;
+  readonly campaignName: string | null;
+  readonly activationSource: string;
+  readonly couponId: string | null;
+  readonly couponCode: string | null;
+  readonly targetType: string;
+  readonly effectType: string;
+  readonly percentageBps: number | null;
+  readonly fixedAmountInToman: bigint | null;
+  readonly applicationBasis: string | null;
+  readonly maxDiscountAmountInToman: bigint | null;
+  readonly priority: number;
+  readonly stackingMode: string;
+  readonly exclusivityGroup: string | null;
+  readonly discountAmountInToman: bigint;
+  readonly applicationOrder: number;
+  readonly lineAllocations: readonly PrismaPriceQuotePromotionLineAllocationRecord[];
 }
 
 export interface PrismaPriceQuoteChargeRecord {
@@ -55,9 +102,14 @@ export interface PrismaPriceQuoteRecord {
   readonly fulfillmentType: FulfillmentType;
   readonly requestedByUserId: string | null;
   readonly cartId: string | null;
+  readonly couponUsageReservationKey: string | null;
   readonly status: PriceQuoteStatus;
   readonly currency: PricingCurrency;
   readonly itemsSubtotalInToman: bigint;
+  readonly lineDiscountsTotalInToman: bigint;
+  readonly orderDiscountsTotalInToman: bigint;
+  readonly discountsTotalInToman: bigint;
+  readonly discountedItemsSubtotalInToman: bigint;
   readonly chargesTotalInToman: bigint;
   readonly taxRateBps: number;
   readonly taxCalculationBasis: TaxCalculationBasis;
@@ -71,6 +123,7 @@ export interface PrismaPriceQuoteRecord {
   readonly createdAt: Date;
   readonly lines: readonly PrismaPriceQuoteLineRecord[];
   readonly charges: readonly PrismaPriceQuoteChargeRecord[];
+  readonly appliedPromotions: readonly PrismaPriceQuoteAppliedPromotionRecord[];
 }
 
 function toSafeNumber(value: bigint, field: string, recordId: string): number {
@@ -120,10 +173,54 @@ export class PrismaPriceQuoteMapper {
           : null;
 
       const lineTotal =
-        line.lineTotalInToman === null
+        line.lineTotalInToman == null
           ? null
           : Money.fromToman(
               toSafeNumber(line.lineTotalInToman, 'lineTotalInToman', line.id),
+            );
+
+      const lineDiscountTotal =
+        line.lineDiscountTotalInToman == null
+          ? null
+          : Money.fromToman(
+              toSafeNumber(
+                line.lineDiscountTotalInToman,
+                'lineDiscountTotalInToman',
+                line.id,
+              ),
+            );
+
+      const orderDiscountAllocated =
+        line.orderDiscountAllocatedInToman == null
+          ? null
+          : Money.fromToman(
+              toSafeNumber(
+                line.orderDiscountAllocatedInToman,
+                'orderDiscountAllocatedInToman',
+                line.id,
+              ),
+            );
+
+      const totalDiscount =
+        line.totalDiscountInToman == null
+          ? null
+          : Money.fromToman(
+              toSafeNumber(
+                line.totalDiscountInToman,
+                'totalDiscountInToman',
+                line.id,
+              ),
+            );
+
+      const discountedLineTotal =
+        line.discountedLineTotalInToman == null
+          ? null
+          : Money.fromToman(
+              toSafeNumber(
+                line.discountedLineTotalInToman,
+                'discountedLineTotalInToman',
+                line.id,
+              ),
             );
 
       return PricedLineItem.create({
@@ -132,11 +229,72 @@ export class PrismaPriceQuoteMapper {
         quantity: PricingQuantity.create(line.quantity),
         resolvedPrice,
         lineTotal,
+        lineDiscountTotal,
+        orderDiscountAllocated,
+        totalDiscount,
+        discountedLineTotal,
         isOrderable: line.isOrderable,
         includedInSubtotal: line.includedInSubtotal,
         unavailableReason: line.unavailableReason,
       });
     });
+
+    const appliedPromotions = (record.appliedPromotions ?? []).map((promo) =>
+      AppliedPromotionSnapshot.create({
+        promotionId: promo.promotionId,
+        promotionName: promo.promotionName,
+        promotionVersion: promo.promotionVersion,
+        campaignId: promo.campaignId,
+        campaignName: promo.campaignName,
+        activationSource:
+          promo.activationSource as AppliedPromotionActivationSource,
+        couponId: promo.couponId,
+        couponCode: promo.couponCode,
+        targetType: promo.targetType as AppliedPromotionTargetType,
+        effectType: promo.effectType as AppliedPromotionEffectType,
+        percentageBps: promo.percentageBps,
+        fixedAmountInToman:
+          promo.fixedAmountInToman === null
+            ? null
+            : toSafeNumber(
+                promo.fixedAmountInToman,
+                'fixedAmountInToman',
+                promo.id,
+              ),
+        applicationBasis:
+          promo.applicationBasis as AppliedPromotionApplicationBasis | null,
+        maxDiscountAmountInToman:
+          promo.maxDiscountAmountInToman === null
+            ? null
+            : toSafeNumber(
+                promo.maxDiscountAmountInToman,
+                'maxDiscountAmountInToman',
+                promo.id,
+              ),
+        priority: promo.priority,
+        stackingMode: promo.stackingMode as AppliedPromotionStackingMode,
+        exclusivityGroup: promo.exclusivityGroup,
+        discountAmount: Money.fromToman(
+          toSafeNumber(
+            promo.discountAmountInToman,
+            'discountAmountInToman',
+            promo.id,
+          ),
+        ),
+        lineAllocations: promo.lineAllocations.map((allocation) =>
+          PromotionLineAllocationSnapshot.create({
+            branchMenuItemId: allocation.branchMenuItemId,
+            allocatedDiscount: Money.fromToman(
+              toSafeNumber(
+                allocation.allocatedDiscountInToman,
+                'allocatedDiscountInToman',
+                allocation.id,
+              ),
+            ),
+          }),
+        ),
+      }),
+    );
 
     const charges = record.charges.map((charge) =>
       AppliedCharge.create({
@@ -175,6 +333,35 @@ export class PrismaPriceQuoteMapper {
           record.id,
         ),
       ),
+      lineDiscountsTotal: Money.fromToman(
+        toSafeNumber(
+          record.lineDiscountsTotalInToman ?? 0n,
+          'lineDiscountsTotalInToman',
+          record.id,
+        ),
+      ),
+      orderDiscountsTotal: Money.fromToman(
+        toSafeNumber(
+          record.orderDiscountsTotalInToman ?? 0n,
+          'orderDiscountsTotalInToman',
+          record.id,
+        ),
+      ),
+      discountsTotal: Money.fromToman(
+        toSafeNumber(
+          record.discountsTotalInToman ?? 0n,
+          'discountsTotalInToman',
+          record.id,
+        ),
+      ),
+      discountedItemsSubtotal: Money.fromToman(
+        toSafeNumber(
+          record.discountedItemsSubtotalInToman ?? record.itemsSubtotalInToman,
+          'discountedItemsSubtotalInToman',
+          record.id,
+        ),
+      ),
+      appliedPromotions,
       charges,
       chargesTotal: Money.fromToman(
         toSafeNumber(
@@ -201,6 +388,7 @@ export class PrismaPriceQuoteMapper {
       fulfillmentType: record.fulfillmentType,
       requestedByUserId: record.requestedByUserId,
       cartId: record.cartId,
+      couponUsageReservationKey: record.couponUsageReservationKey,
       lines,
       breakdown,
       status: record.status,
@@ -209,6 +397,47 @@ export class PrismaPriceQuoteMapper {
   }
 
   static toPersistence(quote: PriceQuote) {
+    const persistedLines = quote.lines.map((line, index) => ({
+      id: randomUUID(),
+      branchMenuItemId: line.branchMenuItemId,
+      menuItemId: line.menuItemId,
+      quantity: line.quantity.value,
+      basePriceInToman: line.resolvedPrice
+        ? BigInt(line.resolvedPrice.basePrice.amountInToman)
+        : null,
+      branchOverridePriceInToman:
+        line.resolvedPrice?.branchOverridePrice
+          ? BigInt(line.resolvedPrice.branchOverridePrice.amountInToman)
+          : null,
+      effectiveUnitPriceInToman: line.resolvedPrice
+        ? BigInt(line.resolvedPrice.effectivePrice.amountInToman)
+        : null,
+      priceSource: line.resolvedPrice?.source ?? null,
+      lineTotalInToman: line.lineTotal
+        ? BigInt(line.lineTotal.amountInToman)
+        : null,
+      lineDiscountTotalInToman: line.lineDiscountTotal
+        ? BigInt(line.lineDiscountTotal.amountInToman)
+        : null,
+      orderDiscountAllocatedInToman: line.orderDiscountAllocated
+        ? BigInt(line.orderDiscountAllocated.amountInToman)
+        : null,
+      totalDiscountInToman: line.totalDiscount
+        ? BigInt(line.totalDiscount.amountInToman)
+        : null,
+      discountedLineTotalInToman: line.discountedLineTotal
+        ? BigInt(line.discountedLineTotal.amountInToman)
+        : null,
+      isOrderable: line.isOrderable,
+      includedInSubtotal: line.includedInSubtotal,
+      unavailableReason: line.unavailableReason,
+      lineOrder: index,
+    }));
+
+    const lineIdByBranchMenuItemId = new Map(
+      persistedLines.map((line) => [line.branchMenuItemId, line.id]),
+    );
+
     return {
       id: quote.id,
       organizationId: quote.organizationId,
@@ -218,9 +447,22 @@ export class PrismaPriceQuoteMapper {
       fulfillmentType: quote.fulfillmentType,
       requestedByUserId: quote.requestedByUserId,
       cartId: quote.cartId,
+      couponUsageReservationKey: quote.couponUsageReservationKey,
       status: quote.status,
       currency: quote.breakdown.currency,
       itemsSubtotalInToman: BigInt(quote.breakdown.itemsSubtotal.amountInToman),
+      lineDiscountsTotalInToman: BigInt(
+        quote.breakdown.lineDiscountsTotal.amountInToman,
+      ),
+      orderDiscountsTotalInToman: BigInt(
+        quote.breakdown.orderDiscountsTotal.amountInToman,
+      ),
+      discountsTotalInToman: BigInt(
+        quote.breakdown.discountsTotal.amountInToman,
+      ),
+      discountedItemsSubtotalInToman: BigInt(
+        quote.breakdown.discountedItemsSubtotal.amountInToman,
+      ),
       chargesTotalInToman: BigInt(quote.breakdown.chargesTotal.amountInToman),
       taxRateBps: quote.breakdown.taxSummary.taxRate.basisPoints,
       taxCalculationBasis: quote.breakdown.taxSummary.basis,
@@ -236,30 +478,7 @@ export class PrismaPriceQuoteMapper {
       unavailableItemsCount: quote.breakdown.unavailableItemsCount,
       totalQuantity: quote.breakdown.totalQuantity,
       createdAt: quote.createdAt,
-      lines: quote.lines.map((line, index) => ({
-        id: randomUUID(),
-        branchMenuItemId: line.branchMenuItemId,
-        menuItemId: line.menuItemId,
-        quantity: line.quantity.value,
-        basePriceInToman: line.resolvedPrice
-          ? BigInt(line.resolvedPrice.basePrice.amountInToman)
-          : null,
-        branchOverridePriceInToman:
-          line.resolvedPrice?.branchOverridePrice
-            ? BigInt(line.resolvedPrice.branchOverridePrice.amountInToman)
-            : null,
-        effectiveUnitPriceInToman: line.resolvedPrice
-          ? BigInt(line.resolvedPrice.effectivePrice.amountInToman)
-          : null,
-        priceSource: line.resolvedPrice?.source ?? null,
-        lineTotalInToman: line.lineTotal
-          ? BigInt(line.lineTotal.amountInToman)
-          : null,
-        isOrderable: line.isOrderable,
-        includedInSubtotal: line.includedInSubtotal,
-        unavailableReason: line.unavailableReason,
-        lineOrder: index,
-      })),
+      lines: persistedLines,
       charges: quote.breakdown.charges.map((charge, index) => ({
         id: randomUUID(),
         code: charge.code,
@@ -269,6 +488,59 @@ export class PrismaPriceQuoteMapper {
         taxable: charge.taxable,
         chargeOrder: index,
       })),
+      appliedPromotions: quote.breakdown.appliedPromotions.map(
+        (promo, promoIndex) => {
+          const appliedPromotionId = randomUUID();
+          return {
+            id: appliedPromotionId,
+            quoteId: quote.id,
+            promotionId: promo.promotionId,
+            promotionName: promo.promotionName,
+            promotionVersion: promo.promotionVersion,
+            campaignId: promo.campaignId,
+            campaignName: promo.campaignName,
+            activationSource: promo.activationSource,
+            couponId: promo.couponId,
+            couponCode: promo.couponCode,
+            targetType: promo.targetType,
+            effectType: promo.effectType,
+            percentageBps: promo.percentageBps,
+            fixedAmountInToman:
+              promo.fixedAmountInToman !== null
+                ? BigInt(promo.fixedAmountInToman)
+                : null,
+            applicationBasis: promo.applicationBasis,
+            maxDiscountAmountInToman:
+              promo.maxDiscountAmountInToman !== null
+                ? BigInt(promo.maxDiscountAmountInToman)
+                : null,
+            priority: promo.priority,
+            stackingMode: promo.stackingMode,
+            exclusivityGroup: promo.exclusivityGroup,
+            discountAmountInToman: BigInt(promo.discountAmount.amountInToman),
+            applicationOrder: promoIndex,
+            lineAllocations: promo.lineAllocations.map((allocation, allocIdx) => {
+              const quoteLineId = lineIdByBranchMenuItemId.get(
+                allocation.branchMenuItemId,
+              );
+              if (!quoteLineId) {
+                throw new Error(
+                  `Missing persisted quoteLineId for branchMenuItemId "${allocation.branchMenuItemId}".`,
+                );
+              }
+              return {
+                id: randomUUID(),
+                quoteLineId,
+                branchMenuItemId: allocation.branchMenuItemId,
+                allocatedDiscountInToman: BigInt(
+                  allocation.allocatedDiscount.amountInToman,
+                ),
+                allocationOrder: allocIdx,
+              };
+            }),
+          };
+        },
+      ),
     };
   }
 }

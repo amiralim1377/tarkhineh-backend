@@ -95,6 +95,7 @@ export class CartReadModelAssembler {
       this.pricingPort.calculateCartPricing({
         branchId: cart.branchId,
         cartId: cart.id,
+        customerId: cart.owner.type === 'CUSTOMER' ? cart.owner.customerId : null,
         items: cart.items.map((item) => ({
           branchMenuItemId: item.branchMenuItemId,
           quantity: item.quantity,
@@ -133,6 +134,9 @@ export class CartReadModelAssembler {
         quantity: item.quantity,
         unitPriceInToman: pricedLine?.unitPriceInToman ?? null,
         lineTotalInToman: pricedLine?.lineTotalInToman ?? null,
+        discountTotalInToman: pricedLine?.discountTotalInToman ?? null,
+        discountedLineTotalInToman:
+          pricedLine?.discountedLineTotalInToman ?? null,
         isOrderable,
         unavailableReason,
         createdAt: item.createdAt,

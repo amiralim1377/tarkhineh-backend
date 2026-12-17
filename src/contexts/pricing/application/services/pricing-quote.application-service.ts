@@ -10,6 +10,7 @@ import {
 import type {
   CalculateCartQuoteContractInput,
   IssueOrderQuoteContractInput,
+  IssueOrderQuoteCouponReservationInput,
   PriceQuoteContractView,
   PricingExplicitChargeRequest,
   PricingQuoteLineRequest,
@@ -23,6 +24,7 @@ import {
   PricingCalculationDomainService,
   type CalculatePriceQuoteLineInput,
   type PricedOfferingSource,
+  type PricingDiscountInstructionInput,
 } from '../../domain/services/pricing-calculation.domain-service.js';
 import {
   FULFILLMENT_TYPE,
@@ -35,6 +37,7 @@ import {
 } from '../../domain/types/quote-purpose.type.js';
 import { BranchPricingPolicyNotConfiguredError } from '../errors/branch-pricing-policy-not-configured.error.js';
 import { PricingBranchNotFoundError } from '../errors/pricing-branch-not-found.error.js';
+import { PricingPromotionCouponRejectedError } from '../errors/pricing-promotion-coupon-rejected.error.js';
 import { PricingReadModelMapper } from '../mappers/pricing-read-model.mapper.js';
 import {
   BRANCH_PRICING_POLICY_REPOSITORY_PORT,
@@ -49,12 +52,19 @@ import {
   type PricingMenuOffering,
   type PricingMenuReadPort,
 } from '../ports/pricing-menu-read.port.js';
+import {
+  PRICING_PROMOTION_EVALUATION_PORT,
+  type PricingCouponOutcome,
+  type PricingPromotionEvaluationPort,
+} from '../ports/pricing-promotion-evaluation.port.js';
 
 export interface PreviewQuoteApplicationInput {
   readonly branchId: string;
+  readonly customerId?: string | null;
   readonly purpose?: QuotePurpose;
   readonly fulfillmentType?: FulfillmentType;
   readonly allowNonOrderableItems?: boolean;
+  readonly couponCodes?: readonly string[];
   readonly items: readonly PricingQuoteLineRequest[];
 }
 
@@ -64,6 +74,8 @@ export interface IssueQuoteApplicationInput {
   readonly fulfillmentType?: FulfillmentType;
   readonly requestedByUserId?: string | null;
   readonly cartId?: string | null;
+  readonly couponCodes?: readonly string[];
+  readonly couponReservation?: IssueOrderQuoteCouponReservationInput;
   readonly items: readonly PricingQuoteLineRequest[];
 }
 
@@ -78,6 +90,8 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
     private readonly policyRepository: BranchPricingPolicyRepository,
     @Inject(PRICE_QUOTE_REPOSITORY_PORT)
     private readonly quoteRepository: PriceQuoteRepository,
+    @Inject(PRICING_PROMOTION_EVALUATION_PORT)
+    private readonly promotionPort: PricingPromotionEvaluationPort,
     @Inject(CLOCK)
     private readonly clock: Clock,
     @Inject(LOGGER_PORT)
@@ -97,7 +111,9 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
       return this.createEmptyQuote();
     }
 
+    const now = this.clock.now();
     const branchId = input.branchId;
+    const fulfillmentType = input.fulfillmentType ?? FULFILLMENT_TYPE.UNSPECIFIED;
     const itemIds = input.items.map((item) => item.branchMenuItemId);
 
     const [offeringsById, branchSummary, branchPolicy] = await Promise.all([
@@ -114,20 +130,48 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
 
     const lineInputs = this.toCalculationLineInputs(input.items, offeringsById);
 
+    let discountInstructions: readonly PricingDiscountInstructionInput[] = [];
+    let couponOutcomes: readonly PricingCouponOutcome[] = [];
+
+    if (branchId !== null && branchSummary !== null) {
+      const baseEval = this.calculationService.resolveEvaluationContext({
+        organizationId: branchSummary.organizationId,
+        branchId: branchSummary.branchId,
+        allowNonOrderableItems: true,
+        lines: lineInputs,
+      });
+
+      if (baseEval.orderableItemsCount > 0 || input.couponCodes?.length) {
+        const promoEval = await this.promotionPort.evaluatePromotions({
+          organizationId: branchSummary.organizationId,
+          branchId: branchSummary.branchId,
+          fulfillmentType,
+          customerId: input.customerId ?? null,
+          itemsSubtotalInToman: baseEval.itemsSubtotalInToman,
+          lines: baseEval.lines,
+          couponCodes: input.couponCodes,
+          evaluatedAt: now,
+        });
+        discountInstructions = promoEval.instructions;
+        couponOutcomes = promoEval.couponOutcomes;
+      }
+    }
+
     const quote = this.calculationService.calculateQuote({
       organizationId: branchSummary?.organizationId ?? null,
       branchId,
       purpose: QUOTE_PURPOSE.CART_PREVIEW,
-      fulfillmentType: input.fulfillmentType ?? FULFILLMENT_TYPE.UNSPECIFIED,
+      fulfillmentType,
       cartId: input.cartId ?? null,
       allowNonOrderableItems: true,
       lines: lineInputs,
       branchPolicy,
+      discountInstructions,
       status: PRICE_QUOTE_STATUS.CALCULATED,
-      now: this.clock.now(),
+      now,
     });
 
-    return PricingReadModelMapper.toQuoteContractView(quote);
+    return PricingReadModelMapper.toQuoteContractView(quote, couponOutcomes);
   }
 
   async previewQuote(
@@ -140,7 +184,10 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
       );
     }
 
+    const now = this.clock.now();
     const branchId = input.branchId.trim();
+    const fulfillmentType = input.fulfillmentType ?? FULFILLMENT_TYPE.UNSPECIFIED;
+    const allowNonOrderableItems = input.allowNonOrderableItems ?? false;
     const itemIds = input.items.map((item) => item.branchMenuItemId);
 
     const [branchSummary, offeringsById, branchPolicy] = await Promise.all([
@@ -157,19 +204,45 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
 
     const lineInputs = this.toCalculationLineInputs(input.items, offeringsById);
 
+    const baseEval = this.calculationService.resolveEvaluationContext({
+      organizationId: branchSummary.organizationId,
+      branchId: branchSummary.branchId,
+      allowNonOrderableItems,
+      lines: lineInputs,
+    });
+
+    let discountInstructions: readonly PricingDiscountInstructionInput[] = [];
+    let couponOutcomes: readonly PricingCouponOutcome[] = [];
+
+    if (baseEval.orderableItemsCount > 0 || input.couponCodes?.length) {
+      const promoEval = await this.promotionPort.evaluatePromotions({
+        organizationId: branchSummary.organizationId,
+        branchId: branchSummary.branchId,
+        fulfillmentType,
+        customerId: input.customerId ?? null,
+        itemsSubtotalInToman: baseEval.itemsSubtotalInToman,
+        lines: baseEval.lines,
+        couponCodes: input.couponCodes,
+        evaluatedAt: now,
+      });
+      discountInstructions = promoEval.instructions;
+      couponOutcomes = promoEval.couponOutcomes;
+    }
+
     const quote = this.calculationService.calculateQuote({
       organizationId: branchSummary.organizationId,
       branchId: branchSummary.branchId,
       purpose: input.purpose ?? QUOTE_PURPOSE.MANUAL_QUOTE,
-      fulfillmentType: input.fulfillmentType ?? FULFILLMENT_TYPE.UNSPECIFIED,
-      allowNonOrderableItems: input.allowNonOrderableItems ?? false,
+      fulfillmentType,
+      allowNonOrderableItems,
       lines: lineInputs,
       branchPolicy,
+      discountInstructions,
       status: PRICE_QUOTE_STATUS.CALCULATED,
-      now: this.clock.now(),
+      now,
     });
 
-    return PricingReadModelMapper.toQuoteContractView(quote);
+    return PricingReadModelMapper.toQuoteContractView(quote, couponOutcomes);
   }
 
   async issueOrderQuote(
@@ -182,6 +255,8 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
       requestedByUserId: input.requestedByUserId,
       cartId: input.cartId,
       explicitCharges: input.explicitCharges,
+      couponCodes: input.couponCodes,
+      couponReservation: input.couponReservation,
       items: input.items,
     });
   }
@@ -197,7 +272,9 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
       readonly explicitCharges?: readonly PricingExplicitChargeRequest[];
     },
   ): Promise<PriceQuoteContractView> {
+    const now = this.clock.now();
     const branchId = input.branchId.trim();
+    const fulfillmentType = input.fulfillmentType ?? FULFILLMENT_TYPE.UNSPECIFIED;
     const itemIds = input.items.map((item) => item.branchMenuItemId);
 
     const [branchSummary, offeringsById, branchPolicy] = await Promise.all([
@@ -218,22 +295,117 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
 
     const lineInputs = this.toCalculationLineInputs(input.items, offeringsById);
 
-    const quote = this.calculationService.calculateQuote({
+    const baseEval = this.calculationService.resolveEvaluationContext({
+      organizationId: branchSummary.organizationId,
+      branchId: branchSummary.branchId,
+      allowNonOrderableItems: false,
+      lines: lineInputs,
+    });
+
+    let discountInstructions: readonly PricingDiscountInstructionInput[] = [];
+    let couponOutcomes: readonly PricingCouponOutcome[] = [];
+
+    if (baseEval.orderableItemsCount > 0 || input.couponCodes?.length) {
+      const promoEval = await this.promotionPort.evaluatePromotions({
+        organizationId: branchSummary.organizationId,
+        branchId: branchSummary.branchId,
+        fulfillmentType,
+        customerId: input.requestedByUserId ?? null,
+        itemsSubtotalInToman: baseEval.itemsSubtotalInToman,
+        lines: baseEval.lines,
+        couponCodes: input.couponCodes,
+        evaluatedAt: now,
+      });
+
+      for (const outcome of promoEval.couponOutcomes) {
+        if (!outcome.applied && !outcome.deduplicatedWithAutomatic) {
+          throw new PricingPromotionCouponRejectedError(
+            outcome.submittedCode,
+            outcome.rejectionReason ?? 'COUPON_NOT_APPLICABLE',
+          );
+        }
+      }
+
+      discountInstructions = promoEval.instructions;
+      couponOutcomes = promoEval.couponOutcomes;
+    }
+
+    const tentativeQuote = this.calculationService.calculateQuote({
       organizationId: branchSummary.organizationId,
       branchId: branchSummary.branchId,
       purpose: input.purpose ?? QUOTE_PURPOSE.ORDER_CHECKOUT,
-      fulfillmentType: input.fulfillmentType ?? FULFILLMENT_TYPE.UNSPECIFIED,
+      fulfillmentType,
       requestedByUserId: input.requestedByUserId ?? null,
       cartId: input.cartId ?? null,
+      couponUsageReservationKey: null,
       allowNonOrderableItems: false,
       lines: lineInputs,
       branchPolicy,
       explicitCharges: this.toExplicitCharges(input.explicitCharges),
+      discountInstructions,
       status: PRICE_QUOTE_STATUS.ISSUED,
-      now: this.clock.now(),
+      now,
     });
 
-    await this.quoteRepository.save(quote);
+    const appliedCouponCodesToReserve = tentativeQuote.breakdown.appliedPromotions
+      .filter(
+        (promo) =>
+          promo.activationSource === 'COUPON' && promo.couponCode !== null,
+      )
+      .map((promo) => promo.couponCode!);
+
+    const willReserveCoupons =
+      Boolean(input.couponReservation) && appliedCouponCodesToReserve.length > 0;
+
+    const quote = willReserveCoupons
+      ? PriceQuote.reconstitute({
+          id: tentativeQuote.id,
+          organizationId: tentativeQuote.organizationId,
+          branchId: tentativeQuote.branchId,
+          isPolicyConfigured: tentativeQuote.isPolicyConfigured,
+          purpose: tentativeQuote.purpose,
+          fulfillmentType: tentativeQuote.fulfillmentType,
+          requestedByUserId: tentativeQuote.requestedByUserId,
+          cartId: tentativeQuote.cartId,
+          couponUsageReservationKey: input.couponReservation!.reservationKey,
+          lines: tentativeQuote.lines,
+          breakdown: tentativeQuote.breakdown,
+          status: tentativeQuote.status,
+          createdAt: tentativeQuote.createdAt,
+        })
+      : tentativeQuote;
+
+    let reserved = false;
+    if (willReserveCoupons && input.couponReservation) {
+      await this.promotionPort.reserveCoupons({
+        organizationId: branchSummary.organizationId,
+        branchId: branchSummary.branchId,
+        customerId: input.requestedByUserId ?? null,
+        couponCodes: appliedCouponCodesToReserve,
+        reservationKey: input.couponReservation.reservationKey,
+        referenceType: input.couponReservation.referenceType,
+        referenceId: input.couponReservation.referenceId,
+        ttlSeconds: input.couponReservation.ttlSeconds,
+        now,
+      });
+      reserved = true;
+    }
+
+    try {
+      await this.quoteRepository.save(quote);
+    } catch (error) {
+      if (reserved && input.couponReservation) {
+        await this.promotionPort
+          .releaseCoupons({
+            organizationId: branchSummary.organizationId,
+            reservationKey: input.couponReservation.reservationKey,
+            reason: 'PRICE_QUOTE_SAVE_FAILED',
+            now,
+          })
+          .catch(() => undefined);
+      }
+      throw error;
+    }
 
     this.logger.info('Price quote issued', {
       event: 'pricing.quote.issued',
@@ -242,10 +414,11 @@ export class PricingQuoteApplicationService implements PricingQuoteService {
       organizationId: quote.organizationId,
       branchId: quote.branchId,
       purpose: quote.purpose,
+      discountsTotalInToman: quote.breakdown.discountsTotal.amountInToman,
       finalTotalInToman: quote.breakdown.finalTotal.amountInToman,
     });
 
-    return PricingReadModelMapper.toQuoteContractView(quote);
+    return PricingReadModelMapper.toQuoteContractView(quote, couponOutcomes);
   }
 
   private toCalculationLineInputs(

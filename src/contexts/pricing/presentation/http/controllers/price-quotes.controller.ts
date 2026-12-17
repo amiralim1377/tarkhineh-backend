@@ -6,8 +6,10 @@ import {
   HttpStatus,
   Param,
   Post,
+  Req,
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import type { Request } from 'express';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -27,6 +29,7 @@ import type { AuthenticatedPrincipal } from '../../../../identity-access/present
 import { AuthType } from '../../../../identity-access/presentation/http/auth/contracts/auth-type.enum.js';
 import { Auth } from '../../../../identity-access/presentation/http/auth/decorators/auth.decorator.js';
 import { CurrentUser } from '../../../../identity-access/presentation/http/auth/decorators/current-user.decorator.js';
+import { OptionalPrincipalResolver } from '../../../../identity-access/presentation/http/auth/resolvers/optional-principal.resolver.js';
 import { IssuePriceQuoteCommand } from '../../../application/commands/issue-price-quote/issue-price-quote.command.js';
 import { GetPriceQuoteByIdQuery } from '../../../application/queries/get-price-quote-by-id/get-price-quote-by-id.query.js';
 import { PreviewPriceQuoteQuery } from '../../../application/queries/preview-price-quote/preview-price-quote.query.js';
@@ -44,6 +47,7 @@ export class PriceQuotesController {
   constructor(
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
+    private readonly optionalPrincipalResolver: OptionalPrincipalResolver,
   ) {}
 
   @Auth(AuthType.None)
@@ -73,14 +77,19 @@ export class PriceQuotesController {
     description: 'A required dependency is unavailable.',
   })
   async previewQuote(
+    @Req() request: Request,
     @Body() body: CalculatePriceQuoteDto,
   ): Promise<PriceQuoteResponseDto> {
+    const principal =
+      await this.optionalPrincipalResolver.resolveOptionalPrincipal(request);
     const result: PriceQuoteContractView = await this.queryBus.execute(
       new PreviewPriceQuoteQuery({
         branchId: body.branchId,
+        customerId: principal?.userId ?? null,
         purpose: body.purpose,
         fulfillmentType: body.fulfillmentType,
         allowNonOrderableItems: body.allowNonOrderableItems,
+        couponCodes: body.couponCodes,
         items: body.items,
       }),
     );
@@ -128,6 +137,7 @@ export class PriceQuotesController {
         fulfillmentType: body.fulfillmentType,
         requestedByUserId: principal.userId,
         cartId: body.cartId,
+        couponCodes: body.couponCodes,
         items: body.items,
       }),
     );

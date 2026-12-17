@@ -31,6 +31,7 @@ export class PricingContextCartPricingAdapter implements CartPricingPort {
     const quote = await this.pricingQuoteService.calculateCartQuote({
       branchId: input.branchId,
       cartId: input.cartId,
+      customerId: input.customerId ?? null,
       items: input.items,
     });
 
@@ -47,6 +48,8 @@ export class PricingContextCartPricingAdapter implements CartPricingPort {
         menuItemId: line.menuItemId,
         unitPriceInToman: line.effectiveUnitPriceInToman,
         lineTotalInToman: line.lineTotalInToman,
+        discountTotalInToman: line.totalDiscountInToman ?? null,
+        discountedLineTotalInToman: line.discountedLineTotalInToman ?? null,
         isOrderable: line.isOrderable,
         includedInSubtotal: line.includedInSubtotal,
         unavailableReason:
@@ -63,6 +66,25 @@ export class PricingContextCartPricingAdapter implements CartPricingPort {
         isPreliminaryEstimate:
           quote.fulfillmentType === 'UNSPECIFIED' || !quote.isPolicyConfigured,
         subtotalInToman: quote.breakdown.itemsSubtotalInToman,
+        lineDiscountsTotalInToman:
+          quote.breakdown.lineDiscountsTotalInToman ?? 0,
+        orderDiscountsTotalInToman:
+          quote.breakdown.orderDiscountsTotalInToman ?? 0,
+        discountsTotalInToman: quote.breakdown.discountsTotalInToman ?? 0,
+        discountedSubtotalInToman:
+          quote.breakdown.discountedItemsSubtotalInToman ??
+          quote.breakdown.itemsSubtotalInToman,
+        appliedPromotions: (quote.breakdown.appliedPromotions ?? []).map(
+          (promo) => ({
+            promotionId: promo.promotionId,
+            promotionName: promo.promotionName,
+            activationSource: promo.activationSource,
+            couponCode: promo.couponCode,
+            targetType: promo.targetType,
+            effectType: promo.effectType,
+            discountAmountInToman: promo.discountAmountInToman,
+          }),
+        ),
         chargesTotalInToman: quote.breakdown.chargesTotalInToman,
         taxInToman: quote.breakdown.tax.taxAmountInToman,
         totalInToman: quote.breakdown.finalTotalInToman,

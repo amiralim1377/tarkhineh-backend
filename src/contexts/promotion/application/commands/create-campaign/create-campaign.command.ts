@@ -1,0 +1,20 @@
+import type { ExecutionScopeType } from '../../../domain/types/execution-scope-type.type.js';
+import type { PromotionOwnerType } from '../../../domain/types/owner-type.type.js';
+
+export interface CreateCampaignCommandInput {
+  readonly actorUserId: string;
+  readonly organizationId: string;
+  readonly ownerType: PromotionOwnerType;
+  readonly ownerBranchId?: string | null;
+  readonly name: string;
+  readonly description?: string | null;
+  readonly scopeType: ExecutionScopeType;
+  readonly selectedBranchIds?: readonly string[];
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+  readonly status?: 'DRAFT' | 'ENABLED';
+}
+
+export class CreateCampaignCommand {
+  constructor(readonly input: CreateCampaignCommandInput) {}
+}

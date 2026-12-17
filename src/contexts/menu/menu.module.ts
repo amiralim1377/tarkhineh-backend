@@ -6,6 +6,8 @@ import { BRANCH_MENU_ITEM_PORT } from './application/ports/branch-menu-item.port
 import { MENU_ITEM_PORT } from './application/ports/menu-item.port.js';
 import { PrismaMenuItemRepository } from './infrastructure/persistence/prisma-menu-item.repository.js';
 import { PrismaModule } from '../../prisma/prisma.module.js';
+import { PROMOTION_MENU_TARGET_LOOKUP } from './contracts/promotion-menu-target-lookup.contract.js';
+import { PrismaPromotionMenuTargetLookupRepository } from './infrastructure/persistence/prisma-promotion-menu-target-lookup.repository.js';
 import { PrismaBranchMenuItemRepository } from './infrastructure/persistence/prisma-branch-menu-item.repository.js';
 import { CreateMenuCategoryHandler } from './application/commands/create-menu-category/create-menu-category.handler.js';
 import { UpdateMenuCategoryHandler } from './application/commands/update-menu-category/update-menu-category.handler.js';
@@ -351,7 +353,11 @@ import { PrismaPublicBranchMenuItemLookupRepository } from './infrastructure/per
       provide: PUBLIC_BRANCH_MENU_ITEM_LOOKUP,
       useClass: PrismaPublicBranchMenuItemLookupRepository,
     },
+    {
+      provide: PROMOTION_MENU_TARGET_LOOKUP,
+      useClass: PrismaPromotionMenuTargetLookupRepository,
+    },
   ],
-  exports: [PUBLIC_BRANCH_MENU_ITEM_LOOKUP],
+  exports: [PUBLIC_BRANCH_MENU_ITEM_LOOKUP, PROMOTION_MENU_TARGET_LOOKUP],
 })
 export class MenuModule {}

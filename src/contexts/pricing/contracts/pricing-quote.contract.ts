@@ -25,8 +25,17 @@ export interface PricingExplicitChargeRequest {
 export interface CalculateCartQuoteContractInput {
   readonly branchId: string | null;
   readonly cartId?: string | null;
+  readonly customerId?: string | null;
   readonly fulfillmentType?: FulfillmentType;
+  readonly couponCodes?: readonly string[];
   readonly items: readonly PricingQuoteLineRequest[];
+}
+
+export interface IssueOrderQuoteCouponReservationInput {
+  readonly reservationKey: string;
+  readonly referenceType: string;
+  readonly referenceId?: string | null;
+  readonly ttlSeconds?: number;
 }
 
 export interface IssueOrderQuoteContractInput {
@@ -35,6 +44,8 @@ export interface IssueOrderQuoteContractInput {
   readonly requestedByUserId?: string | null;
   readonly fulfillmentType?: FulfillmentType;
   readonly explicitCharges?: readonly PricingExplicitChargeRequest[];
+  readonly couponCodes?: readonly string[];
+  readonly couponReservation?: IssueOrderQuoteCouponReservationInput;
   readonly items: readonly PricingQuoteLineRequest[];
 }
 
@@ -47,9 +58,55 @@ export interface PricedLineItemContractView {
   readonly effectiveUnitPriceInToman: number | null;
   readonly priceSource: PriceSource | null;
   readonly lineTotalInToman: number | null;
+  readonly lineDiscountTotalInToman: number | null;
+  readonly orderDiscountAllocatedInToman: number | null;
+  readonly totalDiscountInToman: number | null;
+  readonly discountedLineTotalInToman: number | null;
   readonly isOrderable: boolean;
   readonly includedInSubtotal: boolean;
   readonly unavailableReason: string | null;
+}
+
+export interface PromotionLineAllocationContractView {
+  readonly branchMenuItemId: string;
+  readonly allocatedDiscountInToman: number;
+}
+
+export interface AppliedPromotionContractView {
+  readonly promotionId: string;
+  readonly promotionName: string;
+  readonly promotionVersion: number;
+  readonly campaignId: string | null;
+  readonly campaignName: string | null;
+  readonly activationSource: 'AUTOMATIC' | 'COUPON';
+  readonly couponId: string | null;
+  readonly couponCode: string | null;
+  readonly targetType: 'PRODUCT' | 'CATEGORY' | 'ORDER';
+  readonly effectType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+  readonly percentageBps: number | null;
+  readonly fixedAmountInToman: number | null;
+  readonly applicationBasis:
+    | 'PER_ELIGIBLE_UNIT'
+    | 'ONCE_PER_ELIGIBLE_LINE'
+    | 'ONCE_PER_ORDER'
+    | null;
+  readonly maxDiscountAmountInToman: number | null;
+  readonly priority: number;
+  readonly stackingMode: 'COMBINABLE' | 'EXCLUSIVE' | 'EXCLUSIVE_IN_GROUP';
+  readonly exclusivityGroup: string | null;
+  readonly discountAmountInToman: number;
+  readonly lineAllocations: readonly PromotionLineAllocationContractView[];
+}
+
+export interface PricingCouponOutcomeContractView {
+  readonly submittedCode: string;
+  readonly normalizedCode: string | null;
+  readonly couponId: string | null;
+  readonly promotionId: string | null;
+  readonly isValid: boolean;
+  readonly applied: boolean;
+  readonly deduplicatedWithAutomatic: boolean;
+  readonly rejectionReason: string | null;
 }
 
 export interface AppliedChargeContractView {
@@ -71,6 +128,11 @@ export interface TaxSummaryContractView {
 export interface PriceBreakdownContractView {
   readonly currency: PricingCurrency;
   readonly itemsSubtotalInToman: number;
+  readonly lineDiscountsTotalInToman: number;
+  readonly orderDiscountsTotalInToman: number;
+  readonly discountsTotalInToman: number;
+  readonly discountedItemsSubtotalInToman: number;
+  readonly appliedPromotions: readonly AppliedPromotionContractView[];
   readonly charges: readonly AppliedChargeContractView[];
   readonly chargesTotalInToman: number;
   readonly tax: TaxSummaryContractView;
@@ -88,6 +150,8 @@ export interface PriceQuoteContractView {
   readonly purpose: QuotePurpose;
   readonly fulfillmentType: FulfillmentType;
   readonly status: PriceQuoteStatus;
+  readonly couponUsageReservationKey: string | null;
+  readonly couponOutcomes: readonly PricingCouponOutcomeContractView[];
   readonly lines: readonly PricedLineItemContractView[];
   readonly breakdown: PriceBreakdownContractView;
   readonly createdAt: Date;

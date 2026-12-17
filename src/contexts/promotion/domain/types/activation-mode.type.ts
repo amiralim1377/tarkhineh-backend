@@ -1,0 +1,8 @@
+export const PROMOTION_ACTIVATION_MODE = {
+  AUTOMATIC: 'AUTOMATIC',
+  COUPON: 'COUPON',
+  AUTOMATIC_AND_COUPON: 'AUTOMATIC_AND_COUPON',
+} as const;
+
+export type PromotionActivationMode =
+  (typeof PROMOTION_ACTIVATION_MODE)[keyof typeof PROMOTION_ACTIVATION_MODE];

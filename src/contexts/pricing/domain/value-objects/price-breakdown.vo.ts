@@ -6,12 +6,35 @@ import {
 } from '../types/pricing-currency.type.js';
 import { TAX_CALCULATION_BASIS } from '../types/tax-calculation-basis.type.js';
 import { AppliedCharge } from './applied-charge.vo.js';
+import { AppliedPromotionSnapshot } from './applied-promotion-snapshot.vo.js';
 import { Money } from './money.vo.js';
 import { TaxSummary } from './tax-summary.vo.js';
 
 export interface PriceBreakdownProps {
   readonly currency: PricingCurrency;
   readonly itemsSubtotal: Money;
+  readonly lineDiscountsTotal?: Money;
+  readonly orderDiscountsTotal?: Money;
+  readonly discountsTotal?: Money;
+  readonly discountedItemsSubtotal?: Money;
+  readonly appliedPromotions?: readonly AppliedPromotionSnapshot[];
+  readonly charges: readonly AppliedCharge[];
+  readonly chargesTotal: Money;
+  readonly taxSummary: TaxSummary;
+  readonly finalTotal: Money;
+  readonly orderableItemsCount: number;
+  readonly unavailableItemsCount: number;
+  readonly totalQuantity: number;
+}
+
+interface NormalizedPriceBreakdownProps {
+  readonly currency: PricingCurrency;
+  readonly itemsSubtotal: Money;
+  readonly lineDiscountsTotal: Money;
+  readonly orderDiscountsTotal: Money;
+  readonly discountsTotal: Money;
+  readonly discountedItemsSubtotal: Money;
+  readonly appliedPromotions: readonly AppliedPromotionSnapshot[];
   readonly charges: readonly AppliedCharge[];
   readonly chargesTotal: Money;
   readonly taxSummary: TaxSummary;
@@ -22,7 +45,7 @@ export interface PriceBreakdownProps {
 }
 
 export class PriceBreakdown {
-  private constructor(private readonly props: PriceBreakdownProps) {}
+  private constructor(private readonly props: NormalizedPriceBreakdownProps) {}
 
   static create(props: PriceBreakdownProps): PriceBreakdown {
     if (!Object.values(PRICING_CURRENCY).includes(props.currency)) {
@@ -84,10 +107,98 @@ export class PriceBreakdown {
       );
     }
 
+    const zero = Money.zero(props.currency);
+    const appliedPromotions = props.appliedPromotions ?? [];
+    const seenPromotionIds = new Set<string>();
+    const linePromotionDiscounts: Money[] = [];
+    const orderPromotionDiscounts: Money[] = [];
+
+    for (const promo of appliedPromotions) {
+      if (!(promo instanceof AppliedPromotionSnapshot)) {
+        throw new InvalidPricingDataError(
+          PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
+          'Breakdown appliedPromotions must contain AppliedPromotionSnapshot instances.',
+        );
+      }
+
+      if (seenPromotionIds.has(promo.promotionId)) {
+        throw new InvalidPricingDataError(
+          PRICING_ERROR_CODE.DUPLICATE_PROMOTION_ID,
+          `Duplicate promotionId "${promo.promotionId}" in price breakdown.`,
+        );
+      }
+      seenPromotionIds.add(promo.promotionId);
+
+      if (promo.targetType === 'ORDER') {
+        orderPromotionDiscounts.push(promo.discountAmount);
+      } else {
+        linePromotionDiscounts.push(promo.discountAmount);
+      }
+    }
+
+    const expectedLinePromoSum = Money.sum(
+      linePromotionDiscounts,
+      props.currency,
+    );
+    const expectedOrderPromoSum = Money.sum(
+      orderPromotionDiscounts,
+      props.currency,
+    );
+
+    const lineDiscountsTotal = props.lineDiscountsTotal ?? expectedLinePromoSum;
+    const orderDiscountsTotal =
+      props.orderDiscountsTotal ?? expectedOrderPromoSum;
+
+    if (
+      !(lineDiscountsTotal instanceof Money) ||
+      !(orderDiscountsTotal instanceof Money)
+    ) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.MONEY_INVALID,
+        'Breakdown discount totals must be Money instances.',
+      );
+    }
+
+    if (
+      !lineDiscountsTotal.equals(expectedLinePromoSum) ||
+      !orderDiscountsTotal.equals(expectedOrderPromoSum)
+    ) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
+        'Breakdown discount totals do not equal the sum of applied promotion snapshots.',
+      );
+    }
+
+    const expectedDiscountsTotal = lineDiscountsTotal.add(orderDiscountsTotal);
+    const discountsTotal = props.discountsTotal ?? expectedDiscountsTotal;
+    if (
+      !(discountsTotal instanceof Money) ||
+      !discountsTotal.equals(expectedDiscountsTotal)
+    ) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
+        'Breakdown discountsTotal does not equal lineDiscountsTotal + orderDiscountsTotal.',
+      );
+    }
+
+    const expectedDiscountedSubtotal =
+      props.itemsSubtotal.subtract(discountsTotal);
+    const discountedItemsSubtotal =
+      props.discountedItemsSubtotal ?? expectedDiscountedSubtotal;
+    if (
+      !(discountedItemsSubtotal instanceof Money) ||
+      !discountedItemsSubtotal.equals(expectedDiscountedSubtotal)
+    ) {
+      throw new InvalidPricingDataError(
+        PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
+        'Breakdown discountedItemsSubtotal does not equal itemsSubtotal - discountsTotal.',
+      );
+    }
+
     const expectedTaxableAmount =
       props.taxSummary.basis === TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL
-        ? props.itemsSubtotal
-        : props.itemsSubtotal.add(
+        ? discountedItemsSubtotal
+        : discountedItemsSubtotal.add(
             Money.sum(taxableChargeAmounts, props.currency),
           );
 
@@ -98,14 +209,14 @@ export class PriceBreakdown {
       );
     }
 
-    const expectedFinalTotal = props.itemsSubtotal
+    const expectedFinalTotal = discountedItemsSubtotal
       .add(props.chargesTotal)
       .add(props.taxSummary.taxAmount);
 
     if (!props.finalTotal.equals(expectedFinalTotal)) {
       throw new InvalidPricingDataError(
         PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
-        'Final total must equal items subtotal plus charges total plus tax amount.',
+        'Final total must equal discounted items subtotal plus charges total plus tax amount.',
       );
     }
 
@@ -126,6 +237,11 @@ export class PriceBreakdown {
     return new PriceBreakdown({
       currency: props.currency,
       itemsSubtotal: props.itemsSubtotal,
+      lineDiscountsTotal: lineDiscountsTotal ?? zero,
+      orderDiscountsTotal: orderDiscountsTotal ?? zero,
+      discountsTotal,
+      discountedItemsSubtotal,
+      appliedPromotions: Object.freeze([...appliedPromotions]),
       charges: Object.freeze([...props.charges]),
       chargesTotal: props.chargesTotal,
       taxSummary: props.taxSummary,
@@ -142,6 +258,26 @@ export class PriceBreakdown {
 
   get itemsSubtotal(): Money {
     return this.props.itemsSubtotal;
+  }
+
+  get lineDiscountsTotal(): Money {
+    return this.props.lineDiscountsTotal;
+  }
+
+  get orderDiscountsTotal(): Money {
+    return this.props.orderDiscountsTotal;
+  }
+
+  get discountsTotal(): Money {
+    return this.props.discountsTotal;
+  }
+
+  get discountedItemsSubtotal(): Money {
+    return this.props.discountedItemsSubtotal;
+  }
+
+  get appliedPromotions(): readonly AppliedPromotionSnapshot[] {
+    return this.props.appliedPromotions;
   }
 
   get charges(): readonly AppliedCharge[] {

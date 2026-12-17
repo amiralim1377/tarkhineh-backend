@@ -10,13 +10,32 @@ export interface PricedLineItemProps {
   readonly quantity: PricingQuantity;
   readonly resolvedPrice: ResolvedUnitPrice | null;
   readonly lineTotal: Money | null;
+  readonly lineDiscountTotal?: Money | null;
+  readonly orderDiscountAllocated?: Money | null;
+  readonly totalDiscount?: Money | null;
+  readonly discountedLineTotal?: Money | null;
+  readonly isOrderable: boolean;
+  readonly includedInSubtotal: boolean;
+  readonly unavailableReason: string | null;
+}
+
+interface NormalizedPricedLineItemProps {
+  readonly branchMenuItemId: string;
+  readonly menuItemId: string | null;
+  readonly quantity: PricingQuantity;
+  readonly resolvedPrice: ResolvedUnitPrice | null;
+  readonly lineTotal: Money | null;
+  readonly lineDiscountTotal: Money | null;
+  readonly orderDiscountAllocated: Money | null;
+  readonly totalDiscount: Money | null;
+  readonly discountedLineTotal: Money | null;
   readonly isOrderable: boolean;
   readonly includedInSubtotal: boolean;
   readonly unavailableReason: string | null;
 }
 
 export class PricedLineItem {
-  private constructor(private readonly props: PricedLineItemProps) {}
+  private constructor(private readonly props: NormalizedPricedLineItemProps) {}
 
   static create(props: PricedLineItemProps): PricedLineItem {
     const branchMenuItemId = props.branchMenuItemId?.trim();
@@ -54,15 +73,27 @@ export class PricedLineItem {
       );
     }
 
+    let lineDiscountTotal: Money | null = null;
+    let orderDiscountAllocated: Money | null = null;
+    let totalDiscount: Money | null = null;
+    let discountedLineTotal: Money | null = null;
+
     if (props.resolvedPrice === null) {
       if (
         props.lineTotal !== null ||
+        (props.lineDiscountTotal !== undefined &&
+          props.lineDiscountTotal !== null) ||
+        (props.orderDiscountAllocated !== undefined &&
+          props.orderDiscountAllocated !== null) ||
+        (props.totalDiscount !== undefined && props.totalDiscount !== null) ||
+        (props.discountedLineTotal !== undefined &&
+          props.discountedLineTotal !== null) ||
         props.isOrderable ||
         props.includedInSubtotal
       ) {
         throw new InvalidPricingDataError(
           PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
-          'Unresolved line item cannot have a line total, be orderable, or be included in subtotal.',
+          'Unresolved line item cannot have a line total, discounts, be orderable, or be included in subtotal.',
         );
       }
     } else {
@@ -70,15 +101,61 @@ export class PricedLineItem {
         .toMoney()
         .multiplyByInteger(props.quantity.value);
 
-      if (props.lineTotal === null || !props.lineTotal.equals(expectedLineTotal)) {
+      if (
+        props.lineTotal === null ||
+        !props.lineTotal.equals(expectedLineTotal)
+      ) {
         throw new InvalidPricingDataError(
           PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
           'Line total must equal effective unit price multiplied by quantity.',
         );
       }
+
+      const zero = Money.zero(props.lineTotal.currency);
+      lineDiscountTotal = props.lineDiscountTotal ?? zero;
+      orderDiscountAllocated = props.orderDiscountAllocated ?? zero;
+
+      if (
+        !(lineDiscountTotal instanceof Money) ||
+        !(orderDiscountAllocated instanceof Money)
+      ) {
+        throw new InvalidPricingDataError(
+          PRICING_ERROR_CODE.MONEY_INVALID,
+          'Line discount amounts must be Money instances.',
+        );
+      }
+
+      const expectedTotalDiscount = lineDiscountTotal.add(orderDiscountAllocated);
+      totalDiscount = props.totalDiscount ?? expectedTotalDiscount;
+      if (
+        !(totalDiscount instanceof Money) ||
+        !totalDiscount.equals(expectedTotalDiscount)
+      ) {
+        throw new InvalidPricingDataError(
+          PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
+          'totalDiscount must equal lineDiscountTotal + orderDiscountAllocated.',
+        );
+      }
+
+      const expectedDiscountedLineTotal =
+        props.lineTotal.subtract(totalDiscount);
+      discountedLineTotal =
+        props.discountedLineTotal ?? expectedDiscountedLineTotal;
+      if (
+        !(discountedLineTotal instanceof Money) ||
+        !discountedLineTotal.equals(expectedDiscountedLineTotal)
+      ) {
+        throw new InvalidPricingDataError(
+          PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
+          'discountedLineTotal must equal lineTotal - totalDiscount.',
+        );
+      }
     }
 
-    if (props.includedInSubtotal && (!props.isOrderable || props.lineTotal === null)) {
+    if (
+      props.includedInSubtotal &&
+      (!props.isOrderable || props.lineTotal === null)
+    ) {
       throw new InvalidPricingDataError(
         PRICING_ERROR_CODE.BREAKDOWN_INVARIANT_VIOLATED,
         'Only orderable priced line items with a resolved line total can be included in subtotal.',
@@ -96,6 +173,10 @@ export class PricedLineItem {
       quantity: props.quantity,
       resolvedPrice: props.resolvedPrice,
       lineTotal: props.lineTotal,
+      lineDiscountTotal,
+      orderDiscountAllocated,
+      totalDiscount,
+      discountedLineTotal,
       isOrderable: props.isOrderable,
       includedInSubtotal: props.includedInSubtotal,
       unavailableReason,
@@ -120,6 +201,22 @@ export class PricedLineItem {
 
   get lineTotal(): Money | null {
     return this.props.lineTotal;
+  }
+
+  get lineDiscountTotal(): Money | null {
+    return this.props.lineDiscountTotal;
+  }
+
+  get orderDiscountAllocated(): Money | null {
+    return this.props.orderDiscountAllocated;
+  }
+
+  get totalDiscount(): Money | null {
+    return this.props.totalDiscount;
+  }
+
+  get discountedLineTotal(): Money | null {
+    return this.props.discountedLineTotal;
   }
 
   get isOrderable(): boolean {

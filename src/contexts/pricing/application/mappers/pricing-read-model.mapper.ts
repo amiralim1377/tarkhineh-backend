@@ -1,6 +1,10 @@
 import type { BranchPricingPolicy } from '../../domain/entities/branch-pricing-policy.entity.js';
 import type { PriceQuote } from '../../domain/entities/price-quote.entity.js';
-import type { PriceQuoteContractView } from '../../contracts/pricing-quote.contract.js';
+import type {
+  AppliedPromotionContractView,
+  PriceQuoteContractView,
+  PricingCouponOutcomeContractView,
+} from '../../contracts/pricing-quote.contract.js';
 import type { BranchPricingPolicyReadModel } from '../read-models/branch-pricing-policy.read-model.js';
 
 export class PricingReadModelMapper {
@@ -32,7 +36,10 @@ export class PricingReadModelMapper {
     };
   }
 
-  static toQuoteContractView(quote: PriceQuote): PriceQuoteContractView {
+  static toQuoteContractView(
+    quote: PriceQuote,
+    couponOutcomes: readonly PricingCouponOutcomeContractView[] = [],
+  ): PriceQuoteContractView {
     return {
       quoteId: quote.id,
       organizationId: quote.organizationId,
@@ -41,6 +48,8 @@ export class PricingReadModelMapper {
       purpose: quote.purpose,
       fulfillmentType: quote.fulfillmentType,
       status: quote.status,
+      couponUsageReservationKey: quote.couponUsageReservationKey,
+      couponOutcomes: Object.freeze([...couponOutcomes]),
       lines: quote.lines.map((line) => ({
         branchMenuItemId: line.branchMenuItemId,
         menuItemId: line.menuItemId,
@@ -57,6 +66,18 @@ export class PricingReadModelMapper {
           : null,
         priceSource: line.resolvedPrice ? line.resolvedPrice.source : null,
         lineTotalInToman: line.lineTotal ? line.lineTotal.amountInToman : null,
+        lineDiscountTotalInToman: line.lineDiscountTotal
+          ? line.lineDiscountTotal.amountInToman
+          : null,
+        orderDiscountAllocatedInToman: line.orderDiscountAllocated
+          ? line.orderDiscountAllocated.amountInToman
+          : null,
+        totalDiscountInToman: line.totalDiscount
+          ? line.totalDiscount.amountInToman
+          : null,
+        discountedLineTotalInToman: line.discountedLineTotal
+          ? line.discountedLineTotal.amountInToman
+          : null,
         isOrderable: line.isOrderable,
         includedInSubtotal: line.includedInSubtotal,
         unavailableReason: line.unavailableReason,
@@ -64,6 +85,40 @@ export class PricingReadModelMapper {
       breakdown: {
         currency: quote.breakdown.currency,
         itemsSubtotalInToman: quote.breakdown.itemsSubtotal.amountInToman,
+        lineDiscountsTotalInToman:
+          quote.breakdown.lineDiscountsTotal.amountInToman,
+        orderDiscountsTotalInToman:
+          quote.breakdown.orderDiscountsTotal.amountInToman,
+        discountsTotalInToman: quote.breakdown.discountsTotal.amountInToman,
+        discountedItemsSubtotalInToman:
+          quote.breakdown.discountedItemsSubtotal.amountInToman,
+        appliedPromotions: quote.breakdown.appliedPromotions.map(
+          (promo): AppliedPromotionContractView => ({
+            promotionId: promo.promotionId,
+            promotionName: promo.promotionName,
+            promotionVersion: promo.promotionVersion,
+            campaignId: promo.campaignId,
+            campaignName: promo.campaignName,
+            activationSource: promo.activationSource,
+            couponId: promo.couponId,
+            couponCode: promo.couponCode,
+            targetType: promo.targetType,
+            effectType: promo.effectType,
+            percentageBps: promo.percentageBps,
+            fixedAmountInToman: promo.fixedAmountInToman,
+            applicationBasis: promo.applicationBasis,
+            maxDiscountAmountInToman: promo.maxDiscountAmountInToman,
+            priority: promo.priority,
+            stackingMode: promo.stackingMode,
+            exclusivityGroup: promo.exclusivityGroup,
+            discountAmountInToman: promo.discountAmount.amountInToman,
+            lineAllocations: promo.lineAllocations.map((allocation) => ({
+              branchMenuItemId: allocation.branchMenuItemId,
+              allocatedDiscountInToman:
+                allocation.allocatedDiscount.amountInToman,
+            })),
+          }),
+        ),
         charges: quote.breakdown.charges.map((charge) => ({
           code: charge.code,
           type: charge.type,

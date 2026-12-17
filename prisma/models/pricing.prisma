@@ -90,31 +90,37 @@ model BranchPricingChargeRule {
 }
 
 model PriceQuote {
-  id                    String                     @id
-  organizationId        String?
-  branchId              String?
-  isPolicyConfigured    Boolean                    @default(false)
-  purpose               PricingQuotePurpose
-  fulfillmentType       PricingFulfillmentType
-  requestedByUserId     String?
-  cartId                String?
-  status                PricingQuoteStatus
-  currency              PricingCurrency            @default(TOMAN)
-  itemsSubtotalInToman  BigInt
-  chargesTotalInToman   BigInt
-  taxRateBps            Int
-  taxCalculationBasis   PricingTaxCalculationBasis
-  roundingMode          PricingRoundingMode
-  taxableAmountInToman  BigInt
-  taxAmountInToman      BigInt
-  finalTotalInToman     BigInt
-  orderableItemsCount   Int
-  unavailableItemsCount Int
-  totalQuantity         Int
-  createdAt             DateTime                   @default(now())
+  id                             String                     @id
+  organizationId                 String?
+  branchId                       String?
+  isPolicyConfigured             Boolean                    @default(false)
+  purpose                        PricingQuotePurpose
+  fulfillmentType                PricingFulfillmentType
+  requestedByUserId              String?
+  cartId                         String?
+  couponUsageReservationKey      String?
+  status                         PricingQuoteStatus
+  currency                       PricingCurrency            @default(TOMAN)
+  itemsSubtotalInToman           BigInt
+  lineDiscountsTotalInToman      BigInt                     @default(0)
+  orderDiscountsTotalInToman     BigInt                     @default(0)
+  discountsTotalInToman          BigInt                     @default(0)
+  discountedItemsSubtotalInToman BigInt
+  chargesTotalInToman            BigInt
+  taxRateBps                     Int
+  taxCalculationBasis            PricingTaxCalculationBasis
+  roundingMode                   PricingRoundingMode
+  taxableAmountInToman           BigInt
+  taxAmountInToman               BigInt
+  finalTotalInToman              BigInt
+  orderableItemsCount            Int
+  unavailableItemsCount          Int
+  totalQuantity                  Int
+  createdAt                      DateTime                   @default(now())
 
-  lines   PriceQuoteLine[]
-  charges PriceQuoteCharge[]
+  lines             PriceQuoteLine[]
+  charges           PriceQuoteCharge[]
+  appliedPromotions PriceQuoteAppliedPromotion[]
 
   @@index([branchId, createdAt])
   @@index([cartId, createdAt])
@@ -122,25 +128,78 @@ model PriceQuote {
 }
 
 model PriceQuoteLine {
-  id                         String              @id
-  quoteId                    String
-  branchMenuItemId           String
-  menuItemId                 String?
-  quantity                   Int
-  basePriceInToman           BigInt?
-  branchOverridePriceInToman BigInt?
-  effectiveUnitPriceInToman  BigInt?
-  priceSource                PricingPriceSource?
-  lineTotalInToman           BigInt?
-  isOrderable                Boolean
-  includedInSubtotal         Boolean
-  unavailableReason          String?
-  lineOrder                  Int
+  id                            String              @id
+  quoteId                       String
+  branchMenuItemId              String
+  menuItemId                    String?
+  quantity                      Int
+  basePriceInToman              BigInt?
+  branchOverridePriceInToman    BigInt?
+  effectiveUnitPriceInToman     BigInt?
+  priceSource                   PricingPriceSource?
+  lineTotalInToman              BigInt?
+  lineDiscountTotalInToman      BigInt?
+  orderDiscountAllocatedInToman BigInt?
+  totalDiscountInToman          BigInt?
+  discountedLineTotalInToman    BigInt?
+  isOrderable                   Boolean
+  includedInSubtotal            Boolean
+  unavailableReason             String?
+  lineOrder                     Int
 
-  quote PriceQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  quote               PriceQuote                          @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  promotionAllocations PriceQuotePromotionLineAllocation[]
 
   @@unique([quoteId, branchMenuItemId])
   @@index([quoteId, lineOrder])
+}
+
+model PriceQuoteAppliedPromotion {
+  id                       String  @id
+  quoteId                  String
+  promotionId              String
+  promotionName            String
+  promotionVersion         Int
+  campaignId               String?
+  campaignName             String?
+  activationSource         String
+  couponId                 String?
+  couponCode               String?
+  targetType               String
+  effectType               String
+  percentageBps            Int?
+  fixedAmountInToman       BigInt?
+  applicationBasis         String?
+  maxDiscountAmountInToman BigInt?
+  priority                 Int
+  stackingMode             String
+  exclusivityGroup         String?
+  discountAmountInToman    BigInt
+  applicationOrder         Int
+
+  quote           PriceQuote                          @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  lineAllocations PriceQuotePromotionLineAllocation[]
+
+  @@unique([quoteId, promotionId])
+  @@index([quoteId, applicationOrder])
+  @@index([promotionId])
+  @@index([couponId])
+  @@index([campaignId])
+}
+
+model PriceQuotePromotionLineAllocation {
+  id                       String @id
+  appliedPromotionId       String
+  quoteLineId              String
+  branchMenuItemId         String
+  allocatedDiscountInToman BigInt
+  allocationOrder          Int
+
+  appliedPromotion PriceQuoteAppliedPromotion @relation(fields: [appliedPromotionId], references: [id], onDelete: Cascade)
+  quoteLine        PriceQuoteLine             @relation(fields: [quoteLineId], references: [id], onDelete: Cascade)
+
+  @@unique([appliedPromotionId, quoteLineId])
+  @@index([quoteLineId])
 }
 
 model PriceQuoteCharge {

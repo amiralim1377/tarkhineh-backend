@@ -1,9 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
 import type {
   AppliedChargeContractView,
+  AppliedPromotionContractView,
   PriceBreakdownContractView,
   PricedLineItemContractView,
   PriceQuoteContractView,
+  PricingCouponOutcomeContractView,
+  PromotionLineAllocationContractView,
   TaxSummaryContractView,
 } from '../../../contracts/pricing-quote.contract.js';
 import type { ChargeType } from '../../../domain/types/charge-type.type.js';
@@ -40,6 +43,18 @@ export class PricedLineItemResponseDto {
   @ApiProperty({ nullable: true })
   readonly lineTotalInToman: number | null;
 
+  @ApiProperty({ nullable: true })
+  readonly lineDiscountTotalInToman: number | null;
+
+  @ApiProperty({ nullable: true })
+  readonly orderDiscountAllocatedInToman: number | null;
+
+  @ApiProperty({ nullable: true })
+  readonly totalDiscountInToman: number | null;
+
+  @ApiProperty({ nullable: true })
+  readonly discountedLineTotalInToman: number | null;
+
   @ApiProperty()
   readonly isOrderable: boolean;
 
@@ -58,6 +73,10 @@ export class PricedLineItemResponseDto {
     this.effectiveUnitPriceInToman = line.effectiveUnitPriceInToman;
     this.priceSource = line.priceSource;
     this.lineTotalInToman = line.lineTotalInToman;
+    this.lineDiscountTotalInToman = line.lineDiscountTotalInToman;
+    this.orderDiscountAllocatedInToman = line.orderDiscountAllocatedInToman;
+    this.totalDiscountInToman = line.totalDiscountInToman;
+    this.discountedLineTotalInToman = line.discountedLineTotalInToman;
     this.isOrderable = line.isOrderable;
     this.includedInSubtotal = line.includedInSubtotal;
     this.unavailableReason = line.unavailableReason;
@@ -65,6 +84,149 @@ export class PricedLineItemResponseDto {
 
   static from(line: PricedLineItemContractView): PricedLineItemResponseDto {
     return new PricedLineItemResponseDto(line);
+  }
+}
+
+export class PromotionLineAllocationResponseDto {
+  @ApiProperty()
+  readonly branchMenuItemId: string;
+
+  @ApiProperty()
+  readonly allocatedDiscountInToman: number;
+
+  constructor(allocation: PromotionLineAllocationContractView) {
+    this.branchMenuItemId = allocation.branchMenuItemId;
+    this.allocatedDiscountInToman = allocation.allocatedDiscountInToman;
+  }
+
+  static from(
+    allocation: PromotionLineAllocationContractView,
+  ): PromotionLineAllocationResponseDto {
+    return new PromotionLineAllocationResponseDto(allocation);
+  }
+}
+
+export class AppliedPromotionResponseDto {
+  @ApiProperty()
+  readonly promotionId: string;
+
+  @ApiProperty()
+  readonly promotionName: string;
+
+  @ApiProperty()
+  readonly promotionVersion: number;
+
+  @ApiProperty({ nullable: true })
+  readonly campaignId: string | null;
+
+  @ApiProperty({ nullable: true })
+  readonly campaignName: string | null;
+
+  @ApiProperty({ enum: ['AUTOMATIC', 'COUPON'] })
+  readonly activationSource: 'AUTOMATIC' | 'COUPON';
+
+  @ApiProperty({ nullable: true })
+  readonly couponId: string | null;
+
+  @ApiProperty({ nullable: true })
+  readonly couponCode: string | null;
+
+  @ApiProperty({ enum: ['PRODUCT', 'CATEGORY', 'ORDER'] })
+  readonly targetType: 'PRODUCT' | 'CATEGORY' | 'ORDER';
+
+  @ApiProperty({ enum: ['PERCENTAGE', 'FIXED_AMOUNT'] })
+  readonly effectType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+
+  @ApiProperty({ nullable: true })
+  readonly percentageBps: number | null;
+
+  @ApiProperty({ nullable: true })
+  readonly fixedAmountInToman: number | null;
+
+  @ApiProperty({ nullable: true })
+  readonly applicationBasis:
+    | 'PER_ELIGIBLE_UNIT'
+    | 'ONCE_PER_ELIGIBLE_LINE'
+    | 'ONCE_PER_ORDER'
+    | null;
+
+  @ApiProperty({ nullable: true })
+  readonly maxDiscountAmountInToman: number | null;
+
+  @ApiProperty()
+  readonly discountAmountInToman: number;
+
+  @ApiProperty({ type: [PromotionLineAllocationResponseDto] })
+  readonly lineAllocations: PromotionLineAllocationResponseDto[];
+
+  constructor(promo: AppliedPromotionContractView) {
+    this.promotionId = promo.promotionId;
+    this.promotionName = promo.promotionName;
+    this.promotionVersion = promo.promotionVersion;
+    this.campaignId = promo.campaignId;
+    this.campaignName = promo.campaignName;
+    this.activationSource = promo.activationSource;
+    this.couponId = promo.couponId;
+    this.couponCode = promo.couponCode;
+    this.targetType = promo.targetType;
+    this.effectType = promo.effectType;
+    this.percentageBps = promo.percentageBps;
+    this.fixedAmountInToman = promo.fixedAmountInToman;
+    this.applicationBasis = promo.applicationBasis;
+    this.maxDiscountAmountInToman = promo.maxDiscountAmountInToman;
+    this.discountAmountInToman = promo.discountAmountInToman;
+    this.lineAllocations = promo.lineAllocations.map((allocation) =>
+      PromotionLineAllocationResponseDto.from(allocation),
+    );
+  }
+
+  static from(
+    promo: AppliedPromotionContractView,
+  ): AppliedPromotionResponseDto {
+    return new AppliedPromotionResponseDto(promo);
+  }
+}
+
+export class PricingCouponOutcomeResponseDto {
+  @ApiProperty()
+  readonly submittedCode: string;
+
+  @ApiProperty({ nullable: true })
+  readonly normalizedCode: string | null;
+
+  @ApiProperty({ nullable: true })
+  readonly couponId: string | null;
+
+  @ApiProperty({ nullable: true })
+  readonly promotionId: string | null;
+
+  @ApiProperty()
+  readonly isValid: boolean;
+
+  @ApiProperty()
+  readonly applied: boolean;
+
+  @ApiProperty()
+  readonly deduplicatedWithAutomatic: boolean;
+
+  @ApiProperty({ nullable: true })
+  readonly rejectionReason: string | null;
+
+  constructor(outcome: PricingCouponOutcomeContractView) {
+    this.submittedCode = outcome.submittedCode;
+    this.normalizedCode = outcome.normalizedCode;
+    this.couponId = outcome.couponId;
+    this.promotionId = outcome.promotionId;
+    this.isValid = outcome.isValid;
+    this.applied = outcome.applied;
+    this.deduplicatedWithAutomatic = outcome.deduplicatedWithAutomatic;
+    this.rejectionReason = outcome.rejectionReason;
+  }
+
+  static from(
+    outcome: PricingCouponOutcomeContractView,
+  ): PricingCouponOutcomeResponseDto {
+    return new PricingCouponOutcomeResponseDto(outcome);
   }
 }
 
@@ -133,6 +295,21 @@ export class PriceBreakdownResponseDto {
   @ApiProperty()
   readonly itemsSubtotalInToman: number;
 
+  @ApiProperty()
+  readonly lineDiscountsTotalInToman: number;
+
+  @ApiProperty()
+  readonly orderDiscountsTotalInToman: number;
+
+  @ApiProperty()
+  readonly discountsTotalInToman: number;
+
+  @ApiProperty()
+  readonly discountedItemsSubtotalInToman: number;
+
+  @ApiProperty({ type: [AppliedPromotionResponseDto] })
+  readonly appliedPromotions: AppliedPromotionResponseDto[];
+
   @ApiProperty({ type: [AppliedChargeResponseDto] })
   readonly charges: AppliedChargeResponseDto[];
 
@@ -157,6 +334,14 @@ export class PriceBreakdownResponseDto {
   constructor(breakdown: PriceBreakdownContractView) {
     this.currency = breakdown.currency;
     this.itemsSubtotalInToman = breakdown.itemsSubtotalInToman;
+    this.lineDiscountsTotalInToman = breakdown.lineDiscountsTotalInToman;
+    this.orderDiscountsTotalInToman = breakdown.orderDiscountsTotalInToman;
+    this.discountsTotalInToman = breakdown.discountsTotalInToman;
+    this.discountedItemsSubtotalInToman =
+      breakdown.discountedItemsSubtotalInToman;
+    this.appliedPromotions = breakdown.appliedPromotions.map((promo) =>
+      AppliedPromotionResponseDto.from(promo),
+    );
     this.charges = breakdown.charges.map((charge) =>
       AppliedChargeResponseDto.from(charge),
     );
@@ -198,6 +383,9 @@ export class PriceQuoteResponseDto {
   @ApiProperty()
   readonly status: PriceQuoteStatus;
 
+  @ApiProperty({ type: [PricingCouponOutcomeResponseDto] })
+  readonly couponOutcomes: PricingCouponOutcomeResponseDto[];
+
   @ApiProperty({ type: [PricedLineItemResponseDto] })
   readonly lines: PricedLineItemResponseDto[];
 
@@ -215,6 +403,9 @@ export class PriceQuoteResponseDto {
     this.purpose = quote.purpose;
     this.fulfillmentType = quote.fulfillmentType;
     this.status = quote.status;
+    this.couponOutcomes = quote.couponOutcomes.map((outcome) =>
+      PricingCouponOutcomeResponseDto.from(outcome),
+    );
     this.lines = quote.lines.map((line) => PricedLineItemResponseDto.from(line));
     this.breakdown = PriceBreakdownResponseDto.from(quote.breakdown);
     this.createdAt = quote.createdAt;

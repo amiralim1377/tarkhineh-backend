@@ -3,6 +3,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { CartStatus } from '../../../domain/enums/cart-status.enum.js';
 import type {
   CartAppliedChargeReadModel,
+  CartAppliedPromotionReadModel,
   CartBranchSummaryReadModel,
   CartItemReadModel,
   CartItemUnavailableReason,
@@ -11,6 +12,45 @@ import type {
   CartReadModel,
   CartTaxSummaryReadModel,
 } from '../../../application/read-models/cart.read-model.js';
+
+export class CartAppliedPromotionResponseDto {
+  @ApiProperty()
+  readonly promotionId: string;
+
+  @ApiProperty()
+  readonly promotionName: string;
+
+  @ApiProperty({ enum: ['AUTOMATIC', 'COUPON'] })
+  readonly activationSource: 'AUTOMATIC' | 'COUPON';
+
+  @ApiProperty({ nullable: true })
+  readonly couponCode: string | null;
+
+  @ApiProperty({ enum: ['PRODUCT', 'CATEGORY', 'ORDER'] })
+  readonly targetType: 'PRODUCT' | 'CATEGORY' | 'ORDER';
+
+  @ApiProperty({ enum: ['PERCENTAGE', 'FIXED_AMOUNT'] })
+  readonly effectType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+
+  @ApiProperty()
+  readonly discountAmountInToman: number;
+
+  constructor(promo: CartAppliedPromotionReadModel) {
+    this.promotionId = promo.promotionId;
+    this.promotionName = promo.promotionName;
+    this.activationSource = promo.activationSource;
+    this.couponCode = promo.couponCode;
+    this.targetType = promo.targetType;
+    this.effectType = promo.effectType;
+    this.discountAmountInToman = promo.discountAmountInToman;
+  }
+
+  static from(
+    promo: CartAppliedPromotionReadModel,
+  ): CartAppliedPromotionResponseDto {
+    return new CartAppliedPromotionResponseDto(promo);
+  }
+}
 
 export class CartAppliedChargeResponseDto {
   @ApiProperty()
@@ -100,6 +140,21 @@ export class CartPricingSummaryResponseDto {
   readonly subtotalInToman: number;
 
   @ApiProperty()
+  readonly lineDiscountsTotalInToman: number;
+
+  @ApiProperty()
+  readonly orderDiscountsTotalInToman: number;
+
+  @ApiProperty()
+  readonly discountsTotalInToman: number;
+
+  @ApiProperty()
+  readonly discountedSubtotalInToman: number;
+
+  @ApiProperty({ type: [CartAppliedPromotionResponseDto] })
+  readonly appliedPromotions: CartAppliedPromotionResponseDto[];
+
+  @ApiProperty()
   readonly chargesTotalInToman: number;
 
   @ApiProperty()
@@ -121,6 +176,13 @@ export class CartPricingSummaryResponseDto {
     this.isPolicyConfigured = pricing.isPolicyConfigured;
     this.isPreliminaryEstimate = pricing.isPreliminaryEstimate;
     this.subtotalInToman = pricing.subtotalInToman;
+    this.lineDiscountsTotalInToman = pricing.lineDiscountsTotalInToman;
+    this.orderDiscountsTotalInToman = pricing.orderDiscountsTotalInToman;
+    this.discountsTotalInToman = pricing.discountsTotalInToman;
+    this.discountedSubtotalInToman = pricing.discountedSubtotalInToman;
+    this.appliedPromotions = pricing.appliedPromotions.map((promo) =>
+      CartAppliedPromotionResponseDto.from(promo),
+    );
     this.chargesTotalInToman = pricing.chargesTotalInToman;
     this.taxInToman = pricing.taxInToman;
     this.totalInToman = pricing.totalInToman;
@@ -196,6 +258,12 @@ export class CartItemResponseDto {
   @ApiProperty({ nullable: true })
   readonly lineTotalInToman: number | null;
 
+  @ApiProperty({ nullable: true })
+  readonly discountTotalInToman: number | null;
+
+  @ApiProperty({ nullable: true })
+  readonly discountedLineTotalInToman: number | null;
+
   @ApiProperty()
   readonly isOrderable: boolean;
 
@@ -228,6 +296,8 @@ export class CartItemResponseDto {
     this.quantity = item.quantity;
     this.unitPriceInToman = item.unitPriceInToman;
     this.lineTotalInToman = item.lineTotalInToman;
+    this.discountTotalInToman = item.discountTotalInToman;
+    this.discountedLineTotalInToman = item.discountedLineTotalInToman;
     this.isOrderable = item.isOrderable;
     this.unavailableReason = item.unavailableReason;
     this.createdAt = item.createdAt;

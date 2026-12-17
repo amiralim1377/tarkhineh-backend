@@ -32,6 +32,16 @@ export interface CartTaxSummaryReadModel {
   readonly taxAmountInToman: number;
 }
 
+export interface CartAppliedPromotionReadModel {
+  readonly promotionId: string;
+  readonly promotionName: string;
+  readonly activationSource: 'AUTOMATIC' | 'COUPON';
+  readonly couponCode: string | null;
+  readonly targetType: 'PRODUCT' | 'CATEGORY' | 'ORDER';
+  readonly effectType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+  readonly discountAmountInToman: number;
+}
+
 export type CartPricingFulfillmentType =
   | 'UNSPECIFIED'
   | 'DELIVERY'
@@ -45,6 +55,11 @@ export interface CartPricingSummaryReadModel {
   readonly isPolicyConfigured: boolean;
   readonly isPreliminaryEstimate: boolean;
   readonly subtotalInToman: number;
+  readonly lineDiscountsTotalInToman: number;
+  readonly orderDiscountsTotalInToman: number;
+  readonly discountsTotalInToman: number;
+  readonly discountedSubtotalInToman: number;
+  readonly appliedPromotions: readonly CartAppliedPromotionReadModel[];
   readonly chargesTotalInToman: number;
   readonly taxInToman: number;
   readonly totalInToman: number;
@@ -62,6 +77,8 @@ export interface CartItemReadModel {
   readonly quantity: number;
   readonly unitPriceInToman: number | null;
   readonly lineTotalInToman: number | null;
+  readonly discountTotalInToman: number | null;
+  readonly discountedLineTotalInToman: number | null;
   readonly isOrderable: boolean;
   readonly unavailableReason: CartItemUnavailableReason | null;
   readonly createdAt: Date;

@@ -21,6 +21,7 @@ import { OutboundEmailModule } from './contexts/outbound-email/outbound-email.mo
 import { AccessControlModule } from './contexts/access-control/access-control.module.js';
 import { OrganizationManagementModule } from './contexts/organization-management/organization-management.module.js';
 import { MenuModule } from './contexts/menu/menu.module.js';
+import { PromotionModule } from './contexts/promotion/promotion.module.js';
 import { CartModule } from './contexts/cart/cart.module.js';
 import { PricingModule } from './contexts/pricing/pricing.module.js';
 import './queue/redis-client.factory.js';
@@ -133,6 +134,7 @@ import './queue/redis-client.factory.js';
     AccessControlModule,
     OrganizationManagementModule,
     MenuModule,
+    PromotionModule,
     PricingModule,
     CartModule,
   ],

@@ -3,13 +3,16 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { PrismaModule } from '../../prisma/prisma.module.js';
 import { SharedModule } from '../../shared/shared.module.js';
 import { AccessControlModule } from '../access-control/access-control.module.js';
+import { IdentityAccessModule } from '../identity-access/identity-access.module.js';
 import { MenuModule } from '../menu/menu.module.js';
+import { PromotionModule } from '../promotion/promotion.module.js';
 import { IssuePriceQuoteHandler } from './application/commands/issue-price-quote/issue-price-quote.handler.js';
 import { UpsertBranchPricingPolicyHandler } from './application/commands/upsert-branch-pricing-policy/upsert-branch-pricing-policy.handler.js';
 import { BRANCH_PRICING_POLICY_REPOSITORY_PORT } from './application/ports/branch-pricing-policy.repository.port.js';
 import { PRICE_QUOTE_REPOSITORY_PORT } from './application/ports/price-quote.repository.port.js';
 import { PRICING_MENU_READ_PORT } from './application/ports/pricing-menu-read.port.js';
 import { PRICING_POLICY_AUTHORIZATION_PORT } from './application/ports/pricing-policy-authorization.port.js';
+import { PRICING_PROMOTION_EVALUATION_PORT } from './application/ports/pricing-promotion-evaluation.port.js';
 import { GetBranchPricingPolicyHandler } from './application/queries/get-branch-pricing-policy/get-branch-pricing-policy.handler.js';
 import { GetPriceQuoteByIdHandler } from './application/queries/get-price-quote-by-id/get-price-quote-by-id.handler.js';
 import { PreviewPriceQuoteHandler } from './application/queries/preview-price-quote/preview-price-quote.handler.js';
@@ -19,6 +22,7 @@ import { PricingPolicyAuthorizationAdapter } from './infrastructure/authorizatio
 import { MenuContextPricingMenuReadAdapter } from './infrastructure/menu/menu-context-pricing-menu-read.adapter.js';
 import { PrismaBranchPricingPolicyRepository } from './infrastructure/persistence/prisma-branch-pricing-policy.repository.js';
 import { PrismaPriceQuoteRepository } from './infrastructure/persistence/prisma-price-quote.repository.js';
+import { PromotionContextEvaluationAdapter } from './infrastructure/promotion/promotion-context-evaluation.adapter.js';
 import { BranchPricingPoliciesController } from './presentation/http/controllers/branch-pricing-policies.controller.js';
 import { PriceQuotesController } from './presentation/http/controllers/price-quotes.controller.js';
 
@@ -28,7 +32,9 @@ import { PriceQuotesController } from './presentation/http/controllers/price-quo
     PrismaModule,
     SharedModule,
     AccessControlModule,
+    IdentityAccessModule,
     MenuModule,
+    PromotionModule,
   ],
   controllers: [BranchPricingPoliciesController, PriceQuotesController],
   providers: [
@@ -60,6 +66,10 @@ import { PriceQuotesController } from './presentation/http/controllers/price-quo
     {
       provide: PRICING_POLICY_AUTHORIZATION_PORT,
       useClass: PricingPolicyAuthorizationAdapter,
+    },
+    {
+      provide: PRICING_PROMOTION_EVALUATION_PORT,
+      useClass: PromotionContextEvaluationAdapter,
     },
     {
       provide: PRICING_QUOTE_SERVICE,

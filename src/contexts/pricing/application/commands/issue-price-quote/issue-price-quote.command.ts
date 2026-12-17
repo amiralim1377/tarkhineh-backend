@@ -8,6 +8,7 @@ export interface IssuePriceQuoteCommandInput {
   readonly fulfillmentType?: FulfillmentType;
   readonly requestedByUserId?: string | null;
   readonly cartId?: string | null;
+  readonly couponCodes?: readonly string[];
   readonly items: readonly PricingQuoteLineRequest[];
 }
 

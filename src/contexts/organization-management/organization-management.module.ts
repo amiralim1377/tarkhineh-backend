@@ -6,6 +6,8 @@ import { SharedModule } from '../../shared/shared.module.js';
 import { AccessControlModule } from '../access-control/access-control.module.js';
 import { IdentityAccessModule } from '../identity-access/identity-access.module.js';
 import { OutboundEmailModule } from '../outbound-email/outbound-email.module.js';
+import { ORGANIZATION_BRANCH_LOOKUP } from './contracts/organization-branch-lookup.contract.js';
+import { PrismaOrganizationBranchLookupRepository } from './infrastructure/persistence/prisma-organization-branch-lookup.repository.js';
 import { AcceptMembershipInvitationHandler } from './application/commands/accept-membership-invitation/accept-membership-invitation.handler.js';
 import { ActivateBranchMemberHandler } from './application/commands/activate-branch-member/activate-branch-member.handler.js';
 import { ActivateBranchHandler } from './application/commands/activate-branch/activate-branch.handler.js';
@@ -277,6 +279,11 @@ import { OrganizationsController } from './presentation/http/controllers/organiz
       provide: MEMBERSHIP_INVITATION_AUTHORIZATION_PORT,
       useClass: AccessControlMembershipInvitationAuthorizationAdapter,
     },
+    {
+      provide: ORGANIZATION_BRANCH_LOOKUP,
+      useClass: PrismaOrganizationBranchLookupRepository,
+    },
   ],
+  exports: [ORGANIZATION_BRANCH_LOOKUP],
 })
 export class OrganizationManagementModule {}

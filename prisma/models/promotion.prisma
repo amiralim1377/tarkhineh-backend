@@ -1,0 +1,241 @@
+enum PromotionOwnerType {
+  ORGANIZATION
+  BRANCH
+}
+
+enum PromotionExecutionScopeType {
+  ALL_ORGANIZATION_BRANCHES
+  SELECTED_BRANCHES
+}
+
+enum CampaignStatus {
+  DRAFT
+  ENABLED
+  PAUSED
+  ARCHIVED
+}
+
+enum PromotionStatus {
+  DRAFT
+  ENABLED
+  PAUSED
+  ARCHIVED
+}
+
+enum CouponStatus {
+  ENABLED
+  PAUSED
+  ARCHIVED
+}
+
+enum PromotionCouponUsageStatus {
+  RESERVED
+  REDEEMED
+  RELEASED
+  EXPIRED
+}
+
+enum PromotionActivationMode {
+  AUTOMATIC
+  COUPON
+  AUTOMATIC_AND_COUPON
+}
+
+enum PromotionDiscountTargetType {
+  PRODUCT
+  CATEGORY
+  ORDER
+}
+
+enum PromotionDiscountTargetReferenceType {
+  MENU_ITEM
+  BRANCH_MENU_ITEM
+  MENU_CATEGORY
+  BRANCH_MENU_CATEGORY
+}
+
+enum PromotionDiscountEffectType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+enum PromotionFixedDiscountApplicationBasis {
+  PER_ELIGIBLE_UNIT
+  ONCE_PER_ELIGIBLE_LINE
+  ONCE_PER_ORDER
+}
+
+enum PromotionStackingMode {
+  COMBINABLE
+  EXCLUSIVE
+  EXCLUSIVE_IN_GROUP
+}
+
+model Campaign {
+  id              String                      @id
+  organizationId  String
+  ownerType       PromotionOwnerType
+  ownerBranchId   String?
+  name            String
+  description     String?
+  scopeType       PromotionExecutionScopeType
+  startsAt        DateTime
+  endsAt          DateTime
+  status          CampaignStatus              @default(DRAFT)
+  version         Int                         @default(1)
+  createdByUserId String?
+  createdAt       DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
+
+  branchScopes CampaignBranchScope[]
+  promotions   Promotion[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status, startsAt, endsAt])
+  @@index([organizationId, ownerType, ownerBranchId, status])
+  @@index([organizationId, createdAt, id])
+}
+
+model CampaignBranchScope {
+  id         String @id
+  campaignId String
+  branchId   String
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, branchId])
+  @@index([branchId, campaignId])
+}
+
+model Promotion {
+  id                         String                                 @id
+  organizationId             String
+  ownerType                  PromotionOwnerType
+  ownerBranchId              String?
+  campaignId                 String?
+  name                       String
+  description                String?
+  scopeType                  PromotionExecutionScopeType
+  startsAt                   DateTime
+  endsAt                     DateTime
+  status                     PromotionStatus                        @default(DRAFT)
+  activationMode             PromotionActivationMode
+  targetType                 PromotionDiscountTargetType
+  effectType                 PromotionDiscountEffectType
+  percentageBps              Int?
+  fixedAmountInToman         BigInt?
+  applicationBasis           PromotionFixedDiscountApplicationBasis?
+  maxDiscountAmountInToman   BigInt?
+  minOrderSubtotalInToman    BigInt?
+  minEligibleQuantity        Int?
+  allowedFulfillmentTypes    String[]                               @default([])
+  priority                   Int                                    @default(100)
+  stackingMode               PromotionStackingMode
+  exclusivityGroup           String?
+  maxTotalApplications       Int?
+  maxApplicationsPerCustomer Int?
+  reservedCount              Int                                    @default(0)
+  redeemedCount              Int                                    @default(0)
+  version                    Int                                    @default(1)
+  createdByUserId            String?
+  createdAt                  DateTime                               @default(now())
+  updatedAt                  DateTime                               @updatedAt
+
+  campaign     Campaign?              @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  branchScopes PromotionBranchScope[]
+  targets      PromotionTarget[]
+  coupons      Coupon[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, campaignId, status])
+  @@index([organizationId, status, activationMode, startsAt, endsAt])
+  @@index([organizationId, ownerType, ownerBranchId, status])
+  @@index([organizationId, createdAt, id])
+}
+
+model PromotionBranchScope {
+  id          String @id
+  promotionId String
+  branchId    String
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+
+  @@unique([promotionId, branchId])
+  @@index([branchId, promotionId])
+}
+
+model PromotionTarget {
+  id            String                               @id
+  promotionId   String
+  referenceType PromotionDiscountTargetReferenceType
+  referenceId   String
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+
+  @@unique([promotionId, referenceType, referenceId])
+  @@index([referenceType, referenceId])
+}
+
+model Coupon {
+  id                 String             @id
+  organizationId     String
+  promotionId        String
+  ownerType          PromotionOwnerType
+  ownerBranchId      String?
+  branchId           String?
+  code               String
+  status             CouponStatus       @default(ENABLED)
+  startsAt           DateTime?
+  endsAt             DateTime?
+  maxTotalUses       Int?
+  maxUsesPerCustomer Int?
+  reservedCount      Int                @default(0)
+  redeemedCount      Int                @default(0)
+  version            Int                @default(1)
+  createdByUserId    String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  promotion Promotion     @relation(fields: [promotionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  usages    CouponUsage[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, code], where: raw("\"branchId\" IS NULL AND \"status\" <> 'ARCHIVED'"))
+  @@unique([organizationId, branchId, code], where: raw("\"branchId\" IS NOT NULL AND \"status\" <> 'ARCHIVED'"))
+  @@index([organizationId, promotionId, status])
+  @@index([organizationId, code, status])
+  @@index([organizationId, ownerType, ownerBranchId, status])
+  @@index([organizationId, createdAt, id])
+}
+
+model CouponUsage {
+  id                    String                     @id
+  organizationId        String
+  promotionId           String
+  couponId              String
+  branchId              String
+  customerId            String?
+  reservationKey        String
+  referenceType         String
+  referenceId           String?
+  status                PromotionCouponUsageStatus
+  reservedAt            DateTime
+  expiresAt             DateTime
+  redeemedAt            DateTime?
+  releasedAt            DateTime?
+  releaseReason         String?
+  discountAmountInToman BigInt?
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
+
+  coupon Coupon @relation(fields: [couponId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([couponId, reservationKey])
+  @@index([organizationId, reservationKey])
+  @@index([organizationId, couponId, status])
+  @@index([organizationId, promotionId, status])
+  @@index([organizationId, couponId, customerId, status])
+  @@index([organizationId, promotionId, customerId, status])
+  @@index([status, expiresAt])
+  @@index([couponId, reservedAt, id])
+}

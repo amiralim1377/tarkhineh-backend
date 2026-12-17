@@ -11,19 +11,34 @@ import { PrismaPriceQuoteRepository } from './prisma-price-quote.repository.js';
 describe('PrismaPriceQuoteRepository', () => {
   const now = new Date('2026-12-10T10:00:00.000Z');
   let prisma: {
+    $transaction: ReturnType<typeof vi.fn>;
     priceQuote: {
       findUnique: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
+    priceQuoteAppliedPromotion: {
       create: ReturnType<typeof vi.fn>;
     };
   };
   let repository: PrismaPriceQuoteRepository;
 
   beforeEach(() => {
+    const priceQuoteClient = {
+      findUnique: vi.fn(),
+      create: vi.fn().mockResolvedValue(undefined),
+    };
+    const appliedPromoClient = {
+      create: vi.fn().mockResolvedValue(undefined),
+    };
     prisma = {
-      priceQuote: {
-        findUnique: vi.fn(),
-        create: vi.fn().mockResolvedValue(undefined),
-      },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          priceQuote: priceQuoteClient,
+          priceQuoteAppliedPromotion: appliedPromoClient,
+        }),
+      ),
+      priceQuote: priceQuoteClient,
+      priceQuoteAppliedPromotion: appliedPromoClient,
     };
     repository = new PrismaPriceQuoteRepository(prisma as never);
   });

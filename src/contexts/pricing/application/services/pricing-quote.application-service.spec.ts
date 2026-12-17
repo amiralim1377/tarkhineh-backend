@@ -16,12 +16,14 @@ import { ROUNDING_MODE } from '../../domain/types/rounding-mode.type.js';
 import { TAX_CALCULATION_BASIS } from '../../domain/types/tax-calculation-basis.type.js';
 import { BranchPricingPolicyNotConfiguredError } from '../errors/branch-pricing-policy-not-configured.error.js';
 import { PricingBranchNotFoundError } from '../errors/pricing-branch-not-found.error.js';
+import { PricingPromotionCouponRejectedError } from '../errors/pricing-promotion-coupon-rejected.error.js';
 import type { BranchPricingPolicyRepository } from '../ports/branch-pricing-policy.repository.port.js';
 import type { PriceQuoteRepository } from '../ports/price-quote.repository.port.js';
 import type {
   PricingMenuOffering,
   PricingMenuReadPort,
 } from '../ports/pricing-menu-read.port.js';
+import type { PricingPromotionEvaluationPort } from '../ports/pricing-promotion-evaluation.port.js';
 import { PricingQuoteApplicationService } from './pricing-quote.application-service.js';
 
 function createMenuOffering(
@@ -73,15 +75,32 @@ describe('PricingQuoteApplicationService', () => {
       save: vi.fn().mockResolvedValue(undefined),
     };
 
+    const promotionPort: PricingPromotionEvaluationPort = {
+      evaluatePromotions: vi.fn().mockResolvedValue({
+        evaluatedAt: now,
+        instructions: [],
+        couponOutcomes: [],
+      }),
+      reserveCoupons: vi.fn().mockResolvedValue(undefined),
+      releaseCoupons: vi.fn().mockResolvedValue(undefined),
+    };
+
     const service = new PricingQuoteApplicationService(
       menuReadPort,
       policyRepository,
       quoteRepository,
+      promotionPort,
       clock,
       logger,
     );
 
-    return { service, menuReadPort, policyRepository, quoteRepository };
+    return {
+      service,
+      menuReadPort,
+      policyRepository,
+      quoteRepository,
+      promotionPort,
+    };
   }
 
   it('returns an authoritative zero-state quote for empty cart', () => {
@@ -342,5 +361,171 @@ describe('PricingQuoteApplicationService', () => {
         items: [{ branchMenuItemId: 'bmi-1', quantity: 1 }],
       }),
     ).rejects.toThrow(PricingOfferingMismatchError);
+  });
+
+  it('evaluates promotions on previewQuote without reserving coupon quota and surfaces rejected coupon outcomes', async () => {
+    const { service, menuReadPort, promotionPort } = createSut();
+    vi.mocked(menuReadPort.findOfferingsByIds).mockResolvedValue(
+      new Map([['bmi-1', createMenuOffering({ branchMenuItemId: 'bmi-1' })]]),
+    );
+    vi.mocked(promotionPort.evaluatePromotions).mockResolvedValue({
+      evaluatedAt: now,
+      instructions: [],
+      couponOutcomes: [
+        {
+          submittedCode: 'expired20',
+          normalizedCode: 'EXPIRED20',
+          couponId: 'coupon-1',
+          promotionId: 'promo-1',
+          isValid: false,
+          applied: false,
+          deduplicatedWithAutomatic: false,
+          rejectionReason: 'COUPON_EXPIRED',
+        },
+      ],
+    });
+
+    const quote = await service.previewQuote({
+      branchId: 'branch-1',
+      couponCodes: ['expired20'],
+      items: [{ branchMenuItemId: 'bmi-1', quantity: 1 }],
+    });
+
+    expect(quote.couponOutcomes[0].rejectionReason).toBe('COUPON_EXPIRED');
+    expect(promotionPort.reserveCoupons).not.toHaveBeenCalled();
+  });
+
+  it('rejects unapplied coupon codes on authoritative issueOrderQuote', async () => {
+    const { service, menuReadPort, policyRepository, promotionPort, quoteRepository } =
+      createSut();
+    vi.mocked(menuReadPort.findOfferingsByIds).mockResolvedValue(
+      new Map([['bmi-1', createMenuOffering({ branchMenuItemId: 'bmi-1' })]]),
+    );
+    vi.mocked(policyRepository.findByBranchId).mockResolvedValue(
+      BranchPricingPolicy.create({
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        taxRateBps: 0,
+        taxCalculationBasis: TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL,
+        roundingMode: ROUNDING_MODE.HALF_UP,
+        chargeRules: [],
+        now,
+      }),
+    );
+    vi.mocked(promotionPort.evaluatePromotions).mockResolvedValue({
+      evaluatedAt: now,
+      instructions: [],
+      couponOutcomes: [
+        {
+          submittedCode: 'BAD',
+          normalizedCode: 'BAD',
+          couponId: null,
+          promotionId: null,
+          isValid: false,
+          applied: false,
+          deduplicatedWithAutomatic: false,
+          rejectionReason: 'COUPON_NOT_FOUND',
+        },
+      ],
+    });
+
+    await expect(
+      service.issueOrderQuote({
+        branchId: 'branch-1',
+        requestedByUserId: 'user-1',
+        couponCodes: ['BAD'],
+        items: [{ branchMenuItemId: 'bmi-1', quantity: 1 }],
+      }),
+    ).rejects.toThrow(PricingPromotionCouponRejectedError);
+    expect(promotionPort.reserveCoupons).not.toHaveBeenCalled();
+    expect(quoteRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('reserves applied coupons on issueOrderQuote and releases reservations if quote persistence fails', async () => {
+    const { service, menuReadPort, policyRepository, promotionPort, quoteRepository } =
+      createSut();
+    vi.mocked(menuReadPort.findOfferingsByIds).mockResolvedValue(
+      new Map([
+        [
+          'bmi-1',
+          createMenuOffering({
+            branchMenuItemId: 'bmi-1',
+            basePriceInToman: 200_000,
+          }),
+        ],
+      ]),
+    );
+    vi.mocked(policyRepository.findByBranchId).mockResolvedValue(
+      BranchPricingPolicy.create({
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        taxRateBps: 0,
+        taxCalculationBasis: TAX_CALCULATION_BASIS.ITEMS_SUBTOTAL,
+        roundingMode: ROUNDING_MODE.HALF_UP,
+        chargeRules: [],
+        now,
+      }),
+    );
+    vi.mocked(promotionPort.evaluatePromotions).mockResolvedValue({
+      evaluatedAt: now,
+      instructions: [
+        {
+          promotionId: 'promo-1',
+          promotionName: 'SAVE20',
+          promotionVersion: 1,
+          campaignId: null,
+          campaignName: null,
+          activationSource: 'COUPON',
+          couponId: 'coupon-1',
+          couponCode: 'SAVE20',
+          targetType: 'ORDER',
+          eligibleBranchMenuItemIds: ['bmi-1'],
+          effectType: 'PERCENTAGE',
+          percentageBps: 2000,
+          fixedAmountInToman: null,
+          applicationBasis: null,
+          maxDiscountAmountInToman: null,
+          priority: 100,
+          stackingMode: 'COMBINABLE',
+          exclusivityGroup: null,
+        },
+      ],
+      couponOutcomes: [
+        {
+          submittedCode: 'SAVE20',
+          normalizedCode: 'SAVE20',
+          couponId: 'coupon-1',
+          promotionId: 'promo-1',
+          isValid: true,
+          applied: true,
+          deduplicatedWithAutomatic: false,
+          rejectionReason: null,
+        },
+      ],
+    });
+
+    vi.mocked(quoteRepository.save).mockRejectedValueOnce(new Error('DB write error'));
+
+    await expect(
+      service.issueOrderQuote({
+        branchId: 'branch-1',
+        requestedByUserId: 'user-1',
+        couponCodes: ['SAVE20'],
+        couponReservation: {
+          reservationKey: 'ord-99',
+          referenceType: 'ORDER',
+        },
+        items: [{ branchMenuItemId: 'bmi-1', quantity: 1 }],
+      }),
+    ).rejects.toThrow('DB write error');
+
+    expect(promotionPort.reserveCoupons).toHaveBeenCalledTimes(1);
+    expect(promotionPort.releaseCoupons).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: 'org-1',
+        reservationKey: 'ord-99',
+        reason: 'PRICE_QUOTE_SAVE_FAILED',
+      }),
+    );
   });
 });

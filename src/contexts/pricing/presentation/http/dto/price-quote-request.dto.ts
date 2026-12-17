@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -61,6 +62,18 @@ export class CalculatePriceQuoteDto {
   @IsBoolean()
   allowNonOrderableItems?: boolean;
 
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['SUMMER20'],
+    description: 'Optional coupon codes to evaluate during preview.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  couponCodes?: string[];
+
   @ApiProperty({ type: [QuoteLineInputDto] })
   @IsArray()
   @ValidateNested({ each: true })
@@ -94,6 +107,18 @@ export class IssuePriceQuoteDto {
   @IsString()
   @IsNotEmpty()
   cartId?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['SUMMER20'],
+    description: 'Optional coupon codes to validate and apply on the quote.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  couponCodes?: string[];
 
   @ApiProperty({ type: [QuoteLineInputDto] })
   @IsArray()

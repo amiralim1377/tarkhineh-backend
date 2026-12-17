@@ -34,6 +34,7 @@ import { JwtAccessTokenIssuer } from './infrastructure/security/jwt-access-token
 import { JwtAccessTokenValidator } from './infrastructure/security/jwt-access-token-validator.js';
 import { BearerJwtStrategy } from './presentation/http/auth/strategies/bearer-jwt.strategy.js';
 import { CookieJwtStrategy } from './presentation/http/auth/strategies/cookie-jwt.strategy.js';
+import { OptionalPrincipalResolver } from './presentation/http/auth/resolvers/optional-principal.resolver.js';
 import { IdentityAccessController } from './presentation/http/controllers/identity-access.controller.js';
 import {
   AUTHENTICATION_STRATEGIES,
@@ -186,7 +187,12 @@ import { PrismaIdentityAccessUserLookup } from './infrastructure/persistence/pri
       provide: IDENTITY_ACCESS_USER_LOOKUP,
       useClass: PrismaIdentityAccessUserLookup,
     },
+    OptionalPrincipalResolver,
   ],
-  exports: [AUTHENTICATION_STRATEGIES, IDENTITY_ACCESS_USER_LOOKUP],
+  exports: [
+    AUTHENTICATION_STRATEGIES,
+    IDENTITY_ACCESS_USER_LOOKUP,
+    OptionalPrincipalResolver,
+  ],
 })
 export class IdentityAccessModule {}

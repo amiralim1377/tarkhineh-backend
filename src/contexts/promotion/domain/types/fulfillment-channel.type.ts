@@ -1,0 +1,9 @@
+export const PROMOTION_FULFILLMENT_TYPE = {
+  UNSPECIFIED: 'UNSPECIFIED',
+  DELIVERY: 'DELIVERY',
+  PICKUP: 'PICKUP',
+  DINE_IN: 'DINE_IN',
+} as const;
+
+export type PromotionFulfillmentType =
+  (typeof PROMOTION_FULFILLMENT_TYPE)[keyof typeof PROMOTION_FULFILLMENT_TYPE];
