@@ -135,6 +135,12 @@ export const envSchema = z
       .positive()
       .default(30_000),
 
+    ORDER_PROMOTION_RESERVATION_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(900),
+
     EMAIL_VERIFICATION_TTL_SECONDS: z.coerce
       .number()
       .int()

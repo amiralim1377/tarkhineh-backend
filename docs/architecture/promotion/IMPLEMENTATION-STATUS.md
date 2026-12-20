@@ -36,3 +36,8 @@
 - `PricingModule`: Integrated `PRICING_PROMOTION_EVALUATION_PORT` (`PromotionContextEvaluationAdapter`), BigInt sequential line/order discount math, Hamilton largest-remainder cap & order allocation (`DiscountAllocationPolicy`), tax on `discountedItemsSubtotal`, and `PriceQuoteAppliedPromotion` / `PriceQuotePromotionLineAllocation` snapshots.
 - `CartModule`: Surfaced promotion discount summary and line discounts via `CartPricingSummaryReadModel` / `CartResponseDto` without consuming coupons.
 - `Prisma`: Added `prisma/models/promotion.prisma`, extended `prisma/models/pricing.prisma`, and created/deployed migration `20261217110640_add_promotion_context_and_pricing_discounts` with existing `PriceQuote` row backfill and PostgreSQL `CHECK` constraints.
+
+## Post-V1 Additions Observed in Codebase (Commit `a1695d4` & Order Integration)
+
+- Added `PromotionUsage` ledger (`prisma/migrations/20261217115500_add_promotion_usage_ledger_and_quote_idempotency`) and `PROMOTION_USAGE_SERVICE` (`src/contexts/promotion/contracts/promotion-usage.contract.ts`) generalizing atomic reservation/redemption/release and BullMQ stale expiration (`PromotionUsageExpirationProcessor`) across both `AUTOMATIC` and `COUPON` promotions.
+- `OrderModule` (`OrderContext`) integrates with `PROMOTION_USAGE_SERVICE` for confirming redemptions on branch acceptance (`ConfirmOrder`) and releasing reservations on checkout failure compensation or pre-confirmation cancellation (`CancelOrder`).

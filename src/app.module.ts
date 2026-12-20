@@ -23,6 +23,7 @@ import { OrganizationManagementModule } from './contexts/organization-management
 import { MenuModule } from './contexts/menu/menu.module.js';
 import { PromotionModule } from './contexts/promotion/promotion.module.js';
 import { CartModule } from './contexts/cart/cart.module.js';
+import { OrderModule } from './contexts/order/order.module.js';
 import { PricingModule } from './contexts/pricing/pricing.module.js';
 import './queue/redis-client.factory.js';
 
@@ -137,6 +138,7 @@ import './queue/redis-client.factory.js';
     PromotionModule,
     PricingModule,
     CartModule,
+    OrderModule,
   ],
   controllers: [AppController],
   providers: [

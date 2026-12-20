@@ -3,6 +3,10 @@ export const OUTBOUND_EMAIL_TEMPLATES = {
     key: 'organization.membership-invitation',
     version: 1,
   },
+  ORDER_STATUS_UPDATE: {
+    key: 'order.status-update',
+    version: 1,
+  },
 } as const;
 
 export type OutboundEmailTemplateDefinition =

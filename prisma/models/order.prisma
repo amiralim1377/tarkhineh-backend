@@ -1,0 +1,269 @@
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum OrderFulfillmentType {
+  DELIVERY
+  PICKUP
+  DINE_IN
+}
+
+enum OrderLifecycleActorType {
+  CUSTOMER
+  STAFF
+  SYSTEM
+}
+
+enum OrderPromotionReservationStatus {
+  NONE
+  RESERVED
+  REDEEMED
+  RELEASED
+}
+
+enum OrderCurrency {
+  TOMAN
+}
+
+enum OrderPriceSource {
+  BASE_PRICE
+  BRANCH_OVERRIDE
+}
+
+enum OrderChargeType {
+  PACKAGING
+  DELIVERY
+  SERVICE
+  OTHER
+}
+
+enum OrderTaxCalculationBasis {
+  ITEMS_SUBTOTAL
+  SUBTOTAL_AND_TAXABLE_CHARGES
+}
+
+enum OrderRoundingMode {
+  HALF_UP
+  HALF_EVEN
+  FLOOR
+  CEIL
+}
+
+enum OrderPromotionActivationSource {
+  AUTOMATIC
+  COUPON
+}
+
+enum OrderDiscountTargetType {
+  PRODUCT
+  CATEGORY
+  ORDER
+}
+
+enum OrderDiscountEffectType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+enum OrderDiscountApplicationBasis {
+  PER_ELIGIBLE_UNIT
+  ONCE_PER_ELIGIBLE_LINE
+  ONCE_PER_ORDER
+}
+
+enum OrderPromotionStackingMode {
+  EXCLUSIVE
+  EXCLUSIVE_IN_GROUP
+  COMBINABLE
+}
+
+model Order {
+  id                         String                          @id
+  orderNumber                String                          @unique
+  organizationId             String
+  branchId                   String
+  branchNameFa               String
+  branchNameEn               String?
+  customerId                 String
+  placedByUserId             String
+  sourceCartId               String?
+  pricingQuoteId             String                          @unique
+  isPolicyConfigured         Boolean
+  status                     OrderStatus                     @default(PENDING)
+  fulfillmentType            OrderFulfillmentType
+  contactName                String?
+  contactPhone               String?
+  deliveryAddressLine        String?
+  deliveryCity               String?
+  deliveryPostalCode         String?
+  deliveryUnit               String?
+  deliveryNotes              String?
+  tableNumber                String?
+  customerNote               String?
+  currency                   OrderCurrency                   @default(TOMAN)
+  itemsSubtotalInToman       BigInt
+  lineDiscountsTotalInToman  BigInt
+  orderDiscountsTotalInToman BigInt
+  discountsTotalInToman      BigInt
+  discountedItemsSubtotalInToman BigInt
+  chargesTotalInToman        BigInt
+  taxRateBps                 Int
+  taxCalculationBasis        OrderTaxCalculationBasis
+  roundingMode               OrderRoundingMode
+  taxableAmountInToman       BigInt
+  taxAmountInToman           BigInt
+  finalTotalInToman          BigInt
+  itemsCount                 Int
+  totalQuantity              Int
+  promotionReservationKey    String?
+  promotionReservationStatus OrderPromotionReservationStatus @default(NONE)
+  idempotencyKey             String?
+  requestFingerprint         String?
+  cancelledByActorType       OrderLifecycleActorType?
+  cancelledByUserId          String?
+  cancellationReason         String?
+  placedAt                   DateTime
+  confirmedAt                DateTime?
+  preparingStartedAt         DateTime?
+  readyAt                    DateTime?
+  completedAt                DateTime?
+  cancelledAt                DateTime?
+  createdAt                  DateTime                        @default(now())
+  updatedAt                  DateTime                        @updatedAt
+  version                    Int                             @default(1)
+
+  items             OrderItem[]
+  appliedCharges    OrderAppliedCharge[]
+  appliedPromotions OrderAppliedPromotion[]
+  statusHistory     OrderStatusHistory[]
+
+  @@unique([sourceCartId], map: "orders_sourceCartId_key", where: raw("\"sourceCartId\" IS NOT NULL"))
+  @@unique([customerId, idempotencyKey], map: "orders_customer_idempotency_key", where: raw("\"idempotencyKey\" IS NOT NULL"))
+  @@index([customerId, placedAt(sort: Desc)])
+  @@index([customerId, status, placedAt(sort: Desc)])
+  @@index([organizationId, placedAt(sort: Desc)])
+  @@index([organizationId, branchId, status, placedAt(sort: Desc)])
+  @@index([branchId, status, placedAt(sort: Desc)])
+  @@index([promotionReservationKey])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                           String           @id
+  orderId                      String
+  lineOrder                    Int
+  branchMenuItemId             String
+  menuItemId                   String
+  nameFa                       String
+  nameEn                       String?
+  imageId                      String?
+  quantity                     Int
+  basePriceInToman             BigInt
+  branchOverridePriceInToman   BigInt?
+  effectiveUnitPriceInToman    BigInt
+  priceSource                  OrderPriceSource
+  lineTotalInToman             BigInt
+  lineDiscountTotalInToman     BigInt
+  orderDiscountAllocatedInToman BigInt
+  totalDiscountInToman         BigInt
+  discountedLineTotalInToman   BigInt
+
+  order                Order                          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  promotionAllocations OrderPromotionLineAllocation[]
+
+  @@unique([orderId, branchMenuItemId])
+  @@unique([orderId, lineOrder])
+  @@index([orderId, lineOrder])
+  @@index([menuItemId])
+  @@map("order_items")
+}
+
+model OrderAppliedCharge {
+  id            String          @id @default(cuid())
+  orderId       String
+  sortOrder     Int
+  code          String
+  type          OrderChargeType
+  label         String
+  amountInToman BigInt
+  taxable       Boolean
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, code])
+  @@unique([orderId, sortOrder])
+  @@index([orderId, sortOrder])
+  @@map("order_applied_charges")
+}
+
+model OrderAppliedPromotion {
+  id                       String                         @id @default(cuid())
+  orderId                  String
+  sortOrder                Int
+  promotionId              String
+  promotionName            String
+  promotionVersion         Int
+  campaignId               String?
+  campaignName             String?
+  activationSource         OrderPromotionActivationSource
+  couponId                 String?
+  couponCode               String?
+  targetType               OrderDiscountTargetType
+  effectType               OrderDiscountEffectType
+  percentageBps            Int?
+  fixedAmountInToman       BigInt?
+  applicationBasis         OrderDiscountApplicationBasis?
+  maxDiscountAmountInToman BigInt?
+  priority                 Int
+  stackingMode             OrderPromotionStackingMode
+  exclusivityGroup         String?
+  discountAmountInToman    BigInt
+
+  order           Order                          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  lineAllocations OrderPromotionLineAllocation[]
+
+  @@unique([orderId, promotionId])
+  @@unique([orderId, sortOrder])
+  @@index([orderId, sortOrder])
+  @@index([promotionId])
+  @@index([couponId])
+  @@map("order_applied_promotions")
+}
+
+model OrderPromotionLineAllocation {
+  id                       String @id @default(cuid())
+  appliedPromotionId       String
+  orderItemId              String
+  branchMenuItemId         String
+  allocatedDiscountInToman BigInt
+
+  appliedPromotion OrderAppliedPromotion @relation(fields: [appliedPromotionId], references: [id], onDelete: Cascade)
+  orderItem        OrderItem             @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@unique([appliedPromotionId, orderItemId])
+  @@index([orderItemId])
+  @@map("order_promotion_line_allocations")
+}
+
+model OrderStatusHistory {
+  id                 String                  @id @default(cuid())
+  orderId            String
+  sequence           Int
+  fromStatus         OrderStatus?
+  toStatus           OrderStatus
+  changedByActorType OrderLifecycleActorType
+  changedByUserId    String?
+  reason             String?
+  occurredAt         DateTime
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, sequence])
+  @@index([orderId, occurredAt])
+  @@map("order_status_history")
+}

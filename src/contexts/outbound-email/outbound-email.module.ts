@@ -29,6 +29,7 @@ import { HmacOutboundEmailRequestFingerprinter } from './infrastructure/security
 import { PrismaOutboundEmailMessageStore } from './infrastructure/persistence/prisma-outbound-email-message.store.js';
 import { OUTBOUND_EMAIL_MESSAGE_STORE } from './application/ports/outbound-email-message-store.port.js';
 import { MembershipInvitationEmailTemplate } from './application/templates/organization/membership-invitation/membership-invitation.template.js';
+import { OrderStatusUpdateEmailTemplate } from './application/templates/order/order-status-update/order-status-update.template.js';
 
 @Module({
   imports: [
@@ -80,6 +81,7 @@ import { MembershipInvitationEmailTemplate } from './application/templates/organ
           new PasswordChangedEmailTemplate(configService),
           new IdentityWelcomeEmailTemplate(configService),
           new MembershipInvitationEmailTemplate(configService),
+          new OrderStatusUpdateEmailTemplate(configService),
         ]);
       },
     },

@@ -67,3 +67,10 @@
   npx prisma validate
   npx oxlint --type-aware src/contexts/pricing/ test/integration/pricing/ test/e2e/pricing/
   ```
+
+---
+
+## 4. Post-V1 Additions Observed in Codebase
+
+- Added `(requestedByUserId, idempotencyKey)` unique quote enforcement (`requestFingerprint` mismatch -> `409 Conflict`), `PriceQuote.usageReservationKey`, and `PricingUsageCompensation` async retry recovery (`PricingCompensationRecoveryService` / `PricingCompensationRecoveryProcessor`) in migration `20261217115500_add_promotion_usage_ledger_and_quote_idempotency`.
+- `OrderModule` consumes `PRICING_QUOTE_SERVICE.issueOrderQuote` (`OrderPricingPort` -> `PricingContextOrderPricingAdapter`) to persist immutable financial snapshots onto `Order`.

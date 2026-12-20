@@ -85,6 +85,10 @@ export const PERMISSION_CODE = {
   ORGANIZATION_COUPONS_READ: 'organization.coupons.read',
   ORGANIZATION_COUPONS_MANAGE: 'organization.coupons.manage',
 
+  // Organization - Orders
+  ORGANIZATION_ORDERS_READ: 'organization.orders.read',
+  ORGANIZATION_ORDERS_MANAGE: 'organization.orders.manage',
+
   // Branch - Dashboard
   BRANCH_DASHBOARD_READ: 'branch.dashboard.read',
 
@@ -150,6 +154,10 @@ export const PERMISSION_CODE = {
   BRANCH_PROMOTIONS_MANAGE: 'branch.promotions.manage',
   BRANCH_COUPONS_READ: 'branch.coupons.read',
   BRANCH_COUPONS_MANAGE: 'branch.coupons.manage',
+
+  // Branch - Orders
+  BRANCH_ORDERS_READ: 'branch.orders.read',
+  BRANCH_ORDERS_MANAGE: 'branch.orders.manage',
 } as const;
 
 export type PermissionCode =
@@ -204,6 +212,7 @@ export const PERMISSION_RESOURCE = {
   ORGANIZATION_CAMPAIGNS: 'organization.campaigns',
   ORGANIZATION_PROMOTIONS: 'organization.promotions',
   ORGANIZATION_COUPONS: 'organization.coupons',
+  ORGANIZATION_ORDERS: 'organization.orders',
 
   BRANCH_DASHBOARD: 'branch.dashboard',
   BRANCH_STAFF: 'branch.staff',
@@ -216,6 +225,7 @@ export const PERMISSION_RESOURCE = {
   BRANCH_CAMPAIGNS: 'branch.campaigns',
   BRANCH_PROMOTIONS: 'branch.promotions',
   BRANCH_COUPONS: 'branch.coupons',
+  BRANCH_ORDERS: 'branch.orders',
 } as const;
 
 export type PermissionResource =
@@ -1611,6 +1621,66 @@ export const PERMISSION_CATALOG = {
     },
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_COUPONS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_ORDERS_READ]: {
+    name: {
+      en: 'View Organization Orders',
+      fa: 'مشاهده سفارش‌های سازمان',
+    },
+    description: {
+      en: 'Allows viewing customer orders across the organization.',
+      fa: 'امکان مشاهده سفارش‌های مشتریان در سطح سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_ORDERS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_ORDERS_MANAGE]: {
+    name: {
+      en: 'Manage Organization Orders',
+      fa: 'مدیریت سفارش‌های سازمان',
+    },
+    description: {
+      en: 'Allows confirming, preparing, completing, and cancelling orders across branches in the organization.',
+      fa: 'امکان تایید، آماده‌سازی، تکمیل و لغو سفارش‌ها در شعب سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_ORDERS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_ORDERS_READ]: {
+    name: {
+      en: 'View Branch Orders',
+      fa: 'مشاهده سفارش‌های شعبه',
+    },
+    description: {
+      en: 'Allows viewing orders belonging to an authorized branch.',
+      fa: 'امکان مشاهده سفارش‌های متعلق به شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_ORDERS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_ORDERS_MANAGE]: {
+    name: {
+      en: 'Manage Branch Orders',
+      fa: 'مدیریت سفارش‌های شعبه',
+    },
+    description: {
+      en: 'Allows confirming, preparing, completing, and cancelling orders belonging to an authorized branch.',
+      fa: 'امکان تایید، آماده‌سازی، تکمیل و لغو سفارش‌های متعلق به شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_ORDERS,
     action: PERMISSION_ACTION.MANAGE,
     delegable: true,
   },

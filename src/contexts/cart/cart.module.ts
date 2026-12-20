@@ -28,6 +28,8 @@ import { GetActiveCartHandler } from './application/queries/get-active-cart/get-
 import { GetCartByIdHandler } from './application/queries/get-cart-by-id/get-cart-by-id.handler.js';
 import { CartReadModelAssembler } from './application/services/cart-read-model.assembler.js';
 import { GuestCartSessionAuthenticator } from './application/services/guest-cart-session-authenticator.service.js';
+import { CART_CHECKOUT_SERVICE } from './contracts/cart-checkout.contract.js';
+import { PrismaCartCheckoutService } from './infrastructure/checkout/prisma-cart-checkout.service.js';
 import { MenuContextCartMenuReadAdapter } from './infrastructure/menu/menu-context-cart-menu-read.adapter.js';
 import { PricingContextCartPricingAdapter } from './infrastructure/pricing/pricing-context-cart-pricing.adapter.js';
 import { PrismaCartRepository } from './infrastructure/persistence/prisma-cart.repository.js';
@@ -93,6 +95,10 @@ import { CART_EXPIRATION_QUEUE } from './infrastructure/scheduling/cart-expirati
       useClass: PrismaGuestCartSessionRepository,
     },
     {
+      provide: CART_CHECKOUT_SERVICE,
+      useClass: PrismaCartCheckoutService,
+    },
+    {
       provide: CART_UNIT_OF_WORK_PORT,
       useClass: PrismaCartUnitOfWork,
     },
@@ -127,6 +133,6 @@ import { CART_EXPIRATION_QUEUE } from './infrastructure/scheduling/cart-expirati
         }),
     },
   ],
-  exports: [],
+  exports: [CART_CHECKOUT_SERVICE],
 })
 export class CartModule {}

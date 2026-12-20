@@ -1,0 +1,42 @@
+export const ORDER_PROMOTION_ACTIVATION_SOURCE = {
+  AUTOMATIC: 'AUTOMATIC',
+  COUPON: 'COUPON',
+} as const;
+
+export type OrderPromotionActivationSource =
+  (typeof ORDER_PROMOTION_ACTIVATION_SOURCE)[keyof typeof ORDER_PROMOTION_ACTIVATION_SOURCE];
+
+export const ORDER_DISCOUNT_TARGET_TYPE = {
+  PRODUCT: 'PRODUCT',
+  CATEGORY: 'CATEGORY',
+  ORDER: 'ORDER',
+} as const;
+
+export type OrderDiscountTargetType =
+  (typeof ORDER_DISCOUNT_TARGET_TYPE)[keyof typeof ORDER_DISCOUNT_TARGET_TYPE];
+
+export const ORDER_DISCOUNT_EFFECT_TYPE = {
+  PERCENTAGE: 'PERCENTAGE',
+  FIXED_AMOUNT: 'FIXED_AMOUNT',
+} as const;
+
+export type OrderDiscountEffectType =
+  (typeof ORDER_DISCOUNT_EFFECT_TYPE)[keyof typeof ORDER_DISCOUNT_EFFECT_TYPE];
+
+export const ORDER_DISCOUNT_APPLICATION_BASIS = {
+  PER_ELIGIBLE_UNIT: 'PER_ELIGIBLE_UNIT',
+  ONCE_PER_ELIGIBLE_LINE: 'ONCE_PER_ELIGIBLE_LINE',
+  ONCE_PER_ORDER: 'ONCE_PER_ORDER',
+} as const;
+
+export type OrderDiscountApplicationBasis =
+  (typeof ORDER_DISCOUNT_APPLICATION_BASIS)[keyof typeof ORDER_DISCOUNT_APPLICATION_BASIS];
+
+export const ORDER_PROMOTION_STACKING_MODE = {
+  EXCLUSIVE: 'EXCLUSIVE',
+  EXCLUSIVE_IN_GROUP: 'EXCLUSIVE_IN_GROUP',
+  COMBINABLE: 'COMBINABLE',
+} as const;
+
+export type OrderPromotionStackingMode =
+  (typeof ORDER_PROMOTION_STACKING_MODE)[keyof typeof ORDER_PROMOTION_STACKING_MODE];

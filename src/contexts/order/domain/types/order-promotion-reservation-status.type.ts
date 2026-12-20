@@ -1,0 +1,9 @@
+export const ORDER_PROMOTION_RESERVATION_STATUS = {
+  NONE: 'NONE',
+  RESERVED: 'RESERVED',
+  REDEEMED: 'REDEEMED',
+  RELEASED: 'RELEASED',
+} as const;
+
+export type OrderPromotionReservationStatus =
+  (typeof ORDER_PROMOTION_RESERVATION_STATUS)[keyof typeof ORDER_PROMOTION_RESERVATION_STATUS];
