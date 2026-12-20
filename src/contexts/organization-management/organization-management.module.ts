@@ -236,52 +236,52 @@ import { OrganizationsController } from './presentation/http/controllers/organiz
     // Authorization Ports
     {
       provide: ORGANIZATION_READ_AUTHORIZATION_PORT,
-      useClass: AccessControlOrganizationReadAuthorizationAdapter,
+      useExisting: AccessControlOrganizationReadAuthorizationAdapter,
     },
     {
       provide: ORGANIZATION_UPDATE_AUTHORIZATION_PORT,
-      useClass: AccessControlOrganizationUpdateAuthorizationAdapter,
+      useExisting: AccessControlOrganizationUpdateAuthorizationAdapter,
     },
     {
       provide: BRANCH_CREATION_AUTHORIZATION_PORT,
-      useClass: AccessControlBranchCreationAuthorizationAdapter,
+      useExisting: AccessControlBranchCreationAuthorizationAdapter,
     },
     {
       provide: BRANCH_UPDATE_AUTHORIZATION_PORT,
-      useClass: AccessControlBranchUpdateAuthorizationAdapter,
+      useExisting: AccessControlBranchUpdateAuthorizationAdapter,
     },
     {
       provide: BRANCH_READ_AUTHORIZATION_PORT,
-      useClass: AccessControlBranchReadAuthorizationAdapter,
+      useExisting: AccessControlBranchReadAuthorizationAdapter,
     },
     {
       provide: BRANCH_STATUS_AUTHORIZATION_PORT,
-      useClass: AccessControlBranchStatusAuthorizationAdapter,
+      useExisting: AccessControlBranchStatusAuthorizationAdapter,
     },
     {
       provide: ORGANIZATION_MEMBER_ADDITION_AUTHORIZATION_PORT,
-      useClass: AccessControlOrganizationMemberAdditionAuthorizationAdapter,
+      useExisting: AccessControlOrganizationMemberAdditionAuthorizationAdapter,
     },
     {
       provide: ORGANIZATION_MEMBER_MANAGEMENT_AUTHORIZATION_PORT,
-      useClass:
+      useExisting:
         AccessControlOrganizationMemberManagementAuthorizationAdapter,
     },
     {
       provide: BRANCH_MEMBER_ADDITION_AUTHORIZATION_PORT,
-      useClass: AccessControlBranchMemberAdditionAuthorizationAdapter,
+      useExisting: AccessControlBranchMemberAdditionAuthorizationAdapter,
     },
     {
       provide: BRANCH_MEMBER_MANAGEMENT_AUTHORIZATION_PORT,
-      useClass: AccessControlBranchMemberManagementAuthorizationAdapter,
+      useExisting: AccessControlBranchMemberManagementAuthorizationAdapter,
     },
     {
       provide: MEMBERSHIP_INVITATION_AUTHORIZATION_PORT,
-      useClass: AccessControlMembershipInvitationAuthorizationAdapter,
+      useExisting: AccessControlMembershipInvitationAuthorizationAdapter,
     },
     {
       provide: ORGANIZATION_BRANCH_LOOKUP,
-      useClass: PrismaOrganizationBranchLookupRepository,
+      useExisting: PrismaOrganizationBranchLookupRepository,
     },
   ],
   exports: [ORGANIZATION_BRANCH_LOOKUP],
