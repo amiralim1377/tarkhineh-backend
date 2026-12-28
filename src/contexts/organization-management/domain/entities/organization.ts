@@ -17,7 +17,6 @@ const MAX_ORGANIZATION_NAME_LENGTH = 200;
 
 // Input required to create a new organization.
 export interface CreateOrganizationInput {
-  readonly id?: string;
   readonly name: string;
   readonly slug: string;
   readonly ownerUserId: string;
@@ -54,17 +53,7 @@ export class Organization extends Entity<UniqueId> {
   static create(input: CreateOrganizationInput): Organization {
     const organizationName = this.validateAndNormalizeName(input.name);
     const ownerUserId = this.validateAndNormalizeOwnerUserId(input.ownerUserId);
-
-    const id = input.id?.trim();
-
-    if (input.id !== undefined && !id) {
-      throw new InvalidOrganizationDataError(
-        ORGANIZATION_MANAGEMENT_ERROR_CODE.ORGANIZATION.ID_REQUIRED,
-        'Organization ID is required.',
-      );
-    }
-
-    const organizationId = new UniqueId(id);
+    const organizationId = new UniqueId();
     const organizationSlug = OrganizationSlug.create(input.slug);
     const now = new Date();
 
