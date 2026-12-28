@@ -21,7 +21,7 @@ import { AcceptMembershipInvitationCommand } from '../../../application/commands
 import { AcceptMembershipInvitationResponseDto } from '../dto/accept-membership-invitation-response.dto.js';
 import { AcceptMembershipInvitationDto } from '../dto/accept-membership-invitation.dto.js';
 
-@ApiTags('Organization Members')
+@ApiTags('Membership Invitations')
 @Auth(AuthType.Bearer, AuthType.Cookie)
 @ApiBearerAuth()
 @Controller('membership-invitations')
@@ -50,7 +50,8 @@ export class MembershipInvitationsController {
     description: 'The invitation email does not match the authenticated user.',
   })
   @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'Membership invitation, organization, branch, or user was not found.',
+    description:
+      'Membership invitation, organization, branch, or user was not found.',
   })
   @ApiProblemResponse(HttpStatus.CONFLICT, {
     description:

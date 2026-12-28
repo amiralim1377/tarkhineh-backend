@@ -70,6 +70,151 @@ export class OrganizationMembersController {
     private readonly queryBus: QueryBus,
   ) {}
 
+  @Get('invitations')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List Membership Invitations',
+    description:
+      'Retrieves a paginated list of membership invitations for the organization.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiOkResponse({
+    description: 'Membership invitations retrieved successfully.',
+    type: GetMembershipInvitationsResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The query parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description: 'The actor is not authorized to view membership invitations.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The Organization was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getMembershipInvitations(
+    @Param('organizationId') organizationId: string,
+    @Query() query: GetMembershipInvitationsQueryDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetMembershipInvitationsResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetMembershipInvitationsQuery({
+        actorUserId: principal.userId,
+        organizationId,
+        ...(query.branchId === undefined ? {} : { branchId: query.branchId }),
+        ...(query.scope === undefined ? {} : { scope: query.scope }),
+        ...(query.status === undefined ? {} : { status: query.status }),
+        page: query.page,
+        pageSize: query.pageSize,
+      }),
+    );
+
+    return GetMembershipInvitationsResponseDto.from(result);
+  }
+
+  @Get()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List Organization Members',
+    description:
+      'Retrieves a paginated list of memberships belonging to the organization.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiOkResponse({
+    description: 'Organization members retrieved successfully.',
+    type: GetOrganizationMembersResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The query parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description: 'The actor is not authorized to view organization members.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The Organization was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getOrganizationMembers(
+    @Param('organizationId') organizationId: string,
+    @Query() query: GetOrganizationMembersQueryDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetOrganizationMembersResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetOrganizationMembersQuery({
+        actorUserId: principal.userId,
+        organizationId,
+        ...(query.status === undefined ? {} : { status: query.status }),
+        ...(query.search === undefined ? {} : { search: query.search }),
+        page: query.page,
+        pageSize: query.pageSize,
+      }),
+    );
+
+    return GetOrganizationMembersResponseDto.from(result);
+  }
+
+  @Get(':membershipId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get Organization Member By ID',
+    description: 'Retrieves details of a specific organization membership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'membershipId',
+    description: 'The Organization Membership identifier.',
+  })
+  @ApiOkResponse({
+    description: 'Organization member retrieved successfully.',
+    type: GetOrganizationMemberByIdResponseDto,
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description: 'The actor is not authorized to view organization members.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The Organization or Organization Membership was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getOrganizationMemberById(
+    @Param('organizationId') organizationId: string,
+    @Param('membershipId') membershipId: string,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetOrganizationMemberByIdResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetOrganizationMemberByIdQuery({
+        actorUserId: principal.userId,
+        organizationId,
+        membershipId,
+      }),
+    );
+
+    return GetOrganizationMemberByIdResponseDto.from(result);
+  }
+
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -173,56 +318,6 @@ export class OrganizationMembersController {
     return CreateMembershipInvitationResponseDto.from(result);
   }
 
-  @Get('invitations')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'List Membership Invitations',
-    description:
-      'Retrieves a paginated list of membership invitations for the organization.',
-  })
-  @ApiParam({
-    name: 'organizationId',
-    description: 'The Organization identifier.',
-  })
-  @ApiOkResponse({
-    description: 'Membership invitations retrieved successfully.',
-    type: GetMembershipInvitationsResponseDto,
-  })
-  @ApiProblemBadRequestResponse({
-    description: 'The query parameters are invalid.',
-  })
-  @ApiProblemUnauthorizedResponse({
-    description: 'Authentication is required.',
-  })
-  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
-    description: 'The actor is not authorized to view membership invitations.',
-  })
-  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'The Organization was not found.',
-  })
-  @ApiProblemServiceUnavailableResponse({
-    description: 'A required dependency is unavailable.',
-  })
-  async getMembershipInvitations(
-    @Param('organizationId') organizationId: string,
-    @Query() query: GetMembershipInvitationsQueryDto,
-    @CurrentUser() principal: AuthenticatedPrincipal,
-  ): Promise<GetMembershipInvitationsResponseDto> {
-    const result = await this.queryBus.execute(
-      new GetMembershipInvitationsQuery({
-        actorUserId: principal.userId,
-        organizationId,
-        ...(query.branchId === undefined ? {} : { branchId: query.branchId }),
-        ...(query.scope === undefined ? {} : { scope: query.scope }),
-        ...(query.status === undefined ? {} : { status: query.status }),
-        page: query.page,
-        pageSize: query.pageSize,
-      }),
-    );
-
-    return GetMembershipInvitationsResponseDto.from(result);
-  }
-
   @Patch('invitations/:invitationId/revoke')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -272,101 +367,6 @@ export class OrganizationMembersController {
     );
 
     return CreateMembershipInvitationResponseDto.from(result);
-  }
-
-  @Get()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'List Organization Members',
-    description:
-      'Retrieves a paginated list of memberships belonging to the organization.',
-  })
-  @ApiParam({
-    name: 'organizationId',
-    description: 'The Organization identifier.',
-  })
-  @ApiOkResponse({
-    description: 'Organization members retrieved successfully.',
-    type: GetOrganizationMembersResponseDto,
-  })
-  @ApiProblemBadRequestResponse({
-    description: 'The query parameters are invalid.',
-  })
-  @ApiProblemUnauthorizedResponse({
-    description: 'Authentication is required.',
-  })
-  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
-    description: 'The actor is not authorized to view organization members.',
-  })
-  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'The Organization was not found.',
-  })
-  @ApiProblemServiceUnavailableResponse({
-    description: 'A required dependency is unavailable.',
-  })
-  async getOrganizationMembers(
-    @Param('organizationId') organizationId: string,
-    @Query() query: GetOrganizationMembersQueryDto,
-    @CurrentUser() principal: AuthenticatedPrincipal,
-  ): Promise<GetOrganizationMembersResponseDto> {
-    const result = await this.queryBus.execute(
-      new GetOrganizationMembersQuery({
-        actorUserId: principal.userId,
-        organizationId,
-        ...(query.status === undefined ? {} : { status: query.status }),
-        ...(query.search === undefined ? {} : { search: query.search }),
-        page: query.page,
-        pageSize: query.pageSize,
-      }),
-    );
-
-    return GetOrganizationMembersResponseDto.from(result);
-  }
-
-  @Get(':membershipId')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Get Organization Member By ID',
-    description: 'Retrieves details of a specific organization membership.',
-  })
-  @ApiParam({
-    name: 'organizationId',
-    description: 'The Organization identifier.',
-  })
-  @ApiParam({
-    name: 'membershipId',
-    description: 'The Organization Membership identifier.',
-  })
-  @ApiOkResponse({
-    description: 'Organization member retrieved successfully.',
-    type: GetOrganizationMemberByIdResponseDto,
-  })
-  @ApiProblemUnauthorizedResponse({
-    description: 'Authentication is required.',
-  })
-  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
-    description: 'The actor is not authorized to view organization members.',
-  })
-  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'The Organization or Organization Membership was not found.',
-  })
-  @ApiProblemServiceUnavailableResponse({
-    description: 'A required dependency is unavailable.',
-  })
-  async getOrganizationMemberById(
-    @Param('organizationId') organizationId: string,
-    @Param('membershipId') membershipId: string,
-    @CurrentUser() principal: AuthenticatedPrincipal,
-  ): Promise<GetOrganizationMemberByIdResponseDto> {
-    const result = await this.queryBus.execute(
-      new GetOrganizationMemberByIdQuery({
-        actorUserId: principal.userId,
-        organizationId,
-        membershipId,
-      }),
-    );
-
-    return GetOrganizationMemberByIdResponseDto.from(result);
   }
 
   @Patch(':membershipId/activate')
@@ -426,8 +426,7 @@ export class OrganizationMembersController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Suspend an Organization Member',
-    description:
-      'Suspends an active non-owner organization membership.',
+    description: 'Suspends an active non-owner organization membership.',
   })
   @ApiParam({
     name: 'organizationId',
@@ -478,8 +477,7 @@ export class OrganizationMembersController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Remove an Organization Member',
-    description:
-      'Logically removes a non-owner organization membership.',
+    description: 'Logically removes a non-owner organization membership.',
   })
   @ApiParam({
     name: 'organizationId',
@@ -497,8 +495,7 @@ export class OrganizationMembersController {
     description: 'Authentication is required.',
   })
   @ApiProblemResponse(HttpStatus.FORBIDDEN, {
-    description:
-      'The actor is not authorized to remove organization members.',
+    description: 'The actor is not authorized to remove organization members.',
   })
   @ApiProblemResponse(HttpStatus.NOT_FOUND, {
     description: 'The Organization or Organization Membership was not found.',

@@ -60,7 +60,7 @@ import { SetBranchWorkingHoursDto } from '../dto/set-branch-working-hours.dto.js
 import { UpdateBranchResponseDto } from '../dto/update-branch-response.dto.js';
 import { UpdateBranchDto } from '../dto/update-branch.dto.js';
 
-@ApiTags('Organization Management')
+@ApiTags('Organization Branches')
 @Auth(AuthType.Bearer, AuthType.Cookie)
 @ApiBearerAuth()
 @Controller('organizations/:organizationId/branches')
@@ -69,74 +69,6 @@ export class OrganizationBranchesController {
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
   ) {}
-
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({
-    summary: 'Create a Branch',
-    description:
-      'Creates a new Branch within the specified Organization after validating the actor authorization.',
-  })
-  @ApiParam({
-    name: 'organizationId',
-    description: 'The Organization identifier.',
-  })
-  @ApiBody({
-    type: CreateBranchDto,
-  })
-  @ApiCreatedResponse({
-    description: 'Branch created successfully.',
-    type: CreateBranchResponseDto,
-  })
-  @ApiProblemBadRequestResponse({
-    description: 'The request body is invalid.',
-  })
-  @ApiProblemUnauthorizedResponse({
-    description: 'Authentication is required.',
-  })
-  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
-    description:
-      'The authenticated actor is not authorized to create a Branch.',
-  })
-  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'The specified Organization was not found.',
-  })
-  @ApiProblemResponse(HttpStatus.CONFLICT, {
-    description:
-      'The Organization is suspended or a Branch with the supplied slug already exists.',
-  })
-  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
-    description: 'The Branch data violates a domain business rule.',
-  })
-  @ApiProblemServiceUnavailableResponse({
-    description: 'A required dependency is unavailable.',
-  })
-  async createBranch(
-    @Param('organizationId') organizationId: string,
-    @Body() body: CreateBranchDto,
-    @CurrentUser() principal: AuthenticatedPrincipal,
-  ): Promise<CreateBranchResponseDto> {
-    const result = await this.commandBus.execute(
-      new CreateBranchCommand(principal.userId, {
-        organizationId,
-        nameFa: body.nameFa,
-        nameEn: body.nameEn,
-        slug: body.slug,
-        phoneNumber: body.phoneNumber,
-        addressFa: body.addressFa,
-        addressEn: body.addressEn,
-        cityFa: body.cityFa,
-        cityEn: body.cityEn,
-        postalCode: body.postalCode,
-        countryCode: body.countryCode,
-        latitude: body.latitude,
-        longitude: body.longitude,
-        timeZoneId: body.timeZoneId,
-      }),
-    );
-
-    return CreateBranchResponseDto.from(result);
-  }
 
   @Get()
   @HttpCode(HttpStatus.OK)
@@ -232,6 +164,182 @@ export class OrganizationBranchesController {
     );
 
     return GetBranchByIdResponseDto.from(result);
+  }
+
+  @Get(':branchId/members')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List Branch Members',
+    description:
+      'Retrieves a paginated list of branch memberships for the specified branch.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiOkResponse({
+    description: 'Branch members retrieved successfully.',
+    type: GetBranchMembersResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The query parameters are invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description: 'The actor is not authorized to view branch members.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The Organization or Branch was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getBranchMembers(
+    @Param('organizationId') organizationId: string,
+    @Param('branchId') branchId: string,
+    @Query() query: GetBranchMembersQueryDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetBranchMembersResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetBranchMembersQuery({
+        actorUserId: principal.userId,
+        organizationId,
+        branchId,
+        ...(query.status === undefined ? {} : { status: query.status }),
+        ...(query.search === undefined ? {} : { search: query.search }),
+        page: query.page,
+        pageSize: query.pageSize,
+      }),
+    );
+
+    return GetBranchMembersResponseDto.from(result);
+  }
+
+  @Get(':branchId/members/:membershipId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get Branch Member By ID',
+    description: 'Retrieves details of a specific branch membership.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiParam({
+    name: 'branchId',
+    description: 'The Branch identifier.',
+  })
+  @ApiParam({
+    name: 'membershipId',
+    description: 'The Branch Membership identifier.',
+  })
+  @ApiOkResponse({
+    description: 'Branch member retrieved successfully.',
+    type: GetBranchMemberByIdResponseDto,
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description: 'The actor is not authorized to view branch members.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description:
+      'The Organization, Branch, or Branch Membership was not found.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async getBranchMemberById(
+    @Param('organizationId') organizationId: string,
+    @Param('branchId') branchId: string,
+    @Param('membershipId') membershipId: string,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<GetBranchMemberByIdResponseDto> {
+    const result = await this.queryBus.execute(
+      new GetBranchMemberByIdQuery({
+        actorUserId: principal.userId,
+        organizationId,
+        branchId,
+        membershipId,
+      }),
+    );
+
+    return GetBranchMemberByIdResponseDto.from(result);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Create a Branch',
+    description:
+      'Creates a new Branch within the specified Organization after validating the actor authorization.',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
+  @ApiBody({
+    type: CreateBranchDto,
+  })
+  @ApiCreatedResponse({
+    description: 'Branch created successfully.',
+    type: CreateBranchResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request body is invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description:
+      'The authenticated actor is not authorized to create a Branch.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'The specified Organization was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.CONFLICT, {
+    description:
+      'The Organization is suspended or a Branch with the supplied slug already exists.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The Branch data violates a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async createBranch(
+    @Param('organizationId') organizationId: string,
+    @Body() body: CreateBranchDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<CreateBranchResponseDto> {
+    const result = await this.commandBus.execute(
+      new CreateBranchCommand(principal.userId, {
+        organizationId,
+        nameFa: body.nameFa,
+        nameEn: body.nameEn,
+        slug: body.slug,
+        phoneNumber: body.phoneNumber,
+        addressFa: body.addressFa,
+        addressEn: body.addressEn,
+        cityFa: body.cityFa,
+        cityEn: body.cityEn,
+        postalCode: body.postalCode,
+        countryCode: body.countryCode,
+        latitude: body.latitude,
+        longitude: body.longitude,
+        timeZoneId: body.timeZoneId,
+      }),
+    );
+
+    return CreateBranchResponseDto.from(result);
   }
 
   @Patch(':branchId')
@@ -546,113 +654,6 @@ export class OrganizationBranchesController {
     return AddBranchMemberResponseDto.from(result);
   }
 
-  @Get(':branchId/members')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'List Branch Members',
-    description:
-      'Retrieves a paginated list of branch memberships for the specified branch.',
-  })
-  @ApiParam({
-    name: 'organizationId',
-    description: 'The Organization identifier.',
-  })
-  @ApiParam({
-    name: 'branchId',
-    description: 'The Branch identifier.',
-  })
-  @ApiOkResponse({
-    description: 'Branch members retrieved successfully.',
-    type: GetBranchMembersResponseDto,
-  })
-  @ApiProblemBadRequestResponse({
-    description: 'The query parameters are invalid.',
-  })
-  @ApiProblemUnauthorizedResponse({
-    description: 'Authentication is required.',
-  })
-  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
-    description: 'The actor is not authorized to view branch members.',
-  })
-  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'The Organization or Branch was not found.',
-  })
-  @ApiProblemServiceUnavailableResponse({
-    description: 'A required dependency is unavailable.',
-  })
-  async getBranchMembers(
-    @Param('organizationId') organizationId: string,
-    @Param('branchId') branchId: string,
-    @Query() query: GetBranchMembersQueryDto,
-    @CurrentUser() principal: AuthenticatedPrincipal,
-  ): Promise<GetBranchMembersResponseDto> {
-    const result = await this.queryBus.execute(
-      new GetBranchMembersQuery({
-        actorUserId: principal.userId,
-        organizationId,
-        branchId,
-        ...(query.status === undefined ? {} : { status: query.status }),
-        ...(query.search === undefined ? {} : { search: query.search }),
-        page: query.page,
-        pageSize: query.pageSize,
-      }),
-    );
-
-    return GetBranchMembersResponseDto.from(result);
-  }
-
-  @Get(':branchId/members/:membershipId')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Get Branch Member By ID',
-    description: 'Retrieves details of a specific branch membership.',
-  })
-  @ApiParam({
-    name: 'organizationId',
-    description: 'The Organization identifier.',
-  })
-  @ApiParam({
-    name: 'branchId',
-    description: 'The Branch identifier.',
-  })
-  @ApiParam({
-    name: 'membershipId',
-    description: 'The Branch Membership identifier.',
-  })
-  @ApiOkResponse({
-    description: 'Branch member retrieved successfully.',
-    type: GetBranchMemberByIdResponseDto,
-  })
-  @ApiProblemUnauthorizedResponse({
-    description: 'Authentication is required.',
-  })
-  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
-    description: 'The actor is not authorized to view branch members.',
-  })
-  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'The Organization, Branch, or Branch Membership was not found.',
-  })
-  @ApiProblemServiceUnavailableResponse({
-    description: 'A required dependency is unavailable.',
-  })
-  async getBranchMemberById(
-    @Param('organizationId') organizationId: string,
-    @Param('branchId') branchId: string,
-    @Param('membershipId') membershipId: string,
-    @CurrentUser() principal: AuthenticatedPrincipal,
-  ): Promise<GetBranchMemberByIdResponseDto> {
-    const result = await this.queryBus.execute(
-      new GetBranchMemberByIdQuery({
-        actorUserId: principal.userId,
-        organizationId,
-        branchId,
-        membershipId,
-      }),
-    );
-
-    return GetBranchMemberByIdResponseDto.from(result);
-  }
-
   @Patch(':branchId/members/:membershipId/activate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -660,9 +661,15 @@ export class OrganizationBranchesController {
     description:
       'Activates an invited or suspended branch membership when the organization, branch, and parent organization membership are active.',
   })
-  @ApiParam({ name: 'organizationId', description: 'The Organization identifier.' })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
   @ApiParam({ name: 'branchId', description: 'The Branch identifier.' })
-  @ApiParam({ name: 'membershipId', description: 'The Branch Membership identifier.' })
+  @ApiParam({
+    name: 'membershipId',
+    description: 'The Branch Membership identifier.',
+  })
   @ApiOkResponse({
     description: 'Branch membership activated successfully.',
     type: AddBranchMemberResponseDto,
@@ -674,7 +681,8 @@ export class OrganizationBranchesController {
     description: 'The actor is not authorized to update branch memberships.',
   })
   @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'The Organization, Branch, or Branch Membership was not found.',
+    description:
+      'The Organization, Branch, or Branch Membership was not found.',
   })
   @ApiProblemResponse(HttpStatus.CONFLICT, {
     description:
@@ -707,9 +715,15 @@ export class OrganizationBranchesController {
     summary: 'Suspend a Branch Member',
     description: 'Suspends an active branch membership.',
   })
-  @ApiParam({ name: 'organizationId', description: 'The Organization identifier.' })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
   @ApiParam({ name: 'branchId', description: 'The Branch identifier.' })
-  @ApiParam({ name: 'membershipId', description: 'The Branch Membership identifier.' })
+  @ApiParam({
+    name: 'membershipId',
+    description: 'The Branch Membership identifier.',
+  })
   @ApiOkResponse({
     description: 'Branch membership suspended successfully.',
     type: AddBranchMemberResponseDto,
@@ -721,7 +735,8 @@ export class OrganizationBranchesController {
     description: 'The actor is not authorized to update branch memberships.',
   })
   @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'The Organization, Branch, or Branch Membership was not found.',
+    description:
+      'The Organization, Branch, or Branch Membership was not found.',
   })
   @ApiProblemResponse(HttpStatus.CONFLICT, {
     description:
@@ -754,9 +769,15 @@ export class OrganizationBranchesController {
     summary: 'Remove a Branch Member',
     description: 'Logically removes a branch membership.',
   })
-  @ApiParam({ name: 'organizationId', description: 'The Organization identifier.' })
+  @ApiParam({
+    name: 'organizationId',
+    description: 'The Organization identifier.',
+  })
   @ApiParam({ name: 'branchId', description: 'The Branch identifier.' })
-  @ApiParam({ name: 'membershipId', description: 'The Branch Membership identifier.' })
+  @ApiParam({
+    name: 'membershipId',
+    description: 'The Branch Membership identifier.',
+  })
   @ApiOkResponse({
     description: 'Branch membership removed successfully.',
     type: AddBranchMemberResponseDto,
@@ -768,7 +789,8 @@ export class OrganizationBranchesController {
     description: 'The actor is not authorized to remove branch memberships.',
   })
   @ApiProblemResponse(HttpStatus.NOT_FOUND, {
-    description: 'The Organization, Branch, or Branch Membership was not found.',
+    description:
+      'The Organization, Branch, or Branch Membership was not found.',
   })
   @ApiProblemResponse(HttpStatus.CONFLICT, {
     description: 'The Organization is suspended.',
