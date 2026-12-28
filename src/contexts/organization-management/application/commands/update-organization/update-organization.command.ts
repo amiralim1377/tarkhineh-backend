@@ -1,11 +1,11 @@
 import { Command } from '@nestjs/cqrs';
 
-export interface UpdateOrganizationResult {
-  readonly organizationId: string;
-}
-
 export interface UpdateOrganizationCommandInput {
   readonly name: string;
+}
+
+export interface UpdateOrganizationResult {
+  readonly organizationId: string;
 }
 
 export class UpdateOrganizationCommand extends Command<UpdateOrganizationResult> {
