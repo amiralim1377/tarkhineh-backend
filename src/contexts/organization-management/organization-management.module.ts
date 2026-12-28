@@ -158,6 +158,21 @@ import { OrganizationsController } from './presentation/http/controllers/organiz
     PrismaBranchMemberAdditionUnitOfWork,
     PrismaOrganizationOwnershipUnitOfWork,
     PrismaMembershipInvitationAcceptanceUnitOfWork,
+    // Authorization Adapters
+    AccessControlOrganizationReadAuthorizationAdapter,
+    AccessControlOrganizationUpdateAuthorizationAdapter,
+    AccessControlBranchCreationAuthorizationAdapter,
+    AccessControlBranchUpdateAuthorizationAdapter,
+    AccessControlBranchReadAuthorizationAdapter,
+    AccessControlBranchStatusAuthorizationAdapter,
+    AccessControlOrganizationMemberAdditionAuthorizationAdapter,
+    AccessControlOrganizationMemberManagementAuthorizationAdapter,
+    AccessControlBranchMemberAdditionAuthorizationAdapter,
+    AccessControlBranchMemberManagementAuthorizationAdapter,
+    AccessControlMembershipInvitationAuthorizationAdapter,
+
+    // Cross-context Adapters
+    PrismaOrganizationBranchLookupRepository,
     // Persistence & Read Ports
     {
       provide: ORGANIZATION_REPOSITORY,
