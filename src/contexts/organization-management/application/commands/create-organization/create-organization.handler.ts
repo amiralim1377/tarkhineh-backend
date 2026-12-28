@@ -21,9 +21,10 @@ import {
 } from './create-organization.command.js';
 
 @CommandHandler(CreateOrganizationCommand)
-export class CreateOrganizationHandler
-  implements ICommandHandler<CreateOrganizationCommand, CreateOrganizationResult>
-{
+export class CreateOrganizationHandler implements ICommandHandler<
+  CreateOrganizationCommand,
+  CreateOrganizationResult
+> {
   constructor(
     @Inject(ORGANIZATION_OWNERSHIP_UNIT_OF_WORK)
     private readonly unitOfWork: OrganizationOwnershipUnitOfWork,
@@ -77,7 +78,7 @@ export class CreateOrganizationHandler
 
       await context.organizationMembershipRepository.save(ownerMembership);
 
-      await context.assignOwnerRole({
+      await context.assignOrganizationOwnerRole({
         organizationId: organization.id,
         organizationMembershipId: ownerMembership.id,
         assignedByUserId: actorUserId,

@@ -9,13 +9,13 @@ export interface OrganizationOwnershipUnitOfWorkContext {
   readonly organizationRepository: OrganizationRepository;
   readonly organizationMembershipRepository: OrganizationMembershipPort;
 
-  assignOwnerRole(input: {
+  assignOrganizationOwnerRole(input: {
     readonly organizationId: string;
     readonly organizationMembershipId: string;
     readonly assignedByUserId: string;
   }): Promise<void>;
 
-  transferOwnerRole(input: {
+  transferOrganizationOwnerRole(input: {
     readonly organizationId: string;
     readonly previousOwnerMembershipId: string;
     readonly newOwnerMembershipId: string;
