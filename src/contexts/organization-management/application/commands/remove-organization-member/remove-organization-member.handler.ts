@@ -17,20 +17,17 @@ import {
 import {
   ORGANIZATION_REPOSITORY,
   type OrganizationRepository,
-} from '../../ports/organization.repository.js';
+} from '../../ports/organization-repository.port.js';
 import {
   RemoveOrganizationMemberCommand,
   type RemoveOrganizationMemberResult,
 } from './remove-organization-member.command.js';
 
 @CommandHandler(RemoveOrganizationMemberCommand)
-export class RemoveOrganizationMemberHandler
-  implements
-    ICommandHandler<
-      RemoveOrganizationMemberCommand,
-      RemoveOrganizationMemberResult
-    >
-{
+export class RemoveOrganizationMemberHandler implements ICommandHandler<
+  RemoveOrganizationMemberCommand,
+  RemoveOrganizationMemberResult
+> {
   constructor(
     @Inject(ORGANIZATION_MEMBERSHIP_PORT)
     private readonly membershipRepository: OrganizationMembershipPort,
@@ -78,7 +75,10 @@ export class RemoveOrganizationMemberHandler
     );
 
     if (!membership) {
-      throw new OrganizationMembershipNotFoundError(organizationId, membershipId);
+      throw new OrganizationMembershipNotFoundError(
+        organizationId,
+        membershipId,
+      );
     }
 
     if (organization.isOwnedBy(membership.userId)) {

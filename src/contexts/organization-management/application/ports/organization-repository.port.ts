@@ -1,6 +1,8 @@
 import type { Organization } from '../../domain/entities/organization.js';
 
-export const ORGANIZATION_REPOSITORY = Symbol('ORGANIZATION_REPOSITORY');
+export const ORGANIZATION_REPOSITORY_PORT = Symbol(
+  'ORGANIZATION_REPOSITORY_PORT',
+);
 
 export interface OrganizationRepository {
   existsBySlug(slug: string): Promise<boolean>;

@@ -1,4 +1,4 @@
-import type { OrganizationRepository } from './organization.repository.js';
+import type { OrganizationRepository } from './organization-repository.port.js';
 import type { OrganizationMembershipPort } from './organization-membership.port.js';
 
 export const ORGANIZATION_OWNERSHIP_UNIT_OF_WORK = Symbol(

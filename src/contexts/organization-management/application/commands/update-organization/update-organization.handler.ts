@@ -11,16 +11,17 @@ import {
 import {
   ORGANIZATION_REPOSITORY,
   type OrganizationRepository,
-} from '../../ports/organization.repository.js';
+} from '../../ports/organization-repository.port.js';
 import {
   UpdateOrganizationCommand,
   type UpdateOrganizationResult,
 } from './update-organization.command.js';
 
 @CommandHandler(UpdateOrganizationCommand)
-export class UpdateOrganizationHandler
-  implements ICommandHandler<UpdateOrganizationCommand, UpdateOrganizationResult>
-{
+export class UpdateOrganizationHandler implements ICommandHandler<
+  UpdateOrganizationCommand,
+  UpdateOrganizationResult
+> {
   constructor(
     @Inject(ORGANIZATION_REPOSITORY)
     private readonly organizationRepository: OrganizationRepository,

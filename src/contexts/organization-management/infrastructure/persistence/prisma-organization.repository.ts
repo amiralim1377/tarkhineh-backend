@@ -1,23 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma } from '../../../../generated/prisma/client.js';
+import type { Prisma } from '../../../../generated/prisma/client.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import { OrganizationSlugAlreadyExistsError } from '../../application/errors/organization-slug-already-exists.error.js';
-import type { OrganizationRepository } from '../../application/ports/organization.repository.js';
 import { Organization } from '../../domain/entities/organization.js';
+import {
+  OrganizationPersistenceMapper,
+  organizationPersistenceSelect,
+} from './mappers/organization.persistence-mapper.js';
 import { isPrismaUniqueConstraintForFields } from './prisma-unique-constraint.util.js';
+import { OrganizationRepository } from '../../application/ports/organization-repository.port.js';
 
 type OrganizationPrismaClient = Pick<Prisma.TransactionClient, 'organization'>;
-
-const organizationSelect = {
-  id: true,
-  name: true,
-  slug: true,
-  ownerUserId: true,
-  status: true,
-  createdAt: true,
-  updatedAt: true,
-} satisfies Prisma.OrganizationSelect;
 
 @Injectable()
 export class PrismaOrganizationRepository implements OrganizationRepository {
@@ -29,12 +23,8 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
   async existsBySlug(slug: string): Promise<boolean> {
     try {
       const organization = await this.prisma.organization.findUnique({
-        where: {
-          slug,
-        },
-        select: {
-          id: true,
-        },
+        where: { slug },
+        select: { id: true },
       });
 
       return organization !== null;
@@ -46,18 +36,10 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
   async save(organization: Organization): Promise<void> {
     try {
       await this.prisma.organization.create({
-        data: {
-          id: organization.id,
-          name: organization.name,
-          slug: organization.slug,
-          ownerUserId: organization.ownerUserId,
-          status: organization.status,
-          createdAt: organization.createdAt,
-          updatedAt: organization.updatedAt,
-        },
+        data: OrganizationPersistenceMapper.toCreateInput(organization),
       });
     } catch (error: unknown) {
-      if (this.isOrganizationSlugUniqueConstraintError(error)) {
+      if (isPrismaUniqueConstraintForFields(error, ['slug'])) {
         throw new OrganizationSlugAlreadyExistsError(organization.slug);
       }
 
@@ -66,22 +48,18 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
   }
 
   async findById(organizationId: string): Promise<Organization | null> {
-    const persistedOrganization = await this.prisma.organization
+    const record = await this.prisma.organization
       .findUnique({
-        where: {
-          id: organizationId,
-        },
-        select: organizationSelect,
+        where: { id: organizationId },
+        select: organizationPersistenceSelect,
       })
       .catch((error: unknown) => {
         throw normalizePrismaError(error);
       });
 
-    if (persistedOrganization === null) {
-      return null;
-    }
-
-    return Organization.reconstitute(persistedOrganization);
+    return record === null
+      ? null
+      : OrganizationPersistenceMapper.toDomain(record);
   }
 
   async update(organization: Organization): Promise<void> {
@@ -90,19 +68,10 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
         where: {
           id: organization.id,
         },
-        data: {
-          name: organization.name,
-          ownerUserId: organization.ownerUserId,
-          status: organization.status,
-          updatedAt: organization.updatedAt,
-        },
+        data: OrganizationPersistenceMapper.toUpdateInput(organization),
       });
     } catch (error: unknown) {
       throw normalizePrismaError(error);
     }
-  }
-
-  private isOrganizationSlugUniqueConstraintError(error: unknown): boolean {
-    return isPrismaUniqueConstraintForFields(error, ['slug']);
   }
 }

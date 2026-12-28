@@ -10,17 +10,17 @@ import {
 import {
   ORGANIZATION_REPOSITORY,
   type OrganizationRepository,
-} from '../../ports/organization.repository.js';
+} from '../../ports/organization-repository.port.js';
 import {
   ActivateOrganizationCommand,
   type ActivateOrganizationResult,
 } from './activate-organization.command.js';
 
 @CommandHandler(ActivateOrganizationCommand)
-export class ActivateOrganizationHandler
-  implements
-    ICommandHandler<ActivateOrganizationCommand, ActivateOrganizationResult>
-{
+export class ActivateOrganizationHandler implements ICommandHandler<
+  ActivateOrganizationCommand,
+  ActivateOrganizationResult
+> {
   constructor(
     @Inject(ORGANIZATION_REPOSITORY)
     private readonly organizationRepository: OrganizationRepository,

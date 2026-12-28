@@ -4,7 +4,7 @@ import { OrganizationActorRequiredError } from '../../errors/organization-actor-
 import { OrganizationNotFoundError } from '../../errors/organization-not-found.error.js';
 import { OrganizationUpdateForbiddenError } from '../../errors/organization-update-forbidden.error.js';
 import type { OrganizationUpdateAuthorizationPort } from '../../ports/organization-update-authorization.port.js';
-import type { OrganizationRepository } from '../../ports/organization.repository.js';
+import type { OrganizationRepository } from '../../ports/organization-repository.port.js';
 import { SuspendOrganizationCommand } from './suspend-organization.command.js';
 import { SuspendOrganizationHandler } from './suspend-organization.handler.js';
 
@@ -36,7 +36,9 @@ describe('SuspendOrganizationHandler', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    organizationUpdateAuthorization.canUpdateOrganization.mockResolvedValue(true);
+    organizationUpdateAuthorization.canUpdateOrganization.mockResolvedValue(
+      true,
+    );
     organizationRepository.update.mockResolvedValue(undefined);
     handler = new SuspendOrganizationHandler(
       organizationRepository as unknown as OrganizationRepository,

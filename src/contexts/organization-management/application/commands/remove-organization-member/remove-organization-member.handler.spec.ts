@@ -13,7 +13,7 @@ import { OrganizationOwnerMembershipProtectedError } from '../../errors/organiza
 import { OrganizationSuspendedError } from '../../errors/organization-suspended.error.js';
 import type { OrganizationMemberManagementAuthorizationPort } from '../../ports/organization-member-management-authorization.port.js';
 import type { OrganizationMembershipPort } from '../../ports/organization-membership.port.js';
-import type { OrganizationRepository } from '../../ports/organization.repository.js';
+import type { OrganizationRepository } from '../../ports/organization-repository.port.js';
 import { RemoveOrganizationMemberCommand } from './remove-organization-member.command.js';
 import { RemoveOrganizationMemberHandler } from './remove-organization-member.handler.js';
 
@@ -39,7 +39,9 @@ describe('RemoveOrganizationMemberHandler', () => {
 
   let handler: RemoveOrganizationMemberHandler;
 
-  function makeOrg(status: 'ACTIVE' | 'SUSPENDED' = ORGANIZATION_STATUS.ACTIVE) {
+  function makeOrg(
+    status: 'ACTIVE' | 'SUSPENDED' = ORGANIZATION_STATUS.ACTIVE,
+  ) {
     return Organization.reconstitute({
       id: 'org-1',
       name: 'Tarkhineh',

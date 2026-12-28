@@ -18,20 +18,17 @@ import {
 import {
   ORGANIZATION_REPOSITORY,
   type OrganizationRepository,
-} from '../../ports/organization.repository.js';
+} from '../../ports/organization-repository.port.js';
 import {
   SuspendOrganizationMemberCommand,
   type SuspendOrganizationMemberResult,
 } from './suspend-organization-member.command.js';
 
 @CommandHandler(SuspendOrganizationMemberCommand)
-export class SuspendOrganizationMemberHandler
-  implements
-    ICommandHandler<
-      SuspendOrganizationMemberCommand,
-      SuspendOrganizationMemberResult
-    >
-{
+export class SuspendOrganizationMemberHandler implements ICommandHandler<
+  SuspendOrganizationMemberCommand,
+  SuspendOrganizationMemberResult
+> {
   constructor(
     @Inject(ORGANIZATION_MEMBERSHIP_PORT)
     private readonly membershipRepository: OrganizationMembershipPort,
@@ -79,7 +76,10 @@ export class SuspendOrganizationMemberHandler
     );
 
     if (!membership) {
-      throw new OrganizationMembershipNotFoundError(organizationId, membershipId);
+      throw new OrganizationMembershipNotFoundError(
+        organizationId,
+        membershipId,
+      );
     }
 
     if (organization.isOwnedBy(membership.userId)) {

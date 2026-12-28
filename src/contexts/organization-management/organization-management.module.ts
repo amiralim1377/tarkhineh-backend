@@ -55,7 +55,7 @@ import { ORGANIZATION_OWNERSHIP_UNIT_OF_WORK } from './application/ports/organiz
 import { ORGANIZATION_READ_AUTHORIZATION_PORT } from './application/ports/organization-read-authorization.port.js';
 import { ORGANIZATION_READ_PORT } from './application/ports/organization-read.port.js';
 import { ORGANIZATION_UPDATE_AUTHORIZATION_PORT } from './application/ports/organization-update-authorization.port.js';
-import { ORGANIZATION_REPOSITORY } from './application/ports/organization.repository.js';
+import { ORGANIZATION_REPOSITORY_PORT } from './application/ports/organization-repository.port.js';
 import { USER_IDENTITY_READER_PORT } from './application/ports/user-identity-reader.port.js';
 import { GetBranchByIdHandler } from './application/queries/get-branch-by-id/get-branch-by-id.handler.js';
 import { GetBranchMemberByIdHandler } from './application/queries/get-branch-member-by-id/get-branch-member-by-id.handler.js';
@@ -175,7 +175,7 @@ import { OrganizationsController } from './presentation/http/controllers/organiz
     PrismaOrganizationBranchLookupRepository,
     // Persistence & Read Ports
     {
-      provide: ORGANIZATION_REPOSITORY,
+      provide: ORGANIZATION_REPOSITORY_PORT,
       useClass: PrismaOrganizationRepository,
     },
     {
@@ -200,9 +200,7 @@ import { OrganizationsController } from './presentation/http/controllers/organiz
     },
     {
       provide: ORGANIZATION_MEMBERSHIP_PORT,
-      useFactory: (prisma: PrismaService) =>
-        new PrismaOrganizationMembershipRepository(prisma),
-      inject: [PrismaService],
+      useClass: PrismaOrganizationMembershipRepository,
     },
     {
       provide: ORGANIZATION_MEMBERSHIP_READ_PORT,
@@ -210,9 +208,7 @@ import { OrganizationsController } from './presentation/http/controllers/organiz
     },
     {
       provide: BRANCH_MEMBERSHIP_PORT,
-      useFactory: (prisma: PrismaService) =>
-        new PrismaBranchMembershipRepository(prisma),
-      inject: [PrismaService],
+      useClass: PrismaBranchMembershipRepository,
     },
     {
       provide: BRANCH_MEMBERSHIP_READ_PORT,
@@ -220,9 +216,7 @@ import { OrganizationsController } from './presentation/http/controllers/organiz
     },
     {
       provide: MEMBERSHIP_INVITATION_PORT,
-      useFactory: (prisma: PrismaService) =>
-        new PrismaMembershipInvitationRepository(prisma),
-      inject: [PrismaService],
+      useClass: PrismaMembershipInvitationRepository,
     },
     {
       provide: MEMBERSHIP_INVITATION_READ_PORT,
