@@ -4,7 +4,7 @@ import type {
   PaginatedResult,
 } from '../../../../../shared/application/pagination/contracts/pagination.contract.js';
 import type { MembershipStatus } from '../../../domain/types/lifecycle-status.js';
-import type { OrganizationMembershipReadModel } from '../organization-membership.read-model.js';
+import type { OrganizationMembershipReadModel } from '../../read-models/organization-membership.read-model.js';
 
 export interface GetOrganizationMembersQueryInput extends OffsetPaginationInput {
   readonly actorUserId: string;

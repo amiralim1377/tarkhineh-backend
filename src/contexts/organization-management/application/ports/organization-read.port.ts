@@ -1,5 +1,5 @@
 import type { OrganizationStatus } from '../../domain/types/lifecycle-status.js';
-import type { OrganizationReadModel } from '../queries/organization.read-model.js';
+import type { OrganizationReadModel } from '../read-models/organization.read-model.js';
 
 export const ORGANIZATION_READ_PORT = Symbol('ORGANIZATION_READ_PORT');
 

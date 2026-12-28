@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { BranchReadModel } from '../../../application/queries/branch.read-model.js';
+import type { BranchReadModel } from '../../../application/read-models/branch.read-model.js';
 import {
   BRANCH_STATUS,
   type BranchStatus,
@@ -21,7 +21,10 @@ export class GetBranchByIdResponseDto {
   @ApiProperty({ example: 'vanak' })
   readonly slug: string;
 
-  @ApiProperty({ enum: Object.values(BRANCH_STATUS), example: BRANCH_STATUS.ACTIVE })
+  @ApiProperty({
+    enum: Object.values(BRANCH_STATUS),
+    example: BRANCH_STATUS.ACTIVE,
+  })
   readonly status: BranchStatus;
 
   @ApiProperty({ example: '+982188888888', nullable: true })
@@ -30,7 +33,10 @@ export class GetBranchByIdResponseDto {
   @ApiProperty({ example: 'تهران، میدان ونک، خیابان ملاصدرا' })
   readonly addressFa: string;
 
-  @ApiProperty({ example: 'Mollasadra Street, Vanak Square, Tehran', nullable: true })
+  @ApiProperty({
+    example: 'Mollasadra Street, Vanak Square, Tehran',
+    nullable: true,
+  })
   readonly addressEn: string | null;
 
   @ApiProperty({ example: 'تهران' })

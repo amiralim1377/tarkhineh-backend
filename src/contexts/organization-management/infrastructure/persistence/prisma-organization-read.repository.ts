@@ -7,7 +7,7 @@ import type {
   OrganizationReadPage,
   OrganizationReadPort,
 } from '../../application/ports/organization-read.port.js';
-import type { OrganizationReadModel } from '../../application/queries/organization.read-model.js';
+import type { OrganizationReadModel } from '../../application/read-models/organization.read-model.js';
 
 type OrganizationReadPrismaClient = Pick<
   Prisma.TransactionClient,
@@ -31,7 +31,9 @@ export class PrismaOrganizationReadRepository implements OrganizationReadPort {
     private readonly prisma: OrganizationReadPrismaClient,
   ) {}
 
-  async findById(organizationId: string): Promise<OrganizationReadModel | null> {
+  async findById(
+    organizationId: string,
+  ): Promise<OrganizationReadModel | null> {
     try {
       return await this.prisma.organization.findUnique({
         where: {

@@ -5,10 +5,9 @@ import type {
 } from '../../../../../shared/application/pagination/contracts/pagination.contract.js';
 import type { MembershipInvitationScope } from '../../../domain/types/membership-invitation-scope.js';
 import type { MembershipInvitationStatus } from '../../../domain/types/membership-invitation-status.js';
-import type { MembershipInvitationReadModel } from '../membership-invitation.read-model.js';
+import type { MembershipInvitationReadModel } from '../../read-models/membership-invitation.read-model.js';
 
-export interface GetMembershipInvitationsQueryInput
-  extends OffsetPaginationInput {
+export interface GetMembershipInvitationsQueryInput extends OffsetPaginationInput {
   readonly actorUserId: string;
   readonly organizationId: string;
   readonly branchId?: string;

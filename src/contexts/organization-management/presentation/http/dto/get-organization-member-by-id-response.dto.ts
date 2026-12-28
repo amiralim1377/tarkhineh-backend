@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { OrganizationMembershipReadModel } from '../../../application/queries/organization-membership.read-model.js';
+import type { OrganizationMembershipReadModel } from '../../../application/read-models/organization-membership.read-model.js';
 import {
   MEMBERSHIP_STATUS,
   type MembershipStatus,

@@ -1,5 +1,5 @@
 import type { MembershipStatus } from '../../domain/types/lifecycle-status.js';
-import type { BranchMembershipReadModel } from '../queries/branch-membership.read-model.js';
+import type { BranchMembershipReadModel } from '../read-models/branch-membership.read-model.js';
 
 export const BRANCH_MEMBERSHIP_READ_PORT = Symbol(
   'BRANCH_MEMBERSHIP_READ_PORT',

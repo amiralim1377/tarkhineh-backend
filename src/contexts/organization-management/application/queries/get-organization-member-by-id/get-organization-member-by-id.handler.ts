@@ -16,17 +16,14 @@ import {
   ORGANIZATION_MEMBERSHIP_READ_PORT,
   type OrganizationMembershipReadPort,
 } from '../../ports/organization-membership-read.port.js';
-import type { OrganizationMembershipReadModel } from '../organization-membership.read-model.js';
+import type { OrganizationMembershipReadModel } from '../../read-models/organization-membership.read-model.js';
 import { GetOrganizationMemberByIdQuery } from './get-organization-member-by-id.query.js';
 
 @QueryHandler(GetOrganizationMemberByIdQuery)
-export class GetOrganizationMemberByIdHandler
-  implements
-    IQueryHandler<
-      GetOrganizationMemberByIdQuery,
-      OrganizationMembershipReadModel
-    >
-{
+export class GetOrganizationMemberByIdHandler implements IQueryHandler<
+  GetOrganizationMemberByIdQuery,
+  OrganizationMembershipReadModel
+> {
   constructor(
     @Inject(ORGANIZATION_MEMBERSHIP_READ_PORT)
     private readonly membershipReadPort: OrganizationMembershipReadPort,
@@ -70,7 +67,10 @@ export class GetOrganizationMemberByIdHandler
     );
 
     if (!membership) {
-      throw new OrganizationMembershipNotFoundError(organizationId, membershipId);
+      throw new OrganizationMembershipNotFoundError(
+        organizationId,
+        membershipId,
+      );
     }
 
     return membership;

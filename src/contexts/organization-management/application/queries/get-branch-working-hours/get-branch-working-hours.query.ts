@@ -1,5 +1,5 @@
 import { Query } from '@nestjs/cqrs';
-import type { BranchWorkingHoursReadModel } from '../branch-working-hours.read-model.js';
+import type { BranchWorkingHoursReadModel } from '../../read-models/branch-working-hours.read-model.js';
 
 export interface GetBranchWorkingHoursQueryInput {
   readonly actorUserId: string;

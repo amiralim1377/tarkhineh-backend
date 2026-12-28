@@ -16,14 +16,14 @@ import {
   ORGANIZATION_LOOKUP_PORT,
   type OrganizationLookupPort,
 } from '../../ports/organization-lookup.port.js';
-import type { BranchWorkingHoursReadModel } from '../branch-working-hours.read-model.js';
+import type { BranchWorkingHoursReadModel } from '../../read-models/branch-working-hours.read-model.js';
 import { GetBranchWorkingHoursQuery } from './get-branch-working-hours.query.js';
 
 @QueryHandler(GetBranchWorkingHoursQuery)
-export class GetBranchWorkingHoursHandler
-  implements
-    IQueryHandler<GetBranchWorkingHoursQuery, BranchWorkingHoursReadModel>
-{
+export class GetBranchWorkingHoursHandler implements IQueryHandler<
+  GetBranchWorkingHoursQuery,
+  BranchWorkingHoursReadModel
+> {
   constructor(
     @Inject(BRANCH_WORKING_HOURS_PORT)
     private readonly branchWorkingHoursPort: BranchWorkingHoursPort,

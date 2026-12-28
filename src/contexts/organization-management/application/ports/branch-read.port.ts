@@ -1,5 +1,5 @@
 import type { BranchStatus } from '../../domain/types/lifecycle-status.js';
-import type { BranchReadModel } from '../queries/branch.read-model.js';
+import type { BranchReadModel } from '../read-models/branch.read-model.js';
 
 export const BRANCH_READ_PORT = Symbol('BRANCH_READ_PORT');
 

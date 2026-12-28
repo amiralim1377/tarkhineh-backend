@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { BranchMembershipReadModel } from '../../../application/queries/branch-membership.read-model.js';
+import type { BranchMembershipReadModel } from '../../../application/read-models/branch-membership.read-model.js';
 import {
   MEMBERSHIP_STATUS,
   type MembershipStatus,
@@ -56,7 +56,9 @@ export class GetBranchMemberByIdResponseDto {
     this.updatedAt = model.updatedAt;
   }
 
-  static from(model: BranchMembershipReadModel): GetBranchMemberByIdResponseDto {
+  static from(
+    model: BranchMembershipReadModel,
+  ): GetBranchMemberByIdResponseDto {
     return new GetBranchMemberByIdResponseDto(model);
   }
 }

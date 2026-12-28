@@ -4,7 +4,7 @@ import type {
   PaginatedResult,
 } from '../../../../../shared/application/pagination/contracts/pagination.contract.js';
 import type { BranchStatus } from '../../../domain/types/lifecycle-status.js';
-import type { BranchReadModel } from '../branch.read-model.js';
+import type { BranchReadModel } from '../../read-models/branch.read-model.js';
 
 export interface GetOrganizationBranchesQueryInput extends OffsetPaginationInput {
   readonly actorUserId: string;

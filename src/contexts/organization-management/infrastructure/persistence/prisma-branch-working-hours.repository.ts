@@ -4,14 +4,12 @@ import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-tra
 import { UniqueId } from '../../../../shared/domain/value-objects/unique-id.vo.js';
 import { BranchNotFoundError } from '../../application/errors/branch-not-found.error.js';
 import type { BranchWorkingHoursPort } from '../../application/ports/branch-working-hours.port.js';
-import type { BranchWorkingHoursReadModel } from '../../application/queries/branch-working-hours.read-model.js';
+import type { BranchWorkingHoursReadModel } from '../../application/read-models/branch-working-hours.read-model.js';
 import { WEEK_DAYS_ORDER, type WeekDay } from '../../domain/types/week-day.js';
 import type { BranchWorkingSchedule } from '../../domain/value-objects/branch-working-schedule.vo.js';
 
 @Injectable()
-export class PrismaBranchWorkingHoursRepository
-  implements BranchWorkingHoursPort
-{
+export class PrismaBranchWorkingHoursRepository implements BranchWorkingHoursPort {
   constructor(private readonly prisma: PrismaService) {}
 
   async findByBranchId(

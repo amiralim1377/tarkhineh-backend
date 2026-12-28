@@ -7,7 +7,7 @@ import type {
   BranchReadPort,
   FindBranchesPageInput,
 } from '../../application/ports/branch-read.port.js';
-import type { BranchReadModel } from '../../application/queries/branch.read-model.js';
+import type { BranchReadModel } from '../../application/read-models/branch.read-model.js';
 
 type BranchReadPrismaClient = Pick<Prisma.TransactionClient, 'branch'>;
 

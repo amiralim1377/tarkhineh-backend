@@ -7,7 +7,7 @@ import type {
   BranchMembershipReadPort,
   FindBranchMembersPageInput,
 } from '../../application/ports/branch-membership-read.port.js';
-import type { BranchMembershipReadModel } from '../../application/queries/branch-membership.read-model.js';
+import type { BranchMembershipReadModel } from '../../application/read-models/branch-membership.read-model.js';
 
 type BranchMembershipReadPrismaClient = Pick<
   Prisma.TransactionClient,
@@ -61,9 +61,7 @@ function toReadModel(
 }
 
 @Injectable()
-export class PrismaBranchMembershipReadRepository
-  implements BranchMembershipReadPort
-{
+export class PrismaBranchMembershipReadRepository implements BranchMembershipReadPort {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: BranchMembershipReadPrismaClient,

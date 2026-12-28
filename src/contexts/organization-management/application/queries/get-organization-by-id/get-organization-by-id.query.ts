@@ -1,5 +1,5 @@
 import { Query } from '@nestjs/cqrs';
-import type { OrganizationReadModel } from '../organization.read-model.js';
+import type { OrganizationReadModel } from '../../read-models/organization.read-model.js';
 
 export interface GetOrganizationByIdQueryInput {
   readonly actorUserId: string;

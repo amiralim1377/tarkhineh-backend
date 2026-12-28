@@ -21,14 +21,14 @@ import {
   ORGANIZATION_LOOKUP_PORT,
   type OrganizationLookupPort,
 } from '../../ports/organization-lookup.port.js';
-import type { BranchMembershipReadModel } from '../branch-membership.read-model.js';
+import type { BranchMembershipReadModel } from '../../read-models/branch-membership.read-model.js';
 import { GetBranchMemberByIdQuery } from './get-branch-member-by-id.query.js';
 
 @QueryHandler(GetBranchMemberByIdQuery)
-export class GetBranchMemberByIdHandler
-  implements
-    IQueryHandler<GetBranchMemberByIdQuery, BranchMembershipReadModel>
-{
+export class GetBranchMemberByIdHandler implements IQueryHandler<
+  GetBranchMemberByIdQuery,
+  BranchMembershipReadModel
+> {
   constructor(
     @Inject(BRANCH_MEMBERSHIP_READ_PORT)
     private readonly branchMembershipReadPort: BranchMembershipReadPort,

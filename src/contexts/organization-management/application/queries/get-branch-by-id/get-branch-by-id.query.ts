@@ -1,5 +1,5 @@
 import { Query } from '@nestjs/cqrs';
-import type { BranchReadModel } from '../branch.read-model.js';
+import type { BranchReadModel } from '../../read-models/branch.read-model.js';
 
 export interface GetBranchByIdQueryInput {
   readonly actorUserId: string;

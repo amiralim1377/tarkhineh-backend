@@ -1,6 +1,6 @@
 import type { MembershipInvitationScope } from '../../domain/types/membership-invitation-scope.js';
 import type { MembershipInvitationStatus } from '../../domain/types/membership-invitation-status.js';
-import type { MembershipInvitationReadModel } from '../queries/membership-invitation.read-model.js';
+import type { MembershipInvitationReadModel } from '../read-models/membership-invitation.read-model.js';
 
 export const MEMBERSHIP_INVITATION_READ_PORT = Symbol(
   'MEMBERSHIP_INVITATION_READ_PORT',

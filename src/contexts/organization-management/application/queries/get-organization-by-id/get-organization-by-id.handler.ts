@@ -11,13 +11,14 @@ import {
   ORGANIZATION_READ_PORT,
   type OrganizationReadPort,
 } from '../../ports/organization-read.port.js';
-import type { OrganizationReadModel } from '../organization.read-model.js';
+import type { OrganizationReadModel } from '../../read-models/organization.read-model.js';
 import { GetOrganizationByIdQuery } from './get-organization-by-id.query.js';
 
 @QueryHandler(GetOrganizationByIdQuery)
-export class GetOrganizationByIdHandler
-  implements IQueryHandler<GetOrganizationByIdQuery, OrganizationReadModel>
-{
+export class GetOrganizationByIdHandler implements IQueryHandler<
+  GetOrganizationByIdQuery,
+  OrganizationReadModel
+> {
   constructor(
     @Inject(ORGANIZATION_READ_PORT)
     private readonly organizationReadPort: OrganizationReadPort,

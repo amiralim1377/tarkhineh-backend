@@ -7,7 +7,7 @@ import type {
   OrganizationMembershipReadPage,
   OrganizationMembershipReadPort,
 } from '../../application/ports/organization-membership-read.port.js';
-import type { OrganizationMembershipReadModel } from '../../application/queries/organization-membership.read-model.js';
+import type { OrganizationMembershipReadModel } from '../../application/read-models/organization-membership.read-model.js';
 
 type OrganizationMembershipReadPrismaClient = Pick<
   Prisma.TransactionClient,
@@ -30,9 +30,7 @@ const organizationMembershipReadSelect = {
 } satisfies Prisma.OrganizationMembershipSelect;
 
 @Injectable()
-export class PrismaOrganizationMembershipReadRepository
-  implements OrganizationMembershipReadPort
-{
+export class PrismaOrganizationMembershipReadRepository implements OrganizationMembershipReadPort {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: OrganizationMembershipReadPrismaClient,

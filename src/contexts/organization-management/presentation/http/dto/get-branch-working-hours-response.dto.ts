@@ -3,7 +3,7 @@ import type {
   BranchWorkingDayReadModel,
   BranchWorkingHoursReadModel,
   BranchWorkingPeriodReadModel,
-} from '../../../application/queries/branch-working-hours.read-model.js';
+} from '../../../application/read-models/branch-working-hours.read-model.js';
 import { WEEK_DAY, type WeekDay } from '../../../domain/types/week-day.js';
 
 export class BranchWorkingPeriodResponseDto {
