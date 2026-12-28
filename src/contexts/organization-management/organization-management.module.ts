@@ -40,7 +40,7 @@ import { BRANCH_READ_PORT } from './application/ports/branch-read.port.js';
 import { BRANCH_STATUS_AUTHORIZATION_PORT } from './application/ports/branch-status-authorization.port.js';
 import { BRANCH_UPDATE_AUTHORIZATION_PORT } from './application/ports/branch-update-authorization.port.js';
 import { BRANCH_WORKING_HOURS_PORT } from './application/ports/branch-working-hours.port.js';
-import { BRANCH_REPOSITORY } from './application/ports/branch.repository.js';
+import { BRANCH_REPOSITORY_PORT } from './application/ports/branch-repository.port.js';
 import { MEMBERSHIP_INVITATION_ACCEPTANCE_UNIT_OF_WORK } from './application/ports/membership-invitation-acceptance-unit-of-work.port.js';
 import { MEMBERSHIP_INVITATION_AUTHORIZATION_PORT } from './application/ports/membership-invitation-authorization.port.js';
 import { MEMBERSHIP_INVITATION_READ_PORT } from './application/ports/membership-invitation-read.port.js';
@@ -187,7 +187,7 @@ import { OrganizationsController } from './presentation/http/controllers/organiz
       useClass: PrismaOrganizationReadRepository,
     },
     {
-      provide: BRANCH_REPOSITORY,
+      provide: BRANCH_REPOSITORY_PORT,
       useClass: PrismaBranchRepository,
     },
     {

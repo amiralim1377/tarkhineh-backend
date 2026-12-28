@@ -24,7 +24,7 @@ import { OrganizationMembershipNotActiveError } from '../../errors/organization-
 import { OrganizationNotFoundError } from '../../errors/organization-not-found.error.js';
 import { OrganizationSuspendedError } from '../../errors/organization-suspended.error.js';
 import { UserEmailNotVerifiedError } from '../../errors/user-email-not-verified.error.js';
-import type { BranchRepository } from '../../ports/branch.repository.js';
+import type { BranchRepository } from '../../ports/branch-repository.port.js';
 import type {
   MembershipInvitationAcceptanceUnitOfWork,
   MembershipInvitationAcceptanceUnitOfWorkContext,
@@ -342,11 +342,7 @@ describe('AcceptMembershipInvitationHandler', () => {
     ).rejects.toBeInstanceOf(MembershipInvitationNotPendingError);
 
     membershipInvitationRepository.findByTokenHash.mockResolvedValueOnce(
-      makeInvitation(
-        'ORGANIZATION',
-        'PENDING',
-        new Date(Date.now() - 10_000),
-      ),
+      makeInvitation('ORGANIZATION', 'PENDING', new Date(Date.now() - 10_000)),
     );
     await expect(
       handler.execute(

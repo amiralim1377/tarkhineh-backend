@@ -9,7 +9,7 @@ import { BranchSlugAlreadyExistsError } from '../../errors/branch-slug-already-e
 import { OrganizationNotFoundError } from '../../errors/organization-not-found.error.js';
 import { OrganizationSuspendedError } from '../../errors/organization-suspended.error.js';
 import type { BranchCreationAuthorizationPort } from '../../ports/branch-creation-authorization.port.js';
-import type { BranchRepository } from '../../ports/branch.repository.js';
+import type { BranchRepository } from '../../ports/branch-repository.port.js';
 import type { OrganizationLookupPort } from '../../ports/organization-lookup.port.js';
 import { CreateBranchCommand } from './create-branch.command.js';
 import { CreateBranchHandler } from './create-branch.handler.js';
@@ -73,7 +73,9 @@ describe('CreateBranchHandler', () => {
   });
 
   it('creates and persists a new active branch for an authorized actor', async () => {
-    const result = await handler.execute(makeCommand('  actor-1  ', '  org-1  '));
+    const result = await handler.execute(
+      makeCommand('  actor-1  ', '  org-1  '),
+    );
 
     expect(result.branchId).toEqual(expect.any(String));
     expect(organizationLookup.findStatusById).toHaveBeenCalledWith('org-1');
@@ -81,7 +83,10 @@ describe('CreateBranchHandler', () => {
       actorUserId: 'actor-1',
       organizationId: 'org-1',
     });
-    expect(branchRepository.existsBySlug).toHaveBeenCalledWith('org-1', 'vanak');
+    expect(branchRepository.existsBySlug).toHaveBeenCalledWith(
+      'org-1',
+      'vanak',
+    );
     expect(branchRepository.save).toHaveBeenCalledTimes(1);
 
     const savedBranch = branchRepository.save.mock.calls[0]?.[0];

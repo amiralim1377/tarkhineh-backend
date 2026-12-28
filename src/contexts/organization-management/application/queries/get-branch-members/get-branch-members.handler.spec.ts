@@ -12,7 +12,7 @@ import { OrganizationActorRequiredError } from '../../errors/organization-actor-
 import { OrganizationNotFoundError } from '../../errors/organization-not-found.error.js';
 import type { BranchMemberManagementAuthorizationPort } from '../../ports/branch-member-management-authorization.port.js';
 import type { BranchMembershipReadPort } from '../../ports/branch-membership-read.port.js';
-import type { BranchRepository } from '../../ports/branch.repository.js';
+import type { BranchRepository } from '../../ports/branch-repository.port.js';
 import type { OrganizationLookupPort } from '../../ports/organization-lookup.port.js';
 import { GetBranchMembersHandler } from './get-branch-members.handler.js';
 import { GetBranchMembersQuery } from './get-branch-members.query.js';

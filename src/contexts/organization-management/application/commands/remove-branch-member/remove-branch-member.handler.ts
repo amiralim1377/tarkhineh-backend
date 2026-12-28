@@ -18,7 +18,7 @@ import {
 import {
   BRANCH_REPOSITORY,
   type BranchRepository,
-} from '../../ports/branch.repository.js';
+} from '../../ports/branch-repository.port.js';
 import {
   ORGANIZATION_LOOKUP_PORT,
   type OrganizationLookupPort,
@@ -29,10 +29,10 @@ import {
 } from './remove-branch-member.command.js';
 
 @CommandHandler(RemoveBranchMemberCommand)
-export class RemoveBranchMemberHandler
-  implements
-    ICommandHandler<RemoveBranchMemberCommand, RemoveBranchMemberResult>
-{
+export class RemoveBranchMemberHandler implements ICommandHandler<
+  RemoveBranchMemberCommand,
+  RemoveBranchMemberResult
+> {
   constructor(
     @Inject(BRANCH_MEMBERSHIP_PORT)
     private readonly branchMembershipRepository: BranchMembershipPort,

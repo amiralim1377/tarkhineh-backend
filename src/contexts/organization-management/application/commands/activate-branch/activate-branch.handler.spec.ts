@@ -10,7 +10,7 @@ import { OrganizationActorRequiredError } from '../../errors/organization-actor-
 import { OrganizationNotFoundError } from '../../errors/organization-not-found.error.js';
 import { OrganizationSuspendedError } from '../../errors/organization-suspended.error.js';
 import type { BranchStatusAuthorizationPort } from '../../ports/branch-status-authorization.port.js';
-import type { BranchRepository } from '../../ports/branch.repository.js';
+import type { BranchRepository } from '../../ports/branch-repository.port.js';
 import type { OrganizationLookupPort } from '../../ports/organization-lookup.port.js';
 import { ActivateBranchCommand } from './activate-branch.command.js';
 import { ActivateBranchHandler } from './activate-branch.handler.js';
@@ -85,7 +85,9 @@ describe('ActivateBranchHandler', () => {
   });
 
   it('is idempotent when branch is already active', async () => {
-    branchRepository.findById.mockResolvedValue(makeBranch(BRANCH_STATUS.ACTIVE));
+    branchRepository.findById.mockResolvedValue(
+      makeBranch(BRANCH_STATUS.ACTIVE),
+    );
 
     const result = await handler.execute(
       new ActivateBranchCommand('actor-1', 'org-1', 'branch-1'),
@@ -105,7 +107,9 @@ describe('ActivateBranchHandler', () => {
     organizationLookup.findStatusById.mockResolvedValue(null);
 
     await expect(
-      handler.execute(new ActivateBranchCommand('actor-1', 'org-1', 'branch-1')),
+      handler.execute(
+        new ActivateBranchCommand('actor-1', 'org-1', 'branch-1'),
+      ),
     ).rejects.toBeInstanceOf(OrganizationNotFoundError);
   });
 
@@ -115,7 +119,9 @@ describe('ActivateBranchHandler', () => {
     );
 
     await expect(
-      handler.execute(new ActivateBranchCommand('actor-1', 'org-1', 'branch-1')),
+      handler.execute(
+        new ActivateBranchCommand('actor-1', 'org-1', 'branch-1'),
+      ),
     ).rejects.toBeInstanceOf(OrganizationSuspendedError);
   });
 
@@ -123,7 +129,9 @@ describe('ActivateBranchHandler', () => {
     branchStatusAuthorization.canManageBranchStatus.mockResolvedValue(false);
 
     await expect(
-      handler.execute(new ActivateBranchCommand('actor-1', 'org-1', 'branch-1')),
+      handler.execute(
+        new ActivateBranchCommand('actor-1', 'org-1', 'branch-1'),
+      ),
     ).rejects.toBeInstanceOf(BranchStatusUpdateForbiddenError);
   });
 
@@ -131,7 +139,9 @@ describe('ActivateBranchHandler', () => {
     branchRepository.findById.mockResolvedValue(null);
 
     await expect(
-      handler.execute(new ActivateBranchCommand('actor-1', 'org-1', 'branch-1')),
+      handler.execute(
+        new ActivateBranchCommand('actor-1', 'org-1', 'branch-1'),
+      ),
     ).rejects.toBeInstanceOf(BranchNotFoundError);
   });
 });

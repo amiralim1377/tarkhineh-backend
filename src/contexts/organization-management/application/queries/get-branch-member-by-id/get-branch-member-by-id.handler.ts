@@ -16,7 +16,7 @@ import {
 import {
   BRANCH_REPOSITORY,
   type BranchRepository,
-} from '../../ports/branch.repository.js';
+} from '../../ports/branch-repository.port.js';
 import {
   ORGANIZATION_LOOKUP_PORT,
   type OrganizationLookupPort,

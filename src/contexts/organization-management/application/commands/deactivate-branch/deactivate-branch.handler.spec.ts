@@ -10,7 +10,7 @@ import { OrganizationActorRequiredError } from '../../errors/organization-actor-
 import { OrganizationNotFoundError } from '../../errors/organization-not-found.error.js';
 import { OrganizationSuspendedError } from '../../errors/organization-suspended.error.js';
 import type { BranchStatusAuthorizationPort } from '../../ports/branch-status-authorization.port.js';
-import type { BranchRepository } from '../../ports/branch.repository.js';
+import type { BranchRepository } from '../../ports/branch-repository.port.js';
 import type { OrganizationLookupPort } from '../../ports/organization-lookup.port.js';
 import { DeactivateBranchCommand } from './deactivate-branch.command.js';
 import { DeactivateBranchHandler } from './deactivate-branch.handler.js';

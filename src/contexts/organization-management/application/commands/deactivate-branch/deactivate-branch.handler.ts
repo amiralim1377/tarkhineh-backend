@@ -13,7 +13,7 @@ import {
 import {
   BRANCH_REPOSITORY,
   type BranchRepository,
-} from '../../ports/branch.repository.js';
+} from '../../ports/branch-repository.port.js';
 import {
   ORGANIZATION_LOOKUP_PORT,
   type OrganizationLookupPort,
@@ -24,9 +24,10 @@ import {
 } from './deactivate-branch.command.js';
 
 @CommandHandler(DeactivateBranchCommand)
-export class DeactivateBranchHandler
-  implements ICommandHandler<DeactivateBranchCommand, DeactivateBranchResult>
-{
+export class DeactivateBranchHandler implements ICommandHandler<
+  DeactivateBranchCommand,
+  DeactivateBranchResult
+> {
   constructor(
     @Inject(BRANCH_REPOSITORY)
     private readonly branchRepository: BranchRepository,

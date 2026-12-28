@@ -21,7 +21,7 @@ import {
 import {
   BRANCH_REPOSITORY,
   type BranchRepository,
-} from '../../ports/branch.repository.js';
+} from '../../ports/branch-repository.port.js';
 import {
   ORGANIZATION_LOOKUP_PORT,
   type OrganizationLookupPort,
@@ -36,10 +36,10 @@ import {
 } from './activate-branch-member.command.js';
 
 @CommandHandler(ActivateBranchMemberCommand)
-export class ActivateBranchMemberHandler
-  implements
-    ICommandHandler<ActivateBranchMemberCommand, ActivateBranchMemberResult>
-{
+export class ActivateBranchMemberHandler implements ICommandHandler<
+  ActivateBranchMemberCommand,
+  ActivateBranchMemberResult
+> {
   constructor(
     @Inject(BRANCH_MEMBERSHIP_PORT)
     private readonly branchMembershipRepository: BranchMembershipPort,

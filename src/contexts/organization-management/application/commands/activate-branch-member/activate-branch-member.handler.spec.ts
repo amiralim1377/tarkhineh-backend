@@ -18,7 +18,7 @@ import { OrganizationNotFoundError } from '../../errors/organization-not-found.e
 import { OrganizationSuspendedError } from '../../errors/organization-suspended.error.js';
 import type { BranchMemberManagementAuthorizationPort } from '../../ports/branch-member-management-authorization.port.js';
 import type { BranchMembershipPort } from '../../ports/branch-membership.port.js';
-import type { BranchRepository } from '../../ports/branch.repository.js';
+import type { BranchRepository } from '../../ports/branch-repository.port.js';
 import type { OrganizationLookupPort } from '../../ports/organization-lookup.port.js';
 import type { OrganizationMembershipPort } from '../../ports/organization-membership.port.js';
 import { ActivateBranchMemberCommand } from './activate-branch-member.command.js';

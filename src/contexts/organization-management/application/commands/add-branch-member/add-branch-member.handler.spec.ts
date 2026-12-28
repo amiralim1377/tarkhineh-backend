@@ -19,7 +19,7 @@ import { BranchInactiveError } from '../../errors/branch-inactive.error.js';
 import { BranchMemberAdditionForbiddenError } from '../../errors/branch-member-addition-forbidden.error.js';
 import { BranchMembershipAlreadyExistsError } from '../../errors/branch-membership-already-exists.error.js';
 import type { OrganizationLookupPort } from '../../ports/organization-lookup.port.js';
-import type { BranchRepository } from '../../ports/branch.repository.js';
+import type { BranchRepository } from '../../ports/branch-repository.port.js';
 import type { BranchMemberAdditionAuthorizationPort } from '../../ports/branch-member-addition-authorization.port.js';
 import type { IdentityAccessUserLookup } from '../../../../identity-access/contracts/user-lookup.contract.js';
 import type {

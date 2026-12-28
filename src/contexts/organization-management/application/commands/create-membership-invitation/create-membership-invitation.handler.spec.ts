@@ -7,7 +7,7 @@ import { Branch } from '../../../domain/entities/branch.js';
 import { CreateMembershipInvitationCommand } from './create-membership-invitation.command.js';
 import { MembershipInvitationAuthorizationPort } from '../../ports/membership-invitation-authorization.port.js';
 import { OrganizationLookupPort } from '../../ports/organization-lookup.port.js';
-import { BranchRepository } from '../../ports/branch.repository.js';
+import { BranchRepository } from '../../ports/branch-repository.port.js';
 import {
   OrganizationManagementUnitOfWork,
   OrganizationManagementUnitOfWorkContext,

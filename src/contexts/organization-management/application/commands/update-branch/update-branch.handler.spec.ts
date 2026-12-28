@@ -9,7 +9,7 @@ import { BranchUpdateForbiddenError } from '../../errors/branch-update-forbidden
 import { OrganizationNotFoundError } from '../../errors/organization-not-found.error.js';
 import { OrganizationSuspendedError } from '../../errors/organization-suspended.error.js';
 import type { BranchUpdateAuthorizationPort } from '../../ports/branch-update-authorization.port.js';
-import type { BranchRepository } from '../../ports/branch.repository.js';
+import type { BranchRepository } from '../../ports/branch-repository.port.js';
 import type { OrganizationLookupPort } from '../../ports/organization-lookup.port.js';
 import { UpdateBranchCommand } from './update-branch.command.js';
 import { UpdateBranchHandler } from './update-branch.handler.js';

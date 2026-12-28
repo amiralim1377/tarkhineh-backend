@@ -16,7 +16,7 @@ import {
 import {
   BRANCH_REPOSITORY,
   type BranchRepository,
-} from '../../ports/branch.repository.js';
+} from '../../ports/branch-repository.port.js';
 import {
   ORGANIZATION_LOOKUP_PORT,
   type OrganizationLookupPort,
@@ -27,9 +27,10 @@ import {
 } from './get-branch-members.query.js';
 
 @QueryHandler(GetBranchMembersQuery)
-export class GetBranchMembersHandler
-  implements IQueryHandler<GetBranchMembersQuery, GetBranchMembersResult>
-{
+export class GetBranchMembersHandler implements IQueryHandler<
+  GetBranchMembersQuery,
+  GetBranchMembersResult
+> {
   constructor(
     @Inject(BRANCH_MEMBERSHIP_READ_PORT)
     private readonly branchMembershipReadPort: BranchMembershipReadPort,
@@ -42,9 +43,7 @@ export class GetBranchMembersHandler
     private readonly paginationProvider: PaginationProvider,
   ) {}
 
-  async execute(
-    query: GetBranchMembersQuery,
-  ): Promise<GetBranchMembersResult> {
+  async execute(query: GetBranchMembersQuery): Promise<GetBranchMembersResult> {
     const actorUserId = query.input.actorUserId.trim();
     const organizationId = query.input.organizationId.trim();
     const branchId = query.input.branchId.trim();
@@ -88,8 +87,12 @@ export class GetBranchMembersHandler
     const result = await this.branchMembershipReadPort.findPage({
       organizationId,
       branchId,
-      ...(query.input.status === undefined ? {} : { status: query.input.status }),
-      ...(query.input.search === undefined ? {} : { search: query.input.search }),
+      ...(query.input.status === undefined
+        ? {}
+        : { status: query.input.status }),
+      ...(query.input.search === undefined
+        ? {}
+        : { search: query.input.search }),
       offset: pagination.offset,
       limit: pagination.pageSize,
     });

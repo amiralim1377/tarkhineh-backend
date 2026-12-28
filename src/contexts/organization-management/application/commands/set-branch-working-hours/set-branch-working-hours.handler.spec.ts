@@ -14,7 +14,7 @@ import { OrganizationNotFoundError } from '../../errors/organization-not-found.e
 import { OrganizationSuspendedError } from '../../errors/organization-suspended.error.js';
 import type { BranchUpdateAuthorizationPort } from '../../ports/branch-update-authorization.port.js';
 import type { BranchWorkingHoursPort } from '../../ports/branch-working-hours.port.js';
-import type { BranchRepository } from '../../ports/branch.repository.js';
+import type { BranchRepository } from '../../ports/branch-repository.port.js';
 import type { OrganizationLookupPort } from '../../ports/organization-lookup.port.js';
 import { SetBranchWorkingHoursCommand } from './set-branch-working-hours.command.js';
 import { SetBranchWorkingHoursHandler } from './set-branch-working-hours.handler.js';

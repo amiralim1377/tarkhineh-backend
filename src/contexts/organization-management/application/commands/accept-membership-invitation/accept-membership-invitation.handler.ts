@@ -29,7 +29,7 @@ import { UserEmailNotVerifiedError } from '../../errors/user-email-not-verified.
 import {
   BRANCH_REPOSITORY,
   type BranchRepository,
-} from '../../ports/branch.repository.js';
+} from '../../ports/branch-repository.port.js';
 import {
   MEMBERSHIP_INVITATION_ACCEPTANCE_UNIT_OF_WORK,
   type MembershipInvitationAcceptanceUnitOfWork,
@@ -48,13 +48,10 @@ import {
 } from './accept-membership-invitation.command.js';
 
 @CommandHandler(AcceptMembershipInvitationCommand)
-export class AcceptMembershipInvitationHandler
-  implements
-    ICommandHandler<
-      AcceptMembershipInvitationCommand,
-      AcceptMembershipInvitationResult
-    >
-{
+export class AcceptMembershipInvitationHandler implements ICommandHandler<
+  AcceptMembershipInvitationCommand,
+  AcceptMembershipInvitationResult
+> {
   constructor(
     @Inject(MEMBERSHIP_INVITATION_ACCEPTANCE_UNIT_OF_WORK)
     private readonly unitOfWork: MembershipInvitationAcceptanceUnitOfWork,

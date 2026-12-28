@@ -18,7 +18,7 @@ import {
 import {
   BRANCH_REPOSITORY,
   type BranchRepository,
-} from '../../ports/branch.repository.js';
+} from '../../ports/branch-repository.port.js';
 import {
   ORGANIZATION_LOOKUP_PORT,
   type OrganizationLookupPort,
@@ -29,10 +29,10 @@ import {
 } from './set-branch-working-hours.command.js';
 
 @CommandHandler(SetBranchWorkingHoursCommand)
-export class SetBranchWorkingHoursHandler
-  implements
-    ICommandHandler<SetBranchWorkingHoursCommand, SetBranchWorkingHoursResult>
-{
+export class SetBranchWorkingHoursHandler implements ICommandHandler<
+  SetBranchWorkingHoursCommand,
+  SetBranchWorkingHoursResult
+> {
   constructor(
     @Inject(BRANCH_REPOSITORY)
     private readonly branchRepository: BranchRepository,

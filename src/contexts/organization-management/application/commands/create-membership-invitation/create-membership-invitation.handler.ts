@@ -19,7 +19,7 @@ import {
 import {
   BRANCH_REPOSITORY,
   type BranchRepository,
-} from '../../ports/branch.repository.js';
+} from '../../ports/branch-repository.port.js';
 import {
   MEMBERSHIP_INVITATION_AUTHORIZATION_PORT,
   type MembershipInvitationAuthorizationPort,
