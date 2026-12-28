@@ -56,47 +56,6 @@ export class OrganizationsController {
     private readonly queryBus: QueryBus,
   ) {}
 
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({
-    summary: 'Create an Organization',
-    description:
-      'Creates a new active organization, registers the creator as an active member, and assigns the reserved ORGANIZATION_OWNER role atomically.',
-  })
-  @ApiBody({ type: CreateOrganizationDto })
-  @ApiCreatedResponse({
-    description: 'Organization created successfully.',
-    type: CreateOrganizationResponseDto,
-  })
-  @ApiProblemBadRequestResponse({
-    description: 'The request body is invalid.',
-  })
-  @ApiProblemUnauthorizedResponse({
-    description: 'Authentication is required.',
-  })
-  @ApiProblemResponse(HttpStatus.CONFLICT, {
-    description: 'An organization with the supplied slug already exists.',
-  })
-  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
-    description: 'The organization data violates a domain business rule.',
-  })
-  @ApiProblemServiceUnavailableResponse({
-    description: 'A required dependency is unavailable.',
-  })
-  async createOrganization(
-    @Body() body: CreateOrganizationDto,
-    @CurrentUser() principal: AuthenticatedPrincipal,
-  ): Promise<CreateOrganizationResponseDto> {
-    const result = await this.commandBus.execute(
-      new CreateOrganizationCommand(principal.userId, {
-        name: body.name,
-        slug: body.slug,
-      }),
-    );
-
-    return CreateOrganizationResponseDto.from(result);
-  }
-
   @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -173,6 +132,47 @@ export class OrganizationsController {
     );
 
     return GetOrganizationByIdResponseDto.from(result);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Create an Organization',
+    description:
+      'Creates a new active organization, registers the creator as an active member, and assigns the reserved ORGANIZATION_OWNER role atomically.',
+  })
+  @ApiBody({ type: CreateOrganizationDto })
+  @ApiCreatedResponse({
+    description: 'Organization created successfully.',
+    type: CreateOrganizationResponseDto,
+  })
+  @ApiProblemBadRequestResponse({
+    description: 'The request body is invalid.',
+  })
+  @ApiProblemUnauthorizedResponse({
+    description: 'Authentication is required.',
+  })
+  @ApiProblemResponse(HttpStatus.CONFLICT, {
+    description: 'An organization with the supplied slug already exists.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'The organization data violates a domain business rule.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'A required dependency is unavailable.',
+  })
+  async createOrganization(
+    @Body() body: CreateOrganizationDto,
+    @CurrentUser() principal: AuthenticatedPrincipal,
+  ): Promise<CreateOrganizationResponseDto> {
+    const result = await this.commandBus.execute(
+      new CreateOrganizationCommand(principal.userId, {
+        name: body.name,
+        slug: body.slug,
+      }),
+    );
+
+    return CreateOrganizationResponseDto.from(result);
   }
 
   @Patch(':organizationId')
@@ -322,8 +322,7 @@ export class OrganizationsController {
     description: 'Authentication is required.',
   })
   @ApiProblemResponse(HttpStatus.FORBIDDEN, {
-    description:
-      'Only the current organization owner can transfer ownership.',
+    description: 'Only the current organization owner can transfer ownership.',
   })
   @ApiProblemResponse(HttpStatus.NOT_FOUND, {
     description: 'Organization, target user, or membership was not found.',

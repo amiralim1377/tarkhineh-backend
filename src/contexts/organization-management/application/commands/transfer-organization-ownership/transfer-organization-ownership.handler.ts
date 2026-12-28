@@ -26,13 +26,10 @@ import {
 } from './transfer-organization-ownership.command.js';
 
 @CommandHandler(TransferOrganizationOwnershipCommand)
-export class TransferOrganizationOwnershipHandler
-  implements
-    ICommandHandler<
-      TransferOrganizationOwnershipCommand,
-      TransferOrganizationOwnershipResult
-    >
-{
+export class TransferOrganizationOwnershipHandler implements ICommandHandler<
+  TransferOrganizationOwnershipCommand,
+  TransferOrganizationOwnershipResult
+> {
   constructor(
     @Inject(ORGANIZATION_OWNERSHIP_UNIT_OF_WORK)
     private readonly unitOfWork: OrganizationOwnershipUnitOfWork,
@@ -122,7 +119,7 @@ export class TransferOrganizationOwnershipHandler
       organization.transferOwnership(newOwnerUserId);
       await context.organizationRepository.update(organization);
 
-      await context.transferOwnerRole({
+      await context.transferOrganizationOwnerRole({
         organizationId,
         previousOwnerMembershipId: previousOwnerMembership.id,
         newOwnerMembershipId: newOwnerMembership.id,

@@ -17,9 +17,7 @@ import { PrismaOrganizationRepository } from './prisma-organization.repository.j
 import { PrismaOrganizationMembershipRepository } from './prisma-organization-membership.repository.js';
 
 @Injectable()
-export class PrismaOrganizationOwnershipUnitOfWork
-  implements OrganizationOwnershipUnitOfWork
-{
+export class PrismaOrganizationOwnershipUnitOfWork implements OrganizationOwnershipUnitOfWork {
   constructor(
     @Inject(TRANSACTION_RUNNER)
     private readonly transactionRunner: TransactionRunner,
@@ -46,13 +44,13 @@ export class PrismaOrganizationOwnershipUnitOfWork
           organizationMembershipRepository:
             new PrismaOrganizationMembershipRepository(transactionClient),
 
-          assignOwnerRole: (input) =>
+          assignOrganizationOwnerRole: (input) =>
             this.organizationOwnerRolePort.assignOwnerRole(
               input,
               transactionContext,
             ),
 
-          transferOwnerRole: (input) =>
+          transferOrganizationOwnerRole: (input) =>
             this.organizationOwnerRolePort.transferOwnerRole(
               input,
               transactionContext,
