@@ -1,3 +1,4 @@
+import { CampaignInitialStatus } from '../../../domain/types/campaign-status.type.js';
 import type { ExecutionScopeType } from '../../../domain/types/execution-scope-type.type.js';
 import type { PromotionOwnerType } from '../../../domain/types/owner-type.type.js';
 
@@ -12,7 +13,7 @@ export interface CreateCampaignCommandInput {
   readonly selectedBranchIds?: readonly string[];
   readonly startsAt: Date;
   readonly endsAt: Date;
-  readonly status?: 'DRAFT' | 'ENABLED';
+  readonly status?: CampaignInitialStatus;
 }
 
 export class CreateCampaignCommand {

@@ -7,3 +7,6 @@ export const CAMPAIGN_STATUS = {
 
 export type CampaignStatus =
   (typeof CAMPAIGN_STATUS)[keyof typeof CAMPAIGN_STATUS];
+
+export type CampaignInitialStatus =
+  typeof CAMPAIGN_STATUS.DRAFT | typeof CAMPAIGN_STATUS.ENABLED;
