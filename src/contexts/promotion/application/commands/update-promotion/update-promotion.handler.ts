@@ -27,7 +27,7 @@ import {
 import {
   PROMOTION_TRANSACTION_RUNNER,
   type PromotionTransactionRunner,
-} from '../../ports/promotion-transaction.port.js';
+} from '../../ports/promotion-unit-of-work.port.js';
 import type { PromotionReadModel } from '../../read-models/promotion.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
 import { UpdatePromotionCommand } from './update-promotion.command.js';

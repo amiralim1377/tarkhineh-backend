@@ -22,7 +22,7 @@ import type { PromotionOrganizationReadPort } from '../ports/promotion-organizat
 import type {
   PromotionMutationTransaction,
   PromotionTransactionRunner,
-} from '../ports/promotion-transaction.port.js';
+} from '../ports/promotion-unit-of-work.port.js';
 import type { PromotionRepository } from '../ports/promotion.repository.port.js';
 import { PromotionScopeAndTargetValidatorService } from '../services/promotion-scope-and-target-validator.service.js';
 import { AttachPromotionToCampaignCommand } from './attach-promotion-to-campaign/attach-promotion-to-campaign.command.js';

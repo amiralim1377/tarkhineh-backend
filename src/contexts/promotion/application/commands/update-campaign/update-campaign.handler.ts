@@ -22,14 +22,13 @@ import {
   PROMOTION_AUTHORIZATION_PORT,
   type PromotionAuthorizationPort,
 } from '../../ports/promotion-authorization.port.js';
-import {
-  PROMOTION_TRANSACTION_RUNNER,
-  type PromotionTransactionRunner,
-} from '../../ports/promotion-transaction.port.js';
-import type { CampaignReadModel } from '../../read-models/campaign.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
 import { UpdateCampaignCommand } from './update-campaign.command.js';
 import type { UpdateCampaignCommandResult } from './update-campaign.command.js';
+import {
+  PROMOTION_UNIT_OF_WORK,
+  type PromotionUnitOfWork,
+} from '../../ports/promotion-unit-of-work.port.js';
 
 @CommandHandler(UpdateCampaignCommand)
 export class UpdateCampaignHandler implements ICommandHandler<
@@ -41,8 +40,8 @@ export class UpdateCampaignHandler implements ICommandHandler<
     private readonly authorizationPort: PromotionAuthorizationPort,
     @Inject(CAMPAIGN_REPOSITORY_PORT)
     private readonly campaignRepository: CampaignRepository,
-    @Inject(PROMOTION_TRANSACTION_RUNNER)
-    private readonly transactionRunner: PromotionTransactionRunner,
+    @Inject(PROMOTION_UNIT_OF_WORK)
+    private readonly unitOfWork: PromotionUnitOfWork,
     private readonly scopeValidator: PromotionScopeAndTargetValidatorService,
     @Inject(CLOCK)
     private readonly clock: Clock,
@@ -87,6 +86,7 @@ export class UpdateCampaignHandler implements ICommandHandler<
     }
 
     const now = this.clock.now();
+
     initialCampaign.update({
       name,
       description,
@@ -105,52 +105,60 @@ export class UpdateCampaignHandler implements ICommandHandler<
       selectedBranchIds: initialCampaign.scope.selectedBranchIds,
     });
 
-    await this.transactionRunner.run(async (tx) => {
-      const campaign = await tx.findAndLockCampaign(organizationId, campaignId);
-      if (!campaign) {
-        throw new CampaignNotFoundError(campaignId);
-      }
+    await this.unitOfWork.execute(
+      async ({ campaignRepository, promotionRepository }) => {
+        const campaign = await campaignRepository.findAndLockCampaign(
+          organizationId,
+          campaignId,
+        );
 
-      const attachedPromotions = await tx.findAndLockAttachedPromotions(
-        campaign.organizationId,
-        campaign.id,
-      );
-
-      campaign.update({
-        name,
-        description,
-        scopeType,
-        selectedBranchIds,
-        startsAt,
-        endsAt,
-        now,
-      });
-
-      for (const promotion of attachedPromotions) {
-        if (promotion.isArchived()) {
-          continue;
+        if (!campaign) {
+          throw new CampaignNotFoundError(campaignId);
         }
 
-        try {
-          CampaignPromotionCompatibilityPolicy.assertCompatible(
-            campaign,
-            promotion,
-          );
-        } catch (error) {
-          const reason =
-            error instanceof CampaignPromotionIncompatibilityError
-              ? error.message
-              : 'Incompatible scope or schedule.';
-          throw new CampaignContainsIncompatiblePromotionsError(
+        const attachedPromotions =
+          await promotionRepository.findAndLockAttachedPromotions(
+            campaign.organizationId,
             campaign.id,
-            promotion.id,
-            reason,
           );
-        }
-      }
 
-      await tx.updateCampaign(campaign);
-    });
+        campaign.update({
+          name,
+          description,
+          scopeType,
+          selectedBranchIds,
+          startsAt,
+          endsAt,
+          now,
+        });
+
+        for (const promotion of attachedPromotions) {
+          if (promotion.isArchived()) {
+            continue;
+          }
+
+          try {
+            CampaignPromotionCompatibilityPolicy.assertCompatible(
+              campaign,
+              promotion,
+            );
+          } catch (error) {
+            const reason =
+              error instanceof CampaignPromotionIncompatibilityError
+                ? error.message
+                : 'Incompatible scope or schedule.';
+
+            throw new CampaignContainsIncompatiblePromotionsError(
+              campaign.id,
+              promotion.id,
+              reason,
+            );
+          }
+        }
+
+        await campaignRepository.updateCampaign(campaign);
+      },
+    );
 
     const reloaded =
       (await this.campaignRepository.findById(organizationId, campaignId)) ??

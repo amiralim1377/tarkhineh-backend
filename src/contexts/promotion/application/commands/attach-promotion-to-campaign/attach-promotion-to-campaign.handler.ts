@@ -30,20 +30,17 @@ import {
 import {
   PROMOTION_TRANSACTION_RUNNER,
   type PromotionTransactionRunner,
-} from '../../ports/promotion-transaction.port.js';
+} from '../../ports/promotion-unit-of-work.port.js';
 import {
   AttachPromotionToCampaignCommand,
   type AttachPromotionToCampaignResult,
 } from './attach-promotion-to-campaign.command.js';
 
 @CommandHandler(AttachPromotionToCampaignCommand)
-export class AttachPromotionToCampaignHandler
-  implements
-    ICommandHandler<
-      AttachPromotionToCampaignCommand,
-      AttachPromotionToCampaignResult
-    >
-{
+export class AttachPromotionToCampaignHandler implements ICommandHandler<
+  AttachPromotionToCampaignCommand,
+  AttachPromotionToCampaignResult
+> {
   constructor(
     @Inject(PROMOTION_AUTHORIZATION_PORT)
     private readonly authorizationPort: PromotionAuthorizationPort,

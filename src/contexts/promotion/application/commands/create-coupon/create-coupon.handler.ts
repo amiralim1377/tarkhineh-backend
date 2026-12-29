@@ -23,7 +23,7 @@ import {
 import {
   PROMOTION_TRANSACTION_RUNNER,
   type PromotionTransactionRunner,
-} from '../../ports/promotion-transaction.port.js';
+} from '../../ports/promotion-unit-of-work.port.js';
 import type { CouponReadModel } from '../../read-models/coupon.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
 import { CreateCouponCommand } from './create-coupon.command.js';

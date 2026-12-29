@@ -2,16 +2,18 @@ import type { Campaign } from '../../domain/entities/campaign.js';
 import type { Coupon } from '../../domain/entities/coupon.js';
 import type { Promotion } from '../../domain/entities/promotion.js';
 
-export const PROMOTION_TRANSACTION_RUNNER = Symbol(
-  'PROMOTION_TRANSACTION_RUNNER',
-);
+export const PROMOTION_UNIT_OF_WORK = Symbol('PROMOTION_UNIT_OF_WORK');
 
-export interface PromotionMutationTransaction {
+export interface PromotionCampaignTransactionPort {
   findAndLockCampaign(
     organizationId: string,
     campaignId: string,
   ): Promise<Campaign | null>;
 
+  updateCampaign(campaign: Campaign): Promise<void>;
+}
+
+export interface PromotionMutationPort {
   findAndLockPromotion(
     organizationId: string,
     promotionId: string,
@@ -22,6 +24,18 @@ export interface PromotionMutationTransaction {
     campaignId: string,
   ): Promise<readonly Promotion[]>;
 
+  reconcilePromotionCountersFromLedger(
+    organizationId: string,
+    promotionId: string,
+    now: Date,
+  ): Promise<Promotion | null>;
+
+  savePromotion(promotion: Promotion): Promise<void>;
+
+  updatePromotion(promotion: Promotion): Promise<void>;
+}
+
+export interface CouponMutationPort {
   findAndLockCouponsByPromotionId(
     organizationId: string,
     promotionId: string,
@@ -32,29 +46,25 @@ export interface PromotionMutationTransaction {
     couponId: string,
   ): Promise<Coupon | null>;
 
-  reconcilePromotionCountersFromLedger(
-    organizationId: string,
-    promotionId: string,
-    now: Date,
-  ): Promise<Promotion | null>;
-
   reconcileCouponCountersFromLedger(
     organizationId: string,
     couponId: string,
     now: Date,
   ): Promise<Coupon | null>;
 
-  savePromotion(promotion: Promotion): Promise<void>;
-
-  updatePromotion(promotion: Promotion): Promise<void>;
-
-  updateCampaign(campaign: Campaign): Promise<void>;
-
   saveCoupon(coupon: Coupon): Promise<void>;
 
   updateCoupon(coupon: Coupon): Promise<void>;
 }
 
-export interface PromotionTransactionRunner {
-  run<T>(work: (tx: PromotionMutationTransaction) => Promise<T>): Promise<T>;
+export interface PromotionUnitOfWorkContext {
+  readonly campaignRepository: PromotionCampaignTransactionPort;
+  readonly promotionRepository: PromotionMutationPort;
+  readonly couponRepository: CouponMutationPort;
+}
+
+export interface PromotionUnitOfWork {
+  execute<T>(
+    operation: (context: PromotionUnitOfWorkContext) => Promise<T>,
+  ): Promise<T>;
 }

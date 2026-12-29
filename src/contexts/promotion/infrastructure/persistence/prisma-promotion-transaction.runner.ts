@@ -6,9 +6,12 @@ import { UniqueId } from '../../../../shared/domain/value-objects/unique-id.vo.j
 import { CouponCodeAlreadyExistsError } from '../../application/errors/coupon-code-already-exists.error.js';
 import { PromotionConcurrencyConflictError } from '../../application/errors/promotion-concurrency-conflict.error.js';
 import type {
-  PromotionMutationTransaction,
-  PromotionTransactionRunner,
-} from '../../application/ports/promotion-transaction.port.js';
+  CouponMutationPort,
+  PromotionCampaignTransactionPort,
+  PromotionMutationPort,
+  PromotionUnitOfWork,
+  PromotionUnitOfWorkContext,
+} from '../../application/ports/promotion-unit-of-work.port.js';
 import type { Campaign } from '../../domain/entities/campaign.js';
 import type { Coupon } from '../../domain/entities/coupon.js';
 import type { Promotion } from '../../domain/entities/promotion.js';
@@ -24,25 +27,34 @@ import {
   promotionWithRelationsInclude,
 } from './mappers/prisma-promotion.mapper.js';
 
-class PrismaPromotionMutationTransaction implements PromotionMutationTransaction {
+class PrismaPromotionTransactionContext
+  implements
+    PromotionCampaignTransactionPort,
+    PromotionMutationPort,
+    CouponMutationPort
+{
   constructor(private readonly tx: Prisma.TransactionClient) {}
 
   async findAndLockCampaign(
     organizationId: string,
     campaignId: string,
   ): Promise<Campaign | null> {
-    const normOrg = organizationId.trim();
-    const normId = campaignId.trim();
+    const normalizedOrganizationId = organizationId.trim();
+    const normalizedCampaignId = campaignId.trim();
+
     await this.tx.$queryRaw`
       SELECT "id"
       FROM "Campaign"
-      WHERE "organizationId" = ${normOrg}
-        AND "id" = ${normId}
+      WHERE "organizationId" = ${normalizedOrganizationId}
+        AND "id" = ${normalizedCampaignId}
       FOR UPDATE
     `;
 
     const record = await this.tx.campaign.findFirst({
-      where: { organizationId: normOrg, id: normId },
+      where: {
+        organizationId: normalizedOrganizationId,
+        id: normalizedCampaignId,
+      },
       include: campaignWithScopesInclude,
     });
 
@@ -53,18 +65,22 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
     organizationId: string,
     promotionId: string,
   ): Promise<Promotion | null> {
-    const normOrg = organizationId.trim();
-    const normId = promotionId.trim();
+    const normalizedOrganizationId = organizationId.trim();
+    const normalizedPromotionId = promotionId.trim();
+
     await this.tx.$queryRaw`
       SELECT "id"
       FROM "Promotion"
-      WHERE "organizationId" = ${normOrg}
-        AND "id" = ${normId}
+      WHERE "organizationId" = ${normalizedOrganizationId}
+        AND "id" = ${normalizedPromotionId}
       FOR UPDATE
     `;
 
     const record = await this.tx.promotion.findFirst({
-      where: { organizationId: normOrg, id: normId },
+      where: {
+        organizationId: normalizedOrganizationId,
+        id: normalizedPromotionId,
+      },
       include: promotionWithRelationsInclude,
     });
 
@@ -75,65 +91,77 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
     organizationId: string,
     campaignId: string,
   ): Promise<readonly Promotion[]> {
-    const normOrg = organizationId.trim();
-    const normCampaign = campaignId.trim();
+    const normalizedOrganizationId = organizationId.trim();
+    const normalizedCampaignId = campaignId.trim();
+
     await this.tx.$queryRaw`
       SELECT "id"
       FROM "Promotion"
-      WHERE "organizationId" = ${normOrg}
-        AND "campaignId" = ${normCampaign}
+      WHERE "organizationId" = ${normalizedOrganizationId}
+        AND "campaignId" = ${normalizedCampaignId}
       ORDER BY "id" ASC
       FOR UPDATE
     `;
 
     const records = await this.tx.promotion.findMany({
-      where: { organizationId: normOrg, campaignId: normCampaign },
+      where: {
+        organizationId: normalizedOrganizationId,
+        campaignId: normalizedCampaignId,
+      },
       include: promotionWithRelationsInclude,
       orderBy: [{ id: 'asc' }],
     });
 
-    return records.map((r) => PrismaPromotionMapper.toDomain(r));
+    return records.map((record) => PrismaPromotionMapper.toDomain(record));
   }
 
   async findAndLockCouponsByPromotionId(
     organizationId: string,
     promotionId: string,
   ): Promise<readonly Coupon[]> {
-    const normOrg = organizationId.trim();
-    const normPromo = promotionId.trim();
+    const normalizedOrganizationId = organizationId.trim();
+    const normalizedPromotionId = promotionId.trim();
+
     await this.tx.$queryRaw`
       SELECT "id"
       FROM "Coupon"
-      WHERE "organizationId" = ${normOrg}
-        AND "promotionId" = ${normPromo}
+      WHERE "organizationId" = ${normalizedOrganizationId}
+        AND "promotionId" = ${normalizedPromotionId}
       ORDER BY "id" ASC
       FOR UPDATE
     `;
 
     const records = await this.tx.coupon.findMany({
-      where: { organizationId: normOrg, promotionId: normPromo },
+      where: {
+        organizationId: normalizedOrganizationId,
+        promotionId: normalizedPromotionId,
+      },
       orderBy: [{ id: 'asc' }],
     });
 
-    return records.map((r) => PrismaCouponMapper.toDomain(r));
+    return records.map((record) => PrismaCouponMapper.toDomain(record));
   }
 
   async findAndLockCoupon(
     organizationId: string,
     couponId: string,
   ): Promise<Coupon | null> {
-    const normOrg = organizationId.trim();
-    const normId = couponId.trim();
+    const normalizedOrganizationId = organizationId.trim();
+    const normalizedCouponId = couponId.trim();
+
     await this.tx.$queryRaw`
       SELECT "id"
       FROM "Coupon"
-      WHERE "organizationId" = ${normOrg}
-        AND "id" = ${normId}
+      WHERE "organizationId" = ${normalizedOrganizationId}
+        AND "id" = ${normalizedCouponId}
       FOR UPDATE
     `;
 
     const record = await this.tx.coupon.findFirst({
-      where: { organizationId: normOrg, id: normId },
+      where: {
+        organizationId: normalizedOrganizationId,
+        id: normalizedCouponId,
+      },
     });
 
     return record ? PrismaCouponMapper.toDomain(record) : null;
@@ -144,13 +172,13 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
     promotionId: string,
     now: Date,
   ): Promise<Promotion | null> {
-    const normOrg = organizationId.trim();
-    const normId = promotionId.trim();
+    const normalizedOrganizationId = organizationId.trim();
+    const normalizedPromotionId = promotionId.trim();
 
     await this.tx.promotionUsage.updateMany({
       where: {
-        organizationId: normOrg,
-        promotionId: normId,
+        organizationId: normalizedOrganizationId,
+        promotionId: normalizedPromotionId,
         status: COUPON_USAGE_STATUS.RESERVED,
         expiresAt: { lte: now },
       },
@@ -165,8 +193,8 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
     const grouped = await this.tx.promotionUsage.groupBy({
       by: ['status'],
       where: {
-        organizationId: normOrg,
-        promotionId: normId,
+        organizationId: normalizedOrganizationId,
+        promotionId: normalizedPromotionId,
         status: {
           in: [COUPON_USAGE_STATUS.RESERVED, COUPON_USAGE_STATUS.REDEEMED],
         },
@@ -176,22 +204,33 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
 
     let reserved = 0;
     let redeemed = 0;
+
     for (const row of grouped) {
-      if (row.status === COUPON_USAGE_STATUS.RESERVED)
+      if (row.status === COUPON_USAGE_STATUS.RESERVED) {
         reserved = row._count._all;
-      if (row.status === COUPON_USAGE_STATUS.REDEEMED)
+      }
+
+      if (row.status === COUPON_USAGE_STATUS.REDEEMED) {
         redeemed = row._count._all;
+      }
     }
 
     await this.tx.promotion.update({
-      where: { id: normId },
-      data: { reservedCount: reserved, redeemedCount: redeemed },
+      where: { id: normalizedPromotionId },
+      data: {
+        reservedCount: reserved,
+        redeemedCount: redeemed,
+      },
     });
 
     const record = await this.tx.promotion.findFirst({
-      where: { organizationId: normOrg, id: normId },
+      where: {
+        organizationId: normalizedOrganizationId,
+        id: normalizedPromotionId,
+      },
       include: promotionWithRelationsInclude,
     });
+
     return record ? PrismaPromotionMapper.toDomain(record) : null;
   }
 
@@ -200,13 +239,13 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
     couponId: string,
     now: Date,
   ): Promise<Coupon | null> {
-    const normOrg = organizationId.trim();
-    const normId = couponId.trim();
+    const normalizedOrganizationId = organizationId.trim();
+    const normalizedCouponId = couponId.trim();
 
     await this.tx.couponUsage.updateMany({
       where: {
-        organizationId: normOrg,
-        couponId: normId,
+        organizationId: normalizedOrganizationId,
+        couponId: normalizedCouponId,
         status: COUPON_USAGE_STATUS.RESERVED,
         expiresAt: { lte: now },
       },
@@ -221,8 +260,8 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
     const grouped = await this.tx.couponUsage.groupBy({
       by: ['status'],
       where: {
-        organizationId: normOrg,
-        couponId: normId,
+        organizationId: normalizedOrganizationId,
+        couponId: normalizedCouponId,
         status: {
           in: [COUPON_USAGE_STATUS.RESERVED, COUPON_USAGE_STATUS.REDEEMED],
         },
@@ -232,21 +271,32 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
 
     let reserved = 0;
     let redeemed = 0;
+
     for (const row of grouped) {
-      if (row.status === COUPON_USAGE_STATUS.RESERVED)
+      if (row.status === COUPON_USAGE_STATUS.RESERVED) {
         reserved = row._count._all;
-      if (row.status === COUPON_USAGE_STATUS.REDEEMED)
+      }
+
+      if (row.status === COUPON_USAGE_STATUS.REDEEMED) {
         redeemed = row._count._all;
+      }
     }
 
     await this.tx.coupon.update({
-      where: { id: normId },
-      data: { reservedCount: reserved, redeemedCount: redeemed },
+      where: { id: normalizedCouponId },
+      data: {
+        reservedCount: reserved,
+        redeemedCount: redeemed,
+      },
     });
 
     const record = await this.tx.coupon.findFirst({
-      where: { organizationId: normOrg, id: normId },
+      where: {
+        organizationId: normalizedOrganizationId,
+        id: normalizedCouponId,
+      },
     });
+
     return record ? PrismaCouponMapper.toDomain(record) : null;
   }
 
@@ -372,6 +422,7 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
     await this.tx.promotionBranchScope.deleteMany({
       where: { promotionId: promotion.id },
     });
+
     if (promotion.scope.selectedBranchIds.length > 0) {
       await this.tx.promotionBranchScope.createMany({
         data: promotion.scope.selectedBranchIds.map((branchId) => ({
@@ -385,6 +436,7 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
     await this.tx.promotionTarget.deleteMany({
       where: { promotionId: promotion.id },
     });
+
     if (promotion.target.references.length > 0) {
       await this.tx.promotionTarget.createMany({
         data: promotion.target.references.map((ref) => ({
@@ -423,6 +475,7 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
     await this.tx.campaignBranchScope.deleteMany({
       where: { campaignId: campaign.id },
     });
+
     if (campaign.scope.selectedBranchIds.length > 0) {
       await this.tx.campaignBranchScope.createMany({
         data: campaign.scope.selectedBranchIds.map((branchId) => ({
@@ -435,8 +488,16 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
   }
 
   async saveCoupon(coupon: Coupon): Promise<void> {
-    await this.tx
-      .$executeRaw`SELECT pg_advisory_xact_lock(hashtext('promotion_coupon_code:' || ${coupon.organizationId} || ':' || ${coupon.code.value}))`;
+    await this.tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(
+        hashtext(
+          'promotion_coupon_code:' ||
+          ${coupon.organizationId} ||
+          ':' ||
+          ${coupon.code.value}
+        )
+      )
+    `;
 
     const collision = await this.tx.coupon.findFirst({
       where: {
@@ -488,6 +549,7 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
       ) {
         throw new CouponCodeAlreadyExistsError(coupon.code.value);
       }
+
       throw error;
     }
   }
@@ -517,19 +579,27 @@ class PrismaPromotionMutationTransaction implements PromotionMutationTransaction
 }
 
 @Injectable()
-export class PrismaPromotionTransactionRunner implements PromotionTransactionRunner {
+export class PrismaPromotionUnitOfWork implements PromotionUnitOfWork {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
   ) {}
 
-  async run<T>(
-    work: (tx: PromotionMutationTransaction) => Promise<T>,
+  async execute<T>(
+    operation: (context: PromotionUnitOfWorkContext) => Promise<T>,
   ): Promise<T> {
     try {
-      return await this.prisma.$transaction((prismaTx) =>
-        work(new PrismaPromotionMutationTransaction(prismaTx)),
-      );
+      return await this.prisma.$transaction(async (prismaTx) => {
+        const transactionContext = new PrismaPromotionTransactionContext(
+          prismaTx,
+        );
+
+        return operation({
+          campaignRepository: transactionContext,
+          promotionRepository: transactionContext,
+          couponRepository: transactionContext,
+        });
+      });
     } catch (error) {
       if (
         error instanceof CouponCodeAlreadyExistsError ||
@@ -537,6 +607,7 @@ export class PrismaPromotionTransactionRunner implements PromotionTransactionRun
       ) {
         throw error;
       }
+
       if (
         error instanceof Error &&
         error.name &&
@@ -547,6 +618,7 @@ export class PrismaPromotionTransactionRunner implements PromotionTransactionRun
       ) {
         throw error;
       }
+
       throw normalizePrismaError(error);
     }
   }

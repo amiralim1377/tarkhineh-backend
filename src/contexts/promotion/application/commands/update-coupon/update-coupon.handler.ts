@@ -23,14 +23,15 @@ import {
 import {
   PROMOTION_TRANSACTION_RUNNER,
   type PromotionTransactionRunner,
-} from '../../ports/promotion-transaction.port.js';
+} from '../../ports/promotion-unit-of-work.port.js';
 import type { CouponReadModel } from '../../read-models/coupon.read-model.js';
 import { UpdateCouponCommand } from './update-coupon.command.js';
 
 @CommandHandler(UpdateCouponCommand)
-export class UpdateCouponHandler
-  implements ICommandHandler<UpdateCouponCommand, CouponReadModel>
-{
+export class UpdateCouponHandler implements ICommandHandler<
+  UpdateCouponCommand,
+  CouponReadModel
+> {
   constructor(
     @Inject(PROMOTION_AUTHORIZATION_PORT)
     private readonly authorizationPort: PromotionAuthorizationPort,
