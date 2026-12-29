@@ -40,6 +40,7 @@ export class ExecutionScope {
     const normalizedOwnerBranchId = input.ownerBranchId?.trim() || null;
 
     const rawBranchIds = input.selectedBranchIds ?? [];
+
     if (!Array.isArray(rawBranchIds)) {
       throw new InvalidPromotionDataError(
         PROMOTION_ERROR_CODE.EXECUTION_SCOPE_INVALID,
@@ -48,7 +49,9 @@ export class ExecutionScope {
     }
 
     const normalizedBranchIds: string[] = [];
+
     const seen = new Set<string>();
+
     for (const rawId of rawBranchIds) {
       if (typeof rawId !== 'string' || rawId.trim().length === 0) {
         throw new InvalidPromotionDataError(
@@ -56,6 +59,7 @@ export class ExecutionScope {
           'Selected branch IDs must be non-empty strings.',
         );
       }
+
       const trimmed = rawId.trim();
       if (!seen.has(trimmed)) {
         seen.add(trimmed);
