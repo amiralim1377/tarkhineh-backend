@@ -21,8 +21,8 @@ import {
   type PromotionRepository,
 } from '../../ports/promotion.repository.port.js';
 import {
-  PROMOTION_TRANSACTION_RUNNER,
-  type PromotionTransactionRunner,
+  PROMOTION_UNIT_OF_WORK,
+  type PromotionUnitOfWork,
 } from '../../ports/promotion-unit-of-work.port.js';
 import type { CouponReadModel } from '../../read-models/coupon.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
@@ -38,8 +38,8 @@ export class CreateCouponHandler implements ICommandHandler<
     private readonly authorizationPort: PromotionAuthorizationPort,
     @Inject(PROMOTION_REPOSITORY_PORT)
     private readonly promotionRepository: PromotionRepository,
-    @Inject(PROMOTION_TRANSACTION_RUNNER)
-    private readonly transactionRunner: PromotionTransactionRunner,
+    @Inject(PROMOTION_UNIT_OF_WORK)
+    private readonly unitOfWork: PromotionUnitOfWork,
     private readonly scopeValidator: PromotionScopeAndTargetValidatorService,
     @Inject(CLOCK)
     private readonly clock: Clock,
@@ -69,6 +69,7 @@ export class CreateCouponHandler implements ICommandHandler<
       ownerBranchId,
       resource: 'COUPON',
     });
+
     if (!canManageCoupon) {
       throw new PromotionForbiddenError(
         'Actor is not authorized to create coupons in this scope.',
@@ -79,6 +80,7 @@ export class CreateCouponHandler implements ICommandHandler<
       organizationId,
       promotionId,
     );
+
     if (!initialPromotion) {
       throw new PromotionNotFoundError(promotionId);
     }
@@ -89,6 +91,7 @@ export class CreateCouponHandler implements ICommandHandler<
       ownerBranchId: initialPromotion.ownerBranchId,
       resource: 'PROMOTION',
     });
+
     if (!canManagePromotion) {
       throw new PromotionForbiddenError(
         'Actor is not authorized to issue coupons for this promotion.',
@@ -96,6 +99,7 @@ export class CreateCouponHandler implements ICommandHandler<
     }
 
     const now = this.clock.now();
+
     const coupon = Coupon.create({
       organizationId: initialPromotion.organizationId,
       promotionId: initialPromotion.id,
@@ -119,17 +123,25 @@ export class CreateCouponHandler implements ICommandHandler<
       );
     }
 
-    await this.transactionRunner.run(async (tx) => {
-      const lockedPromotion = await tx.findAndLockPromotion(
-        organizationId,
-        promotionId,
-      );
-      if (!lockedPromotion) {
-        throw new PromotionNotFoundError(promotionId);
-      }
-      coupon.assertCompatibleWithPromotion(lockedPromotion);
-      await tx.saveCoupon(coupon);
-    });
+    await this.unitOfWork.execute(
+      async ({
+        promotionRepository: promotionTransaction,
+        couponRepository: couponTransaction,
+      }) => {
+        const lockedPromotion = await promotionTransaction.findAndLockPromotion(
+          organizationId,
+          promotionId,
+        );
+
+        if (!lockedPromotion) {
+          throw new PromotionNotFoundError(promotionId);
+        }
+
+        coupon.assertCompatibleWithPromotion(lockedPromotion);
+
+        await couponTransaction.saveCoupon(coupon);
+      },
+    );
 
     this.logger.info('Coupon created', {
       event: 'promotion.coupon.created',

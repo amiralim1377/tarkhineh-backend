@@ -25,8 +25,8 @@ import {
   type PromotionRepository,
 } from '../../ports/promotion.repository.port.js';
 import {
-  PROMOTION_TRANSACTION_RUNNER,
-  type PromotionTransactionRunner,
+  PROMOTION_UNIT_OF_WORK,
+  type PromotionUnitOfWork,
 } from '../../ports/promotion-unit-of-work.port.js';
 import type { PromotionReadModel } from '../../read-models/promotion.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
@@ -42,8 +42,8 @@ export class UpdatePromotionHandler implements ICommandHandler<
     private readonly authorizationPort: PromotionAuthorizationPort,
     @Inject(PROMOTION_REPOSITORY_PORT)
     private readonly promotionRepository: PromotionRepository,
-    @Inject(PROMOTION_TRANSACTION_RUNNER)
-    private readonly transactionRunner: PromotionTransactionRunner,
+    @Inject(PROMOTION_UNIT_OF_WORK)
+    private readonly unitOfWork: PromotionUnitOfWork,
     private readonly scopeValidator: PromotionScopeAndTargetValidatorService,
     @Inject(CLOCK)
     private readonly clock: Clock,
@@ -95,71 +95,92 @@ export class UpdatePromotionHandler implements ICommandHandler<
       target: initialPromotion.target,
     });
 
-    const { parentCampaign } = await this.transactionRunner.run(async (tx) => {
-      let lockedCampaign: Campaign | null = null;
-      if (initialPromotion.campaignId !== null) {
-        lockedCampaign = await tx.findAndLockCampaign(
-          organizationId,
-          initialPromotion.campaignId,
-        );
-        if (!lockedCampaign) {
-          throw new CampaignNotFoundError(initialPromotion.campaignId);
+    const { parentCampaign } = await this.unitOfWork.execute(
+      async ({
+        campaignRepository: campaignTransaction,
+        promotionRepository: promotionTransaction,
+        couponRepository: couponTransaction,
+      }) => {
+        let lockedCampaign: Campaign | null = null;
+
+        if (initialPromotion.campaignId !== null) {
+          lockedCampaign = await campaignTransaction.findAndLockCampaign(
+            organizationId,
+            initialPromotion.campaignId,
+          );
+
+          if (!lockedCampaign) {
+            throw new CampaignNotFoundError(initialPromotion.campaignId);
+          }
         }
-      }
 
-      await tx.findAndLockPromotion(organizationId, promotionId);
-      const reconciledPromotion = await tx.reconcilePromotionCountersFromLedger(
-        organizationId,
-        promotionId,
-        now,
-      );
-      if (!reconciledPromotion) {
-        throw new PromotionNotFoundError(promotionId);
-      }
+        const lockedPromotion = await promotionTransaction.findAndLockPromotion(
+          organizationId,
+          promotionId,
+        );
 
-      if (
-        reconciledPromotion.campaignId !== (initialPromotion.campaignId ?? null)
-      ) {
-        throw new PromotionConcurrencyConflictError(
-          'Promotion',
+        if (!lockedPromotion) {
+          throw new PromotionNotFoundError(promotionId);
+        }
+
+        const reconciledPromotion =
+          await promotionTransaction.reconcilePromotionCountersFromLedger(
+            organizationId,
+            promotionId,
+            now,
+          );
+
+        if (!reconciledPromotion) {
+          throw new PromotionNotFoundError(promotionId);
+        }
+
+        if (
+          reconciledPromotion.campaignId !==
+          (initialPromotion.campaignId ?? null)
+        ) {
+          throw new PromotionConcurrencyConflictError(
+            'Promotion',
+            reconciledPromotion.id,
+          );
+        }
+
+        const coupons = await couponTransaction.findAndLockCouponsByPromotionId(
+          reconciledPromotion.organizationId,
           reconciledPromotion.id,
         );
-      }
 
-      const coupons = await tx.findAndLockCouponsByPromotionId(
-        reconciledPromotion.organizationId,
-        reconciledPromotion.id,
-      );
+        reconciledPromotion.update({
+          ...updates,
+          now,
+        });
 
-      reconciledPromotion.update({
-        ...updates,
-        now,
-      });
-
-      const nonArchivedCoupons = coupons.filter(
-        (coupon) => !coupon.isArchived(),
-      );
-      if (
-        !reconciledPromotion.supportsCoupon() &&
-        nonArchivedCoupons.length > 0
-      ) {
-        throw new PromotionHasCouponsError(reconciledPromotion.id);
-      }
-
-      for (const coupon of nonArchivedCoupons) {
-        coupon.assertCompatibleWithPromotion(reconciledPromotion);
-      }
-
-      if (lockedCampaign) {
-        CampaignPromotionCompatibilityPolicy.assertCompatible(
-          lockedCampaign,
-          reconciledPromotion,
+        const nonArchivedCoupons = coupons.filter(
+          (coupon) => !coupon.isArchived(),
         );
-      }
 
-      await tx.updatePromotion(reconciledPromotion);
-      return { parentCampaign: lockedCampaign };
-    });
+        if (
+          !reconciledPromotion.supportsCoupon() &&
+          nonArchivedCoupons.length > 0
+        ) {
+          throw new PromotionHasCouponsError(reconciledPromotion.id);
+        }
+
+        for (const coupon of nonArchivedCoupons) {
+          coupon.assertCompatibleWithPromotion(reconciledPromotion);
+        }
+
+        if (lockedCampaign) {
+          CampaignPromotionCompatibilityPolicy.assertCompatible(
+            lockedCampaign,
+            reconciledPromotion,
+          );
+        }
+
+        await promotionTransaction.updatePromotion(reconciledPromotion);
+
+        return { parentCampaign: lockedCampaign };
+      },
+    );
 
     const reloaded =
       (await this.promotionRepository.findById(organizationId, promotionId)) ??

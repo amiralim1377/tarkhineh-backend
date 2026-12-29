@@ -28,8 +28,8 @@ import {
   type PromotionRepository,
 } from '../../ports/promotion.repository.port.js';
 import {
-  PROMOTION_TRANSACTION_RUNNER,
-  type PromotionTransactionRunner,
+  PROMOTION_UNIT_OF_WORK,
+  type PromotionUnitOfWork,
 } from '../../ports/promotion-unit-of-work.port.js';
 import {
   AttachPromotionToCampaignCommand,
@@ -48,8 +48,8 @@ export class AttachPromotionToCampaignHandler implements ICommandHandler<
     private readonly campaignRepository: CampaignRepository,
     @Inject(PROMOTION_REPOSITORY_PORT)
     private readonly promotionRepository: PromotionRepository,
-    @Inject(PROMOTION_TRANSACTION_RUNNER)
-    private readonly transactionRunner: PromotionTransactionRunner,
+    @Inject(PROMOTION_UNIT_OF_WORK)
+    private readonly unitOfWork: PromotionUnitOfWork,
     @Inject(CLOCK)
     private readonly clock: Clock,
     @Inject(LOGGER_PORT)
@@ -103,20 +103,26 @@ export class AttachPromotionToCampaignHandler implements ICommandHandler<
     }
 
     const now = this.clock.now();
-    const { campaign, promotion, mutated } = await this.transactionRunner.run(
-      async (tx) => {
-        const lockedCampaign = await tx.findAndLockCampaign(
+
+    const { campaign, promotion, mutated } = await this.unitOfWork.execute(
+      async ({
+        campaignRepository: campaignTransaction,
+        promotionRepository: promotionTransaction,
+      }) => {
+        const lockedCampaign = await campaignTransaction.findAndLockCampaign(
           organizationId,
           campaignId,
         );
+
         if (!lockedCampaign) {
           throw new CampaignNotFoundError(campaignId);
         }
 
-        const lockedPromotion = await tx.findAndLockPromotion(
+        const lockedPromotion = await promotionTransaction.findAndLockPromotion(
           organizationId,
           promotionId,
         );
+
         if (!lockedPromotion) {
           throw new PromotionNotFoundError(promotionId);
         }
@@ -138,7 +144,9 @@ export class AttachPromotionToCampaignHandler implements ICommandHandler<
 
         if (lockedPromotion.campaignId !== lockedCampaign.id) {
           lockedPromotion.attachToCampaign(lockedCampaign.id, now);
-          await tx.updatePromotion(lockedPromotion);
+
+          await promotionTransaction.updatePromotion(lockedPromotion);
+
           return {
             campaign: lockedCampaign,
             promotion: lockedPromotion,

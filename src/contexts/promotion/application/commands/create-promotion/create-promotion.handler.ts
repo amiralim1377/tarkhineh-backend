@@ -27,8 +27,8 @@ import {
   type PromotionRepository,
 } from '../../ports/promotion.repository.port.js';
 import {
-  PROMOTION_TRANSACTION_RUNNER,
-  type PromotionTransactionRunner,
+  PROMOTION_UNIT_OF_WORK,
+  type PromotionUnitOfWork,
 } from '../../ports/promotion-unit-of-work.port.js';
 import type { PromotionReadModel } from '../../read-models/promotion.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
@@ -46,8 +46,8 @@ export class CreatePromotionHandler implements ICommandHandler<
     private readonly promotionRepository: PromotionRepository,
     @Inject(CAMPAIGN_REPOSITORY_PORT)
     private readonly campaignRepository: CampaignRepository,
-    @Inject(PROMOTION_TRANSACTION_RUNNER)
-    private readonly transactionRunner: PromotionTransactionRunner,
+    @Inject(PROMOTION_UNIT_OF_WORK)
+    private readonly unitOfWork: PromotionUnitOfWork,
     private readonly scopeValidator: PromotionScopeAndTargetValidatorService,
     @Inject(CLOCK)
     private readonly clock: Clock,
@@ -171,21 +171,30 @@ export class CreatePromotionHandler implements ICommandHandler<
     });
 
     if (normalizedCampaignId !== null) {
-      parentCampaign = await this.transactionRunner.run(async (tx) => {
-        const lockedCampaign = await tx.findAndLockCampaign(
-          organizationId,
-          normalizedCampaignId,
-        );
-        if (!lockedCampaign) {
-          throw new CampaignNotFoundError(normalizedCampaignId);
-        }
-        CampaignPromotionCompatibilityPolicy.assertCompatible(
-          lockedCampaign,
-          promotion,
-        );
-        await tx.savePromotion(promotion);
-        return lockedCampaign;
-      });
+      parentCampaign = await this.unitOfWork.execute(
+        async ({
+          campaignRepository: campaignTransaction,
+          promotionRepository: promotionTransaction,
+        }) => {
+          const lockedCampaign = await campaignTransaction.findAndLockCampaign(
+            organizationId,
+            normalizedCampaignId,
+          );
+
+          if (!lockedCampaign) {
+            throw new CampaignNotFoundError(normalizedCampaignId);
+          }
+
+          CampaignPromotionCompatibilityPolicy.assertCompatible(
+            lockedCampaign,
+            promotion,
+          );
+
+          await promotionTransaction.savePromotion(promotion);
+
+          return lockedCampaign;
+        },
+      );
     } else {
       await this.promotionRepository.save(promotion);
     }

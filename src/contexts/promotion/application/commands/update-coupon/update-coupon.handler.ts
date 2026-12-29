@@ -21,8 +21,8 @@ import {
   type PromotionAuthorizationPort,
 } from '../../ports/promotion-authorization.port.js';
 import {
-  PROMOTION_TRANSACTION_RUNNER,
-  type PromotionTransactionRunner,
+  PROMOTION_UNIT_OF_WORK,
+  type PromotionUnitOfWork,
 } from '../../ports/promotion-unit-of-work.port.js';
 import type { CouponReadModel } from '../../read-models/coupon.read-model.js';
 import { UpdateCouponCommand } from './update-coupon.command.js';
@@ -37,8 +37,8 @@ export class UpdateCouponHandler implements ICommandHandler<
     private readonly authorizationPort: PromotionAuthorizationPort,
     @Inject(COUPON_REPOSITORY_PORT)
     private readonly couponRepository: CouponRepository,
-    @Inject(PROMOTION_TRANSACTION_RUNNER)
-    private readonly transactionRunner: PromotionTransactionRunner,
+    @Inject(PROMOTION_UNIT_OF_WORK)
+    private readonly unitOfWork: PromotionUnitOfWork,
     @Inject(CLOCK)
     private readonly clock: Clock,
     @Inject(LOGGER_PORT)
@@ -77,36 +77,54 @@ export class UpdateCouponHandler implements ICommandHandler<
     }
 
     const now = this.clock.now();
-    await this.transactionRunner.run(async (tx) => {
-      const lockedPromotion = await tx.findAndLockPromotion(
-        initialCoupon.organizationId,
-        initialCoupon.promotionId,
-      );
-      if (!lockedPromotion) {
-        throw new PromotionNotFoundError(initialCoupon.promotionId);
-      }
 
-      await tx.findAndLockCoupon(initialCoupon.organizationId, couponId);
-      const reconciledCoupon = await tx.reconcileCouponCountersFromLedger(
-        initialCoupon.organizationId,
-        couponId,
-        now,
-      );
-      if (!reconciledCoupon) {
-        throw new CouponNotFoundError(couponId);
-      }
+    await this.unitOfWork.execute(
+      async ({
+        promotionRepository: promotionTransaction,
+        couponRepository: couponTransaction,
+      }) => {
+        const lockedPromotion = await promotionTransaction.findAndLockPromotion(
+          initialCoupon.organizationId,
+          initialCoupon.promotionId,
+        );
 
-      reconciledCoupon.update({
-        startsAt,
-        endsAt,
-        maxTotalUses,
-        maxUsesPerCustomer,
-        now,
-      });
+        if (!lockedPromotion) {
+          throw new PromotionNotFoundError(initialCoupon.promotionId);
+        }
 
-      reconciledCoupon.assertCompatibleWithPromotion(lockedPromotion);
-      await tx.updateCoupon(reconciledCoupon);
-    });
+        const lockedCoupon = await couponTransaction.findAndLockCoupon(
+          initialCoupon.organizationId,
+          couponId,
+        );
+
+        if (!lockedCoupon) {
+          throw new CouponNotFoundError(couponId);
+        }
+
+        const reconciledCoupon =
+          await couponTransaction.reconcileCouponCountersFromLedger(
+            initialCoupon.organizationId,
+            couponId,
+            now,
+          );
+
+        if (!reconciledCoupon) {
+          throw new CouponNotFoundError(couponId);
+        }
+
+        reconciledCoupon.update({
+          startsAt,
+          endsAt,
+          maxTotalUses,
+          maxUsesPerCustomer,
+          now,
+        });
+
+        reconciledCoupon.assertCompatibleWithPromotion(lockedPromotion);
+
+        await couponTransaction.updateCoupon(reconciledCoupon);
+      },
+    );
 
     const reloaded =
       (await this.couponRepository.findById(organizationId, couponId)) ??
