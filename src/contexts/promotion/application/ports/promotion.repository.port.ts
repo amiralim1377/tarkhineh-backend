@@ -1,4 +1,4 @@
-import type { Promotion } from '../../domain/entities/promotion.entity.js';
+import type { Promotion } from '../../domain/entities/promotion.js';
 import type { PromotionActivationMode } from '../../domain/types/activation-mode.type.js';
 import type { DiscountTargetType } from '../../domain/types/discount-target-type.type.js';
 import type { PromotionOwnerType } from '../../domain/types/owner-type.type.js';

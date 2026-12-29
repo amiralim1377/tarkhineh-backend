@@ -1,6 +1,6 @@
 import type { Clock } from '../../../../shared/application/ports/clock.port.js';
 import type { LoggerPort } from '../../../../shared/application/ports/logger.port.js';
-import type { Promotion } from '../../domain/entities/promotion.entity.js';
+import type { Promotion } from '../../domain/entities/promotion.js';
 import { PromotionNotFoundError } from '../errors/promotion-not-found.error.js';
 import { PromotionForbiddenError } from '../errors/promotion-forbidden.error.js';
 import { PromotionReadModelMapper } from '../mappers/promotion-read-model.mapper.js';

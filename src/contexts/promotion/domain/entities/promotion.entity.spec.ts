@@ -8,7 +8,7 @@ import { EXECUTION_SCOPE_TYPE } from '../types/execution-scope-type.type.js';
 import { FIXED_DISCOUNT_APPLICATION_BASIS } from '../types/fixed-discount-application-basis.type.js';
 import { PROMOTION_OWNER_TYPE } from '../types/owner-type.type.js';
 import { STACKING_MODE } from '../types/stacking-mode.type.js';
-import { Promotion } from './promotion.entity.js';
+import { Promotion } from './promotion.js';
 
 describe('Promotion Entity', () => {
   const startsAt = new Date('2026-07-01T00:00:00.000Z');

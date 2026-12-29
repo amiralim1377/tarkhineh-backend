@@ -1,5 +1,5 @@
 import type { Prisma } from '../../../../../generated/prisma/client.js';
-import { Promotion } from '../../../domain/entities/promotion.entity.js';
+import { Promotion } from '../../../domain/entities/promotion.js';
 import type { PromotionActivationMode } from '../../../domain/types/activation-mode.type.js';
 import type { DiscountEffectType } from '../../../domain/types/discount-effect-type.type.js';
 import type { DiscountTargetReferenceType } from '../../../domain/types/discount-target-reference-type.type.js';

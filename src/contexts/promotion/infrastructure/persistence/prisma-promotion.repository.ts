@@ -8,7 +8,7 @@ import type {
   FindPromotionsPageInput,
   PromotionRepository,
 } from '../../application/ports/promotion.repository.port.js';
-import type { Promotion } from '../../domain/entities/promotion.entity.js';
+import type { Promotion } from '../../domain/entities/promotion.js';
 import { PROMOTION_ACTIVATION_MODE } from '../../domain/types/activation-mode.type.js';
 import { EXECUTION_SCOPE_TYPE } from '../../domain/types/execution-scope-type.type.js';
 import { PROMOTION_STATUS } from '../../domain/types/promotion-status.type.js';
