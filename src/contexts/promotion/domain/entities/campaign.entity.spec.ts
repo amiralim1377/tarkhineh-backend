@@ -6,7 +6,7 @@ import { CAMPAIGN_STATUS } from '../types/campaign-status.type.js';
 import { EXECUTION_SCOPE_TYPE } from '../types/execution-scope-type.type.js';
 import { PROMOTION_OWNER_TYPE } from '../types/owner-type.type.js';
 import { SCHEDULE_STATUS } from '../types/schedule-status.type.js';
-import { Campaign } from './campaign.entity.js';
+import { Campaign } from './campaign.js';
 
 describe('Campaign Entity', () => {
   const createdAt = new Date('2026-07-01T00:00:00.000Z');

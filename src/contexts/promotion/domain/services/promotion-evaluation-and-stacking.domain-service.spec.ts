@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Campaign } from '../entities/campaign.entity.js';
-import { Coupon } from '../entities/coupon.entity.js';
-import { Promotion } from '../entities/promotion.entity.js';
+import { Campaign } from '../entities/campaign.js';
+import { Coupon } from '../entities/coupon.js';
+import { Promotion } from '../entities/promotion.js';
 import { PROMOTION_ACTIVATION_MODE } from '../types/activation-mode.type.js';
 import { DISCOUNT_EFFECT_TYPE } from '../types/discount-effect-type.type.js';
 import { DISCOUNT_TARGET_REFERENCE_TYPE } from '../types/discount-target-reference-type.type.js';

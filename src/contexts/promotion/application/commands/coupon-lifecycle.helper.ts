@@ -1,6 +1,6 @@
 import type { Clock } from '../../../../shared/application/ports/clock.port.js';
 import type { LoggerPort } from '../../../../shared/application/ports/logger.port.js';
-import type { Coupon } from '../../domain/entities/coupon.entity.js';
+import type { Coupon } from '../../domain/entities/coupon.js';
 import { InvalidCouponDataError } from '../../domain/errors/invalid-coupon-data.error.js';
 import { PROMOTION_ERROR_CODE } from '../../domain/errors/promotion-error-code.js';
 import { CouponNotFoundError } from '../errors/coupon-not-found.error.js';

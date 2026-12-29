@@ -1,6 +1,6 @@
 import type { Clock } from '../../../../shared/application/ports/clock.port.js';
 import type { LoggerPort } from '../../../../shared/application/ports/logger.port.js';
-import type { Campaign } from '../../domain/entities/campaign.entity.js';
+import type { Campaign } from '../../domain/entities/campaign.js';
 import { CampaignNotFoundError } from '../errors/campaign-not-found.error.js';
 import { PromotionForbiddenError } from '../errors/promotion-forbidden.error.js';
 import { PromotionReadModelMapper } from '../mappers/promotion-read-model.mapper.js';

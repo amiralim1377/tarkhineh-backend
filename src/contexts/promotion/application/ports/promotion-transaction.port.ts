@@ -1,6 +1,6 @@
-import type { Campaign } from '../../domain/entities/campaign.entity.js';
-import type { Coupon } from '../../domain/entities/coupon.entity.js';
-import type { Promotion } from '../../domain/entities/promotion.entity.js';
+import type { Campaign } from '../../domain/entities/campaign.js';
+import type { Coupon } from '../../domain/entities/coupon.js';
+import type { Promotion } from '../../domain/entities/promotion.js';
 
 export const PROMOTION_TRANSACTION_RUNNER = Symbol(
   'PROMOTION_TRANSACTION_RUNNER',
@@ -56,7 +56,5 @@ export interface PromotionMutationTransaction {
 }
 
 export interface PromotionTransactionRunner {
-  run<T>(
-    work: (tx: PromotionMutationTransaction) => Promise<T>,
-  ): Promise<T>;
+  run<T>(work: (tx: PromotionMutationTransaction) => Promise<T>): Promise<T>;
 }

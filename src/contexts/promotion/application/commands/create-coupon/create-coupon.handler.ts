@@ -8,7 +8,7 @@ import {
   LOGGER_PORT,
   type LoggerPort,
 } from '../../../../../shared/application/ports/logger.port.js';
-import { Coupon } from '../../../domain/entities/coupon.entity.js';
+import { Coupon } from '../../../domain/entities/coupon.js';
 import { PromotionForbiddenError } from '../../errors/promotion-forbidden.error.js';
 import { PromotionNotFoundError } from '../../errors/promotion-not-found.error.js';
 import { PromotionReadModelMapper } from '../../mappers/promotion-read-model.mapper.js';
@@ -29,9 +29,10 @@ import { PromotionScopeAndTargetValidatorService } from '../../services/promotio
 import { CreateCouponCommand } from './create-coupon.command.js';
 
 @CommandHandler(CreateCouponCommand)
-export class CreateCouponHandler
-  implements ICommandHandler<CreateCouponCommand, CouponReadModel>
-{
+export class CreateCouponHandler implements ICommandHandler<
+  CreateCouponCommand,
+  CouponReadModel
+> {
   constructor(
     @Inject(PROMOTION_AUTHORIZATION_PORT)
     private readonly authorizationPort: PromotionAuthorizationPort,

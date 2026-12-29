@@ -8,7 +8,7 @@ import type {
   FindCampaignsPageInput,
 } from '../../application/ports/campaign.repository.port.js';
 import { PromotionConcurrencyConflictError } from '../../application/errors/promotion-concurrency-conflict.error.js';
-import type { Campaign } from '../../domain/entities/campaign.entity.js';
+import type { Campaign } from '../../domain/entities/campaign.js';
 import {
   PrismaCampaignMapper,
   campaignWithScopesInclude,

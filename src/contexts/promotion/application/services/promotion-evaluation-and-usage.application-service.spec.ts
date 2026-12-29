@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Clock } from '../../../../shared/application/ports/clock.port.js';
 import type { LoggerPort } from '../../../../shared/application/ports/logger.port.js';
-import { Coupon } from '../../domain/entities/coupon.entity.js';
-import { Promotion } from '../../domain/entities/promotion.entity.js';
+import { Coupon } from '../../domain/entities/coupon.js';
+import { Promotion } from '../../domain/entities/promotion.js';
 import { PROMOTION_ACTIVATION_MODE } from '../../domain/types/activation-mode.type.js';
 import { DISCOUNT_EFFECT_TYPE } from '../../domain/types/discount-effect-type.type.js';
 import { DISCOUNT_TARGET_TYPE } from '../../domain/types/discount-target-type.type.js';
@@ -206,7 +206,9 @@ describe('PromotionEvaluationApplicationService & CouponUsageApplicationService'
       'p-auto',
     ]);
     expect(result.instructions[0].promotionVersion).toBe(1);
-    expect(deps.couponUsageRepo.reserveCouponsAtomically).not.toHaveBeenCalled();
+    expect(
+      deps.couponUsageRepo.reserveCouponsAtomically,
+    ).not.toHaveBeenCalled();
   });
 
   it('rejects duplicate coupons mapping to the same promotion in reserveCouponUsages', async () => {
@@ -275,7 +277,9 @@ describe('PromotionEvaluationApplicationService & CouponUsageApplicationService'
         ELIGIBILITY_REJECTION_REASON.DUPLICATE_COUPON_FOR_PROMOTION,
       );
     }
-    expect(deps.couponUsageRepo.reserveCouponsAtomically).not.toHaveBeenCalled();
+    expect(
+      deps.couponUsageRepo.reserveCouponsAtomically,
+    ).not.toHaveBeenCalled();
   });
 
   it('uses authoritative active ledger counts rather than stale reservedCount during evaluation', async () => {

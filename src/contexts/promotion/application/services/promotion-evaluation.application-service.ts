@@ -11,8 +11,8 @@ import type {
   PromotionEvaluationService,
   RejectedPromotionDiagnosticView,
 } from '../../contracts/promotion-evaluation.contract.js';
-import type { Coupon } from '../../domain/entities/coupon.entity.js';
-import type { Promotion } from '../../domain/entities/promotion.entity.js';
+import type { Coupon } from '../../domain/entities/coupon.js';
+import type { Promotion } from '../../domain/entities/promotion.js';
 import {
   PromotionEligibilityDomainService,
   type EvaluablePurchaseLine,
@@ -43,9 +43,7 @@ import {
 } from '../ports/promotion.repository.port.js';
 
 @Injectable()
-export class PromotionEvaluationApplicationService
-  implements PromotionEvaluationService
-{
+export class PromotionEvaluationApplicationService implements PromotionEvaluationService {
   private readonly eligibilityService = new PromotionEligibilityDomainService();
   private readonly stackingService = new PromotionStackingDomainService();
 
@@ -67,7 +65,9 @@ export class PromotionEvaluationApplicationService
   async evaluatePromotions(
     input: EvaluatePromotionsContractInput,
   ): Promise<EvaluatePromotionsContractResult> {
-    const now = input.evaluatedAt ? new Date(input.evaluatedAt) : this.clock.now();
+    const now = input.evaluatedAt
+      ? new Date(input.evaluatedAt)
+      : this.clock.now();
     const organizationId = input.organizationId.trim();
     const branchId = input.branchId.trim();
     const customerId = input.customerId?.trim() || null;

@@ -8,7 +8,7 @@ import {
   LOGGER_PORT,
   type LoggerPort,
 } from '../../../../../shared/application/ports/logger.port.js';
-import { Campaign } from '../../../domain/entities/campaign.entity.js';
+import { Campaign } from '../../../domain/entities/campaign.js';
 import { PromotionForbiddenError } from '../../errors/promotion-forbidden.error.js';
 import { PromotionReadModelMapper } from '../../mappers/promotion-read-model.mapper.js';
 import {
@@ -24,9 +24,10 @@ import { PromotionScopeAndTargetValidatorService } from '../../services/promotio
 import { CreateCampaignCommand } from './create-campaign.command.js';
 
 @CommandHandler(CreateCampaignCommand)
-export class CreateCampaignHandler
-  implements ICommandHandler<CreateCampaignCommand, CampaignReadModel>
-{
+export class CreateCampaignHandler implements ICommandHandler<
+  CreateCampaignCommand,
+  CampaignReadModel
+> {
   constructor(
     @Inject(PROMOTION_AUTHORIZATION_PORT)
     private readonly authorizationPort: PromotionAuthorizationPort,

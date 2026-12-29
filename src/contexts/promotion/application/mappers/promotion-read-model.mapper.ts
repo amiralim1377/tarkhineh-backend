@@ -1,8 +1,8 @@
-import type { Campaign } from '../../domain/entities/campaign.entity.js';
-import type { CouponUsage } from '../../domain/entities/coupon-usage.entity.js';
-import type { Coupon } from '../../domain/entities/coupon.entity.js';
-import type { PromotionUsage } from '../../domain/entities/promotion-usage.entity.js';
-import type { Promotion } from '../../domain/entities/promotion.entity.js';
+import type { Campaign } from '../../domain/entities/campaign.js';
+import type { CouponUsage } from '../../domain/entities/coupon-usage.js';
+import type { Coupon } from '../../domain/entities/coupon.js';
+import type { PromotionUsage } from '../../domain/entities/promotion-usage.js';
+import type { Promotion } from '../../domain/entities/promotion.js';
 import type { ReservedCouponUsageContractView } from '../../contracts/coupon-usage.contract.js';
 import type { ReservedPromotionUsageContractView } from '../../contracts/promotion-usage.contract.js';
 import type { CampaignReadModel } from '../read-models/campaign.read-model.js';
@@ -13,10 +13,7 @@ import type {
 import type { PromotionReadModel } from '../read-models/promotion.read-model.js';
 
 export class PromotionReadModelMapper {
-  static toCampaignReadModel(
-    campaign: Campaign,
-    now: Date,
-  ): CampaignReadModel {
+  static toCampaignReadModel(campaign: Campaign, now: Date): CampaignReadModel {
     return {
       id: campaign.id,
       organizationId: campaign.organizationId,

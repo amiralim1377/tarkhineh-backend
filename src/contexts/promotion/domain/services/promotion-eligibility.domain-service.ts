@@ -1,6 +1,6 @@
-import type { Campaign } from '../entities/campaign.entity.js';
-import type { Coupon } from '../entities/coupon.entity.js';
-import type { Promotion } from '../entities/promotion.entity.js';
+import type { Campaign } from '../entities/campaign.js';
+import type { Coupon } from '../entities/coupon.js';
+import type { Promotion } from '../entities/promotion.js';
 import { CAMPAIGN_STATUS } from '../types/campaign-status.type.js';
 import { DISCOUNT_TARGET_TYPE } from '../types/discount-target-type.type.js';
 import {
@@ -415,9 +415,7 @@ export class PromotionEligibilityDomainService {
         };
       }
 
-      if (
-        customerPromotionUsageCount >= promotion.maxApplicationsPerCustomer
-      ) {
+      if (customerPromotionUsageCount >= promotion.maxApplicationsPerCustomer) {
         return {
           eligible: false,
           reason: ELIGIBILITY_REJECTION_REASON.PROMOTION_CUSTOMER_LIMIT_REACHED,
@@ -458,9 +456,7 @@ export class PromotionEligibilityDomainService {
       0,
     );
 
-    if (
-      !promotion.eligibility.satisfiesMinEligibleQuantity(eligibleQuantity)
-    ) {
+    if (!promotion.eligibility.satisfiesMinEligibleQuantity(eligibleQuantity)) {
       return {
         eligible: false,
         reason: ELIGIBILITY_REJECTION_REASON.MINIMUM_QUANTITY_NOT_MET,
@@ -508,8 +504,7 @@ export class PromotionEligibilityDomainService {
           (line) =>
             line.branchMenuCategoryIds.some((id) =>
               branchMenuCategoryIds.has(id),
-            ) ||
-            line.menuCategoryIds.some((id) => menuCategoryIds.has(id)),
+            ) || line.menuCategoryIds.some((id) => menuCategoryIds.has(id)),
         );
       }
     }

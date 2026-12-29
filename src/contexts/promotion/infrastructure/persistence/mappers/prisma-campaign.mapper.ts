@@ -1,5 +1,5 @@
 import type { Prisma } from '../../../../../generated/prisma/client.js';
-import { Campaign } from '../../../domain/entities/campaign.entity.js';
+import { Campaign } from '../../../domain/entities/campaign.js';
 import type { CampaignStatus } from '../../../domain/types/campaign-status.type.js';
 import type { ExecutionScopeType } from '../../../domain/types/execution-scope-type.type.js';
 import type { PromotionOwnerType } from '../../../domain/types/owner-type.type.js';

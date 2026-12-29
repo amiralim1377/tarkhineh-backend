@@ -1,5 +1,5 @@
-import type { Campaign } from '../entities/campaign.entity.js';
-import type { Promotion } from '../entities/promotion.entity.js';
+import type { Campaign } from '../entities/campaign.js';
+import type { Promotion } from '../entities/promotion.js';
 import { CampaignPromotionIncompatibilityError } from '../errors/campaign-promotion-incompatibility.error.js';
 import { PROMOTION_ERROR_CODE } from '../errors/promotion-error-code.js';
 import { PROMOTION_OWNER_TYPE } from '../types/owner-type.type.js';

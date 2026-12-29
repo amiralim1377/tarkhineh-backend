@@ -1,4 +1,4 @@
-import type { Coupon } from '../entities/coupon.entity.js';
+import type { Coupon } from '../entities/coupon.js';
 import { COUPON_STATUS } from '../types/coupon-status.type.js';
 import {
   ELIGIBILITY_REJECTION_REASON,

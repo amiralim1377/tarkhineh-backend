@@ -8,7 +8,7 @@ import {
   LOGGER_PORT,
   type LoggerPort,
 } from '../../../../../shared/application/ports/logger.port.js';
-import type { Campaign } from '../../../domain/entities/campaign.entity.js';
+import type { Campaign } from '../../../domain/entities/campaign.js';
 import { CampaignPromotionCompatibilityPolicy } from '../../../domain/policies/campaign-promotion-compatibility.policy.js';
 import { CampaignNotFoundError } from '../../errors/campaign-not-found.error.js';
 import { PromotionConcurrencyConflictError } from '../../errors/promotion-concurrency-conflict.error.js';
@@ -33,9 +33,10 @@ import { PromotionScopeAndTargetValidatorService } from '../../services/promotio
 import { UpdatePromotionCommand } from './update-promotion.command.js';
 
 @CommandHandler(UpdatePromotionCommand)
-export class UpdatePromotionHandler
-  implements ICommandHandler<UpdatePromotionCommand, PromotionReadModel>
-{
+export class UpdatePromotionHandler implements ICommandHandler<
+  UpdatePromotionCommand,
+  PromotionReadModel
+> {
   constructor(
     @Inject(PROMOTION_AUTHORIZATION_PORT)
     private readonly authorizationPort: PromotionAuthorizationPort,
@@ -51,12 +52,8 @@ export class UpdatePromotionHandler
   ) {}
 
   async execute(command: UpdatePromotionCommand): Promise<PromotionReadModel> {
-    const {
-      actorUserId,
-      organizationId,
-      promotionId,
-      ...updates
-    } = command.input;
+    const { actorUserId, organizationId, promotionId, ...updates } =
+      command.input;
 
     const initialPromotion = await this.promotionRepository.findById(
       organizationId,
@@ -111,12 +108,11 @@ export class UpdatePromotionHandler
       }
 
       await tx.findAndLockPromotion(organizationId, promotionId);
-      const reconciledPromotion =
-        await tx.reconcilePromotionCountersFromLedger(
-          organizationId,
-          promotionId,
-          now,
-        );
+      const reconciledPromotion = await tx.reconcilePromotionCountersFromLedger(
+        organizationId,
+        promotionId,
+        now,
+      );
       if (!reconciledPromotion) {
         throw new PromotionNotFoundError(promotionId);
       }
@@ -140,8 +136,13 @@ export class UpdatePromotionHandler
         now,
       });
 
-      const nonArchivedCoupons = coupons.filter((coupon) => !coupon.isArchived());
-      if (!reconciledPromotion.supportsCoupon() && nonArchivedCoupons.length > 0) {
+      const nonArchivedCoupons = coupons.filter(
+        (coupon) => !coupon.isArchived(),
+      );
+      if (
+        !reconciledPromotion.supportsCoupon() &&
+        nonArchivedCoupons.length > 0
+      ) {
         throw new PromotionHasCouponsError(reconciledPromotion.id);
       }
 

@@ -14,7 +14,7 @@ import {
 } from '../types/owner-type.type.js';
 import { CouponCode } from '../value-objects/coupon-code.vo.js';
 import { ScheduleWindow } from '../value-objects/schedule-window.vo.js';
-import type { Promotion } from './promotion.entity.js';
+import type { Promotion } from './promotion.js';
 
 export interface CreateCouponInput {
   readonly id?: string;
@@ -447,10 +447,7 @@ export class Coupon extends Entity<UniqueId> {
       );
     }
 
-    if (
-      this._branchId !== null &&
-      !promotion.coversBranch(this._branchId)
-    ) {
+    if (this._branchId !== null && !promotion.coversBranch(this._branchId)) {
       throw new InvalidCouponDataError(
         PROMOTION_ERROR_CODE.COUPON_BRANCH_SCOPE_INVALID,
         `Coupon branch "${this._branchId}" is outside the Promotion execution scope.`,

@@ -1,4 +1,4 @@
-import type { Coupon } from '../../domain/entities/coupon.entity.js';
+import type { Coupon } from '../../domain/entities/coupon.js';
 import type { CouponStatus } from '../../domain/types/coupon-status.type.js';
 import type { PromotionOwnerType } from '../../domain/types/owner-type.type.js';
 

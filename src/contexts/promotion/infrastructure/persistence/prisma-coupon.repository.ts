@@ -8,7 +8,7 @@ import type {
   CouponRepository,
   FindCouponsPageInput,
 } from '../../application/ports/coupon.repository.port.js';
-import type { Coupon } from '../../domain/entities/coupon.entity.js';
+import type { Coupon } from '../../domain/entities/coupon.js';
 import { COUPON_STATUS } from '../../domain/types/coupon-status.type.js';
 import { PrismaCouponMapper } from './mappers/prisma-coupon.mapper.js';
 

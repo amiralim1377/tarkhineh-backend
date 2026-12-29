@@ -1,5 +1,5 @@
 import type { CouponUsage as PrismaCouponUsageModel } from '../../../../../generated/prisma/client.js';
-import { CouponUsage } from '../../../domain/entities/coupon-usage.entity.js';
+import { CouponUsage } from '../../../domain/entities/coupon-usage.js';
 import type { CouponUsageStatus } from '../../../domain/types/coupon-usage-status.type.js';
 import { toOptionalSafeInteger } from './prisma-promotion.mapper.js';
 

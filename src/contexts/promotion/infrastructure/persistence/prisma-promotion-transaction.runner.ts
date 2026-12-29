@@ -9,9 +9,9 @@ import type {
   PromotionMutationTransaction,
   PromotionTransactionRunner,
 } from '../../application/ports/promotion-transaction.port.js';
-import type { Campaign } from '../../domain/entities/campaign.entity.js';
-import type { Coupon } from '../../domain/entities/coupon.entity.js';
-import type { Promotion } from '../../domain/entities/promotion.entity.js';
+import type { Campaign } from '../../domain/entities/campaign.js';
+import type { Coupon } from '../../domain/entities/coupon.js';
+import type { Promotion } from '../../domain/entities/promotion.js';
 import { COUPON_STATUS } from '../../domain/types/coupon-status.type.js';
 import { COUPON_USAGE_STATUS } from '../../domain/types/coupon-usage-status.type.js';
 import {
@@ -24,9 +24,7 @@ import {
   promotionWithRelationsInclude,
 } from './mappers/prisma-promotion.mapper.js';
 
-class PrismaPromotionMutationTransaction
-  implements PromotionMutationTransaction
-{
+class PrismaPromotionMutationTransaction implements PromotionMutationTransaction {
   constructor(private readonly tx: Prisma.TransactionClient) {}
 
   async findAndLockCampaign(
@@ -179,8 +177,10 @@ class PrismaPromotionMutationTransaction
     let reserved = 0;
     let redeemed = 0;
     for (const row of grouped) {
-      if (row.status === COUPON_USAGE_STATUS.RESERVED) reserved = row._count._all;
-      if (row.status === COUPON_USAGE_STATUS.REDEEMED) redeemed = row._count._all;
+      if (row.status === COUPON_USAGE_STATUS.RESERVED)
+        reserved = row._count._all;
+      if (row.status === COUPON_USAGE_STATUS.REDEEMED)
+        redeemed = row._count._all;
     }
 
     await this.tx.promotion.update({
@@ -233,8 +233,10 @@ class PrismaPromotionMutationTransaction
     let reserved = 0;
     let redeemed = 0;
     for (const row of grouped) {
-      if (row.status === COUPON_USAGE_STATUS.RESERVED) reserved = row._count._all;
-      if (row.status === COUPON_USAGE_STATUS.REDEEMED) redeemed = row._count._all;
+      if (row.status === COUPON_USAGE_STATUS.RESERVED)
+        reserved = row._count._all;
+      if (row.status === COUPON_USAGE_STATUS.REDEEMED)
+        redeemed = row._count._all;
     }
 
     await this.tx.coupon.update({
@@ -433,7 +435,8 @@ class PrismaPromotionMutationTransaction
   }
 
   async saveCoupon(coupon: Coupon): Promise<void> {
-    await this.tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('promotion_coupon_code:' || ${coupon.organizationId} || ':' || ${coupon.code.value}))`;
+    await this.tx
+      .$executeRaw`SELECT pg_advisory_xact_lock(hashtext('promotion_coupon_code:' || ${coupon.organizationId} || ':' || ${coupon.code.value}))`;
 
     const collision = await this.tx.coupon.findFirst({
       where: {
@@ -514,9 +517,7 @@ class PrismaPromotionMutationTransaction
 }
 
 @Injectable()
-export class PrismaPromotionTransactionRunner
-  implements PromotionTransactionRunner
-{
+export class PrismaPromotionTransactionRunner implements PromotionTransactionRunner {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
@@ -536,7 +537,14 @@ export class PrismaPromotionTransactionRunner
       ) {
         throw error;
       }
-      if (error instanceof Error && error.name && !('code' in error && String((error as { code?: unknown }).code).startsWith('P'))) {
+      if (
+        error instanceof Error &&
+        error.name &&
+        !(
+          'code' in error &&
+          String((error as { code?: unknown }).code).startsWith('P')
+        )
+      ) {
         throw error;
       }
       throw normalizePrismaError(error);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Campaign } from '../entities/campaign.entity.js';
-import { Promotion } from '../entities/promotion.entity.js';
+import { Campaign } from '../entities/campaign.js';
+import { Promotion } from '../entities/promotion.js';
 import { CampaignPromotionIncompatibilityError } from '../errors/campaign-promotion-incompatibility.error.js';
 import { PROMOTION_ERROR_CODE } from '../errors/promotion-error-code.js';
 import { PROMOTION_ACTIVATION_MODE } from '../types/activation-mode.type.js';

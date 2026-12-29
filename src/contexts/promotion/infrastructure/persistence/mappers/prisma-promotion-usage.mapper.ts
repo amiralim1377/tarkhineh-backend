@@ -2,7 +2,7 @@ import type { PromotionUsage as PrismaPromotionUsageModel } from '../../../../..
 import {
   PromotionUsage,
   type PromotionUsageStatus,
-} from '../../../domain/entities/promotion-usage.entity.js';
+} from '../../../domain/entities/promotion-usage.js';
 import type { PromotionUsageActivationChannel } from '../../../domain/types/promotion-usage-activation-channel.type.js';
 import { toOptionalSafeInteger } from './prisma-promotion.mapper.js';
 

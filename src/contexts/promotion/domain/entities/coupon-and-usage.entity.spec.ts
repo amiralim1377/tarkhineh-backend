@@ -7,13 +7,10 @@ import { DISCOUNT_TARGET_TYPE } from '../types/discount-target-type.type.js';
 import { EXECUTION_SCOPE_TYPE } from '../types/execution-scope-type.type.js';
 import { PROMOTION_OWNER_TYPE } from '../types/owner-type.type.js';
 import { STACKING_MODE } from '../types/stacking-mode.type.js';
-import { CouponUsage } from './coupon-usage.entity.js';
-import { Coupon } from './coupon.entity.js';
-import {
-  PROMOTION_USAGE_STATUS,
-  PromotionUsage,
-} from './promotion-usage.entity.js';
-import { Promotion } from './promotion.entity.js';
+import { CouponUsage } from './coupon-usage.js';
+import { Coupon } from './coupon.js';
+import { PROMOTION_USAGE_STATUS, PromotionUsage } from './promotion-usage.js';
+import { Promotion } from './promotion.js';
 import { PROMOTION_USAGE_ACTIVATION_CHANNEL } from '../types/promotion-usage-activation-channel.type.js';
 import { InvalidPromotionDataError } from '../errors/invalid-promotion-data.error.js';
 

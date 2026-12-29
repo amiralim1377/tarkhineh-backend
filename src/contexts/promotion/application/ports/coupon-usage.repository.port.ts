@@ -1,5 +1,5 @@
-import type { CouponUsage } from '../../domain/entities/coupon-usage.entity.js';
-import type { PromotionUsage } from '../../domain/entities/promotion-usage.entity.js';
+import type { CouponUsage } from '../../domain/entities/coupon-usage.js';
+import type { PromotionUsage } from '../../domain/entities/promotion-usage.js';
 import type { CouponUsageStatus } from '../../domain/types/coupon-usage-status.type.js';
 import type { PromotionUsageActivationChannel } from '../../domain/types/promotion-usage-activation-channel.type.js';
 

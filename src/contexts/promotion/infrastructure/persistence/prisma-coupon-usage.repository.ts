@@ -15,11 +15,11 @@ import type {
   ReserveUsagesTransactionInput,
   ReserveUsagesTransactionResult,
 } from '../../application/ports/coupon-usage.repository.port.js';
-import { CouponUsage } from '../../domain/entities/coupon-usage.entity.js';
+import { CouponUsage } from '../../domain/entities/coupon-usage.js';
 import {
   PROMOTION_USAGE_STATUS,
   PromotionUsage,
-} from '../../domain/entities/promotion-usage.entity.js';
+} from '../../domain/entities/promotion-usage.js';
 import { CouponUsageLimitExceededError } from '../../domain/errors/coupon-usage-limit-exceeded.error.js';
 import { PromotionUsageLimitExceededError } from '../../domain/errors/promotion-usage-limit-exceeded.error.js';
 import { CAMPAIGN_STATUS } from '../../domain/types/campaign-status.type.js';
@@ -360,13 +360,17 @@ export class PrismaCouponUsageRepository implements CouponUsageRepository {
             throw new PromotionNotFoundError(promotionId);
           }
 
-          if (app.activationChannel === PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON) {
+          if (
+            app.activationChannel === PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON
+          ) {
             if (!app.normalizedCouponCode?.trim()) {
               throw new CouponReservationConflictError(
                 `Coupon code is required to reserve coupon-activated promotion "${promotionId}".`,
               );
             }
-            const normalizedCode = CouponCode.create(app.normalizedCouponCode).value;
+            const normalizedCode = CouponCode.create(
+              app.normalizedCouponCode,
+            ).value;
             const candidateCoupons = couponRecords.filter(
               (c) =>
                 c.code === normalizedCode &&
@@ -439,7 +443,8 @@ export class PrismaCouponUsageRepository implements CouponUsageRepository {
           }
 
           const expectedCouponApps = sortedApplications.filter(
-            (a) => a.activationChannel === PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON,
+            (a) =>
+              a.activationChannel === PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON,
           );
           if (existingCoupons.length !== expectedCouponApps.length) {
             throw new CouponReservationConflictError(
@@ -533,7 +538,8 @@ export class PrismaCouponUsageRepository implements CouponUsageRepository {
           const channelSupported =
             app.activationChannel ===
             PROMOTION_USAGE_ACTIVATION_CHANNEL.AUTOMATIC
-              ? promotion.activationMode === PROMOTION_ACTIVATION_MODE.AUTOMATIC ||
+              ? promotion.activationMode ===
+                  PROMOTION_ACTIVATION_MODE.AUTOMATIC ||
                 promotion.activationMode ===
                   PROMOTION_ACTIVATION_MODE.AUTOMATIC_AND_COUPON
               : promotion.activationMode === PROMOTION_ACTIVATION_MODE.COUPON ||
@@ -619,7 +625,8 @@ export class PrismaCouponUsageRepository implements CouponUsageRepository {
             }
           }
 
-          const matchedCoupon = resolvedCouponByPromoId.get(promotion.id) ?? null;
+          const matchedCoupon =
+            resolvedCouponByPromoId.get(promotion.id) ?? null;
           if (matchedCoupon) {
             const coupon = couponsById.get(matchedCoupon.id)!;
 
@@ -1043,7 +1050,9 @@ export class PrismaCouponUsageRepository implements CouponUsageRepository {
         }
 
         if (
-          promoRecords.every((u) => u.status === PROMOTION_USAGE_STATUS.REDEEMED) &&
+          promoRecords.every(
+            (u) => u.status === PROMOTION_USAGE_STATUS.REDEEMED,
+          ) &&
           couponRecords.every((u) => u.status === COUPON_USAGE_STATUS.REDEEMED)
         ) {
           return {
@@ -1788,7 +1797,9 @@ export class PrismaCouponUsageRepository implements CouponUsageRepository {
       ]);
 
       return {
-        items: records.map((record) => PrismaCouponUsageMapper.toDomain(record)),
+        items: records.map((record) =>
+          PrismaCouponUsageMapper.toDomain(record),
+        ),
         totalItems,
       };
     } catch (error) {

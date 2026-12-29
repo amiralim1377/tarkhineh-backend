@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Clock } from '../../../../shared/application/ports/clock.port.js';
 import type { LoggerPort } from '../../../../shared/application/ports/logger.port.js';
-import { Campaign } from '../../domain/entities/campaign.entity.js';
-import { Coupon } from '../../domain/entities/coupon.entity.js';
-import { Promotion } from '../../domain/entities/promotion.entity.js';
+import { Campaign } from '../../domain/entities/campaign.js';
+import { Coupon } from '../../domain/entities/coupon.js';
+import { Promotion } from '../../domain/entities/promotion.js';
 import { CampaignPromotionIncompatibilityError } from '../../domain/errors/campaign-promotion-incompatibility.error.js';
 import { PROMOTION_ACTIVATION_MODE } from '../../domain/types/activation-mode.type.js';
 import { DISCOUNT_EFFECT_TYPE } from '../../domain/types/discount-effect-type.type.js';
@@ -136,8 +136,9 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
       updateCoupon: (coupon) => couponRepo.update(coupon),
     };
     const transactionRunner: PromotionTransactionRunner = {
-      run: async <T>(work: (runnerTx: PromotionMutationTransaction) => Promise<T>) =>
-        work(tx),
+      run: async <T>(
+        work: (runnerTx: PromotionMutationTransaction) => Promise<T>,
+      ) => work(tx),
     };
     const validator = new PromotionScopeAndTargetValidatorService(
       orgReadPort,

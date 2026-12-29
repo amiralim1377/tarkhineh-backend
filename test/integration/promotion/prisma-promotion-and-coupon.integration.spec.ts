@@ -4,9 +4,9 @@ import { CouponCodeAlreadyExistsError } from '../../../src/contexts/promotion/ap
 import { CouponReservationConflictError } from '../../../src/contexts/promotion/application/errors/coupon-reservation-conflict.error.js';
 import { PromotionConcurrencyConflictError } from '../../../src/contexts/promotion/application/errors/promotion-concurrency-conflict.error.js';
 import { PromotionReservationConflictError } from '../../../src/contexts/promotion/application/errors/promotion-reservation-conflict.error.js';
-import { Campaign } from '../../../src/contexts/promotion/domain/entities/campaign.entity.js';
-import { Coupon } from '../../../src/contexts/promotion/domain/entities/coupon.entity.js';
-import { Promotion } from '../../../src/contexts/promotion/domain/entities/promotion.entity.js';
+import { Campaign } from '../../../src/contexts/promotion/domain/entities/campaign.js';
+import { Coupon } from '../../../src/contexts/promotion/domain/entities/coupon.js';
+import { Promotion } from '../../../src/contexts/promotion/domain/entities/promotion.js';
 import { CouponUsageLimitExceededError } from '../../../src/contexts/promotion/domain/errors/coupon-usage-limit-exceeded.error.js';
 import { PromotionUsageLimitExceededError } from '../../../src/contexts/promotion/domain/errors/promotion-usage-limit-exceeded.error.js';
 import { PROMOTION_ACTIVATION_MODE } from '../../../src/contexts/promotion/domain/types/activation-mode.type.js';
@@ -358,7 +358,10 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
     const reloadedCoupon = await couponRepo.findById(orgId, coupon.id);
     expect(reloadedCoupon?.reservedCount).toBe(0);
     expect(reloadedCoupon?.redeemedCount).toBe(1);
-    const summary = await couponUsageRepo.findSummaryByCouponId(orgId, coupon.id);
+    const summary = await couponUsageRepo.findSummaryByCouponId(
+      orgId,
+      coupon.id,
+    );
     expect(summary.redeemedCount).toBe(1);
     expect(summary.expiredCount).toBe(1);
     expect(summary.releasedCount).toBe(1);
@@ -800,13 +803,14 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
     ]);
 
     // Calling release again on non-RESERVED is idempotent
-    const secondRelease = await couponUsageRepo.releaseAllReservationsAtomically({
-      organizationId: orgId,
-      reservationKey: 'boundary-key-2',
-      customerId: 'cust-2',
-      reason: 'RELEASE_RACE',
-      now: exp2,
-    });
+    const secondRelease =
+      await couponUsageRepo.releaseAllReservationsAtomically({
+        organizationId: orgId,
+        reservationKey: 'boundary-key-2',
+        customerId: 'cust-2',
+        reason: 'RELEASE_RACE',
+        now: exp2,
+      });
     expect(['RELEASED', 'EXPIRED']).toContain(
       secondRelease.promotionUsages[0].status,
     );
@@ -815,7 +819,9 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
     const finalCoupon = await couponRepo.findById(orgId, coupon.id);
     expect(finalPromo?.reservedCount).toBe(0);
     expect(finalCoupon?.reservedCount).toBe(0);
-    expect(finalPromo?.redeemedCount).toBe(usageRow.status === 'REDEEMED' ? 1 : 0);
+    expect(finalPromo?.redeemedCount).toBe(
+      usageRow.status === 'REDEEMED' ? 1 : 0,
+    );
   });
 
   it('enforces independent Promotion maxTotalApplications across multiple Coupons and protects Campaign-Promotion schedule compatibility under concurrent locks', async () => {
@@ -928,7 +934,10 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
     await Promise.allSettled([
       txRunner.run(async (tx) => {
         const lockedCamp = await tx.findAndLockCampaign(orgId, camp.id);
-        const lockedPromo = await tx.findAndLockPromotion(orgId, sharedPromo.id);
+        const lockedPromo = await tx.findAndLockPromotion(
+          orgId,
+          sharedPromo.id,
+        );
         if (!lockedCamp || !lockedPromo) return;
         if (lockedPromo.endsAt > lockedCamp.endsAt) {
           throw new Error('Incompatible');
