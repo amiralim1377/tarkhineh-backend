@@ -6,17 +6,6 @@ const COUPON_CODE_PATTERN = /^[A-Z0-9_-]{3,32}$/;
 export class CouponCode {
   private constructor(private readonly _value: string) {}
 
-  static normalize(rawCode: string): string {
-    if (typeof rawCode !== 'string') {
-      throw new InvalidCouponDataError(
-        PROMOTION_ERROR_CODE.COUPON_CODE_INVALID,
-        'Coupon code must be a string.',
-      );
-    }
-
-    return rawCode.trim().toUpperCase();
-  }
-
   static create(rawCode: string): CouponCode {
     const normalized = this.normalize(rawCode);
 
@@ -28,6 +17,17 @@ export class CouponCode {
     }
 
     return new CouponCode(normalized);
+  }
+
+  static normalize(rawCode: string): string {
+    if (typeof rawCode !== 'string') {
+      throw new InvalidCouponDataError(
+        PROMOTION_ERROR_CODE.COUPON_CODE_INVALID,
+        'Coupon code must be a string.',
+      );
+    }
+
+    return rawCode.trim().toUpperCase();
   }
 
   get value(): string {
