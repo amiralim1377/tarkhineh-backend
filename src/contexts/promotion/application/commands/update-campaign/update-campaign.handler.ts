@@ -29,11 +29,13 @@ import {
 import type { CampaignReadModel } from '../../read-models/campaign.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
 import { UpdateCampaignCommand } from './update-campaign.command.js';
+import type { UpdateCampaignCommandResult } from './update-campaign.command.js';
 
 @CommandHandler(UpdateCampaignCommand)
-export class UpdateCampaignHandler
-  implements ICommandHandler<UpdateCampaignCommand, CampaignReadModel>
-{
+export class UpdateCampaignHandler implements ICommandHandler<
+  UpdateCampaignCommand,
+  UpdateCampaignCommandResult
+> {
   constructor(
     @Inject(PROMOTION_AUTHORIZATION_PORT)
     private readonly authorizationPort: PromotionAuthorizationPort,
@@ -48,7 +50,9 @@ export class UpdateCampaignHandler
     private readonly logger: LoggerPort,
   ) {}
 
-  async execute(command: UpdateCampaignCommand): Promise<CampaignReadModel> {
+  async execute(
+    command: UpdateCampaignCommand,
+  ): Promise<UpdateCampaignCommandResult> {
     const {
       actorUserId,
       organizationId,

@@ -1,4 +1,5 @@
 import type { ExecutionScopeType } from '../../../domain/types/execution-scope-type.type.js';
+import { CampaignReadModel } from '../../read-models/campaign.read-model.js';
 
 export interface UpdateCampaignCommandInput {
   readonly actorUserId: string;
@@ -11,6 +12,8 @@ export interface UpdateCampaignCommandInput {
   readonly startsAt?: Date;
   readonly endsAt?: Date;
 }
+
+export type UpdateCampaignCommandResult = CampaignReadModel;
 
 export class UpdateCampaignCommand {
   constructor(readonly input: UpdateCampaignCommandInput) {}

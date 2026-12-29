@@ -21,12 +21,15 @@ import {
 } from '../../ports/promotion-authorization.port.js';
 import type { CampaignReadModel } from '../../read-models/campaign.read-model.js';
 import { PromotionScopeAndTargetValidatorService } from '../../services/promotion-scope-and-target-validator.service.js';
-import { CreateCampaignCommand } from './create-campaign.command.js';
+import {
+  CreateCampaignCommand,
+  CreateCampaignCommandResult,
+} from './create-campaign.command.js';
 
 @CommandHandler(CreateCampaignCommand)
 export class CreateCampaignHandler implements ICommandHandler<
   CreateCampaignCommand,
-  CampaignReadModel
+  CreateCampaignCommandResult
 > {
   constructor(
     @Inject(PROMOTION_AUTHORIZATION_PORT)
@@ -40,7 +43,9 @@ export class CreateCampaignHandler implements ICommandHandler<
     private readonly logger: LoggerPort,
   ) {}
 
-  async execute(command: CreateCampaignCommand): Promise<CampaignReadModel> {
+  async execute(
+    command: CreateCampaignCommand,
+  ): Promise<CreateCampaignCommandResult> {
     const {
       actorUserId,
       organizationId,
@@ -69,6 +74,7 @@ export class CreateCampaignHandler implements ICommandHandler<
     }
 
     const now = this.clock.now();
+
     const campaign = Campaign.create({
       organizationId,
       ownerType,

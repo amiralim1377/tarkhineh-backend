@@ -1,6 +1,7 @@
 import type { CampaignInitialStatus } from '../../../domain/types/campaign-status.type.js';
 import type { ExecutionScopeType } from '../../../domain/types/execution-scope-type.type.js';
 import type { PromotionOwnerType } from '../../../domain/types/owner-type.type.js';
+import { CampaignReadModel } from '../../read-models/campaign.read-model.js';
 
 export interface CreateCampaignCommandInput {
   readonly actorUserId: string;
@@ -15,6 +16,8 @@ export interface CreateCampaignCommandInput {
   readonly endsAt: Date;
   readonly status?: CampaignInitialStatus;
 }
+
+export type CreateCampaignCommandResult = CampaignReadModel;
 
 export class CreateCampaignCommand {
   constructor(readonly input: CreateCampaignCommandInput) {}
