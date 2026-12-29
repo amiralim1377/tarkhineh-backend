@@ -21,7 +21,6 @@ const MAX_CAMPAIGN_NAME_LENGTH = 150;
 const MAX_CAMPAIGN_DESCRIPTION_LENGTH = 1000;
 
 export interface CreateCampaignInput {
-  readonly id?: string;
   readonly organizationId: string;
   readonly ownerType: PromotionOwnerType;
   readonly ownerBranchId?: string | null;
@@ -114,14 +113,6 @@ export class Campaign extends Entity<UniqueId> {
   }
 
   static create(input: CreateCampaignInput): Campaign {
-    const id = input.id?.trim();
-    if (input.id !== undefined && !id) {
-      throw new InvalidCampaignDataError(
-        PROMOTION_ERROR_CODE.ID_REQUIRED,
-        'Campaign ID cannot be empty.',
-      );
-    }
-
     const now = input.now ? new Date(input.now) : new Date();
     const initialStatus = input.status ?? CAMPAIGN_STATUS.DRAFT;
     if (
@@ -135,6 +126,7 @@ export class Campaign extends Entity<UniqueId> {
     }
 
     const ownerBranchId = this.normalizeOptionalText(input.ownerBranchId);
+
     const scope = ExecutionScope.create({
       ownerType: input.ownerType,
       ownerBranchId,
@@ -143,7 +135,7 @@ export class Campaign extends Entity<UniqueId> {
     });
 
     const props: CampaignProps = {
-      id: new UniqueId(id),
+      id: new UniqueId(),
       organizationId: this.requireOrganizationId(input.organizationId),
       ownerType: input.ownerType,
       ownerBranchId,
