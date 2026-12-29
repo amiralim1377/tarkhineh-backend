@@ -64,37 +64,6 @@ import { CouponsController } from './presentation/http/controllers/coupons.contr
 import { PromotionEvaluationController } from './presentation/http/controllers/promotion-evaluation.controller.js';
 import { PromotionsController } from './presentation/http/controllers/promotions.controller.js';
 
-const CommandHandlers = [
-  CreateCampaignHandler,
-  UpdateCampaignHandler,
-  EnableCampaignHandler,
-  PauseCampaignHandler,
-  ArchiveCampaignHandler,
-  AttachPromotionToCampaignHandler,
-  DetachPromotionFromCampaignHandler,
-  CreatePromotionHandler,
-  UpdatePromotionHandler,
-  EnablePromotionHandler,
-  PausePromotionHandler,
-  ArchivePromotionHandler,
-  CreateCouponHandler,
-  UpdateCouponHandler,
-  EnableCouponHandler,
-  PauseCouponHandler,
-  ArchiveCouponHandler,
-];
-
-const QueryHandlers = [
-  GetCampaignByIdHandler,
-  ListCampaignsHandler,
-  ListCampaignPromotionsHandler,
-  GetPromotionByIdHandler,
-  ListPromotionsHandler,
-  GetCouponByIdHandler,
-  ListCouponsHandler,
-  GetCouponUsageHandler,
-];
-
 @Module({
   imports: [
     ConfigModule,
@@ -116,8 +85,42 @@ const QueryHandlers = [
     PromotionsController,
   ],
   providers: [
-    ...CommandHandlers,
-    ...QueryHandlers,
+    // Command Handlers
+    CreateCampaignHandler,
+    UpdateCampaignHandler,
+    EnableCampaignHandler,
+    PauseCampaignHandler,
+    ArchiveCampaignHandler,
+    AttachPromotionToCampaignHandler,
+    DetachPromotionFromCampaignHandler,
+    CreatePromotionHandler,
+    UpdatePromotionHandler,
+    EnablePromotionHandler,
+    PausePromotionHandler,
+    ArchivePromotionHandler,
+    CreateCouponHandler,
+    UpdateCouponHandler,
+    EnableCouponHandler,
+    PauseCouponHandler,
+    ArchiveCouponHandler,
+
+    // Query Handlers
+    GetCampaignByIdHandler,
+    ListCampaignsHandler,
+    ListCampaignPromotionsHandler,
+    GetPromotionByIdHandler,
+    ListPromotionsHandler,
+    GetCouponByIdHandler,
+    ListCouponsHandler,
+    GetCouponUsageHandler,
+
+    PromotionScopeAndTargetValidatorService,
+    PromotionEvaluationApplicationService,
+    CouponUsageApplicationService,
+    PromotionUsageExpirationService,
+    PromotionUsageExpirationScheduler,
+    PromotionUsageExpirationProcessor,
+
     PromotionScopeAndTargetValidatorService,
     PromotionEvaluationApplicationService,
     CouponUsageApplicationService,
