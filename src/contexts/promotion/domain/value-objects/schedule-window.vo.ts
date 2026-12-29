@@ -47,7 +47,15 @@ export class ScheduleWindow {
   }
 
   deriveStatusAt(now: Date): ScheduleStatus {
+    if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
+      throw new InvalidPromotionDataError(
+        PROMOTION_ERROR_CODE.SCHEDULE_INVALID,
+        'Schedule evaluation time must be a valid Date instance.',
+      );
+    }
+
     const nowMs = now.getTime();
+
     if (nowMs < this._startsAt.getTime()) {
       return SCHEDULE_STATUS.NOT_STARTED;
     }
