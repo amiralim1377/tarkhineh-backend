@@ -9,13 +9,6 @@ export class CouponCode {
   static create(rawCode: string): CouponCode {
     const normalized = this.normalize(rawCode);
 
-    if (!COUPON_CODE_PATTERN.test(normalized)) {
-      throw new InvalidCouponDataError(
-        PROMOTION_ERROR_CODE.COUPON_CODE_INVALID,
-        'Coupon code must be 3-32 characters containing only A-Z, 0-9, underscore, or hyphen.',
-      );
-    }
-
     return new CouponCode(normalized);
   }
 
@@ -27,7 +20,16 @@ export class CouponCode {
       );
     }
 
-    return rawCode.trim().toUpperCase();
+    const trimmedCode = rawCode.trim();
+
+    if (!COUPON_CODE_PATTERN.test(trimmedCode)) {
+      throw new InvalidCouponDataError(
+        PROMOTION_ERROR_CODE.COUPON_CODE_INVALID,
+        'Coupon code must be 3-32 characters containing only A-Z, 0-9, underscore, or hyphen.',
+      );
+    }
+
+    return trimmedCode.toUpperCase();
   }
 
   get value(): string {
