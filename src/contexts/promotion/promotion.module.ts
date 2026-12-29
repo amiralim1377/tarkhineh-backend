@@ -32,7 +32,6 @@ import { PROMOTION_AUTHORIZATION_PORT } from './application/ports/promotion-auth
 import { PROMOTION_MENU_READ_PORT } from './application/ports/promotion-menu-read.port.js';
 import { PROMOTION_ORGANIZATION_READ_PORT } from './application/ports/promotion-organization-read.port.js';
 import { PROMOTION_REPOSITORY_PORT } from './application/ports/promotion.repository.port.js';
-import { PROMOTION_TRANSACTION_RUNNER } from './application/ports/promotion-transaction.port.js';
 import { GetCampaignByIdHandler } from './application/queries/get-campaign-by-id/get-campaign-by-id.handler.js';
 import { GetCouponByIdHandler } from './application/queries/get-coupon-by-id/get-coupon-by-id.handler.js';
 import { GetCouponUsageHandler } from './application/queries/get-coupon-usage/get-coupon-usage.handler.js';
@@ -57,12 +56,13 @@ import { PrismaCampaignRepository } from './infrastructure/persistence/prisma-ca
 import { PrismaCouponUsageRepository } from './infrastructure/persistence/prisma-coupon-usage.repository.js';
 import { PrismaCouponRepository } from './infrastructure/persistence/prisma-coupon.repository.js';
 import { PrismaPromotionRepository } from './infrastructure/persistence/prisma-promotion.repository.js';
-import { PrismaPromotionTransactionRunner } from './infrastructure/persistence/prisma-promotion-transaction.runner.js';
 import { PROMOTION_USAGE_EXPIRATION_QUEUE } from './infrastructure/scheduling/promotion-usage-expiration.constants.js';
 import { CampaignsController } from './presentation/http/controllers/campaigns.controller.js';
 import { CouponsController } from './presentation/http/controllers/coupons.controller.js';
 import { PromotionEvaluationController } from './presentation/http/controllers/promotion-evaluation.controller.js';
 import { PromotionsController } from './presentation/http/controllers/promotions.controller.js';
+import { PROMOTION_UNIT_OF_WORK } from './application/ports/promotion-unit-of-work.port.js';
+import { PrismaPromotionUnitOfWork } from './infrastructure/persistence/prisma-promotion-transaction.runner.js';
 
 @Module({
   imports: [
@@ -127,6 +127,7 @@ import { PromotionsController } from './presentation/http/controllers/promotions
     PromotionUsageExpirationService,
     PromotionUsageExpirationScheduler,
     PromotionUsageExpirationProcessor,
+
     {
       provide: PROMOTION_AUTHORIZATION_PORT,
       useClass: PromotionAuthorizationAdapter,
@@ -156,8 +157,8 @@ import { PromotionsController } from './presentation/http/controllers/promotions
       useClass: PrismaCouponUsageRepository,
     },
     {
-      provide: PROMOTION_TRANSACTION_RUNNER,
-      useClass: PrismaPromotionTransactionRunner,
+      provide: PROMOTION_UNIT_OF_WORK,
+      useClass: PrismaPromotionUnitOfWork,
     },
     {
       provide: PROMOTION_EVALUATION_SERVICE,
