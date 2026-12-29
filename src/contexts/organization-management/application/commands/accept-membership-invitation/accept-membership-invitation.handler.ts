@@ -27,7 +27,7 @@ import { OrganizationNotFoundError } from '../../errors/organization-not-found.e
 import { OrganizationSuspendedError } from '../../errors/organization-suspended.error.js';
 import { UserEmailNotVerifiedError } from '../../errors/user-email-not-verified.error.js';
 import {
-  BRANCH_REPOSITORY,
+  BRANCH_REPOSITORY_PORT,
   type BranchRepository,
 } from '../../ports/branch-repository.port.js';
 import {
@@ -57,7 +57,7 @@ export class AcceptMembershipInvitationHandler implements ICommandHandler<
     private readonly unitOfWork: MembershipInvitationAcceptanceUnitOfWork,
     @Inject(ORGANIZATION_LOOKUP_PORT)
     private readonly organizationLookup: OrganizationLookupPort,
-    @Inject(BRANCH_REPOSITORY)
+    @Inject(BRANCH_REPOSITORY_PORT)
     private readonly branchRepository: BranchRepository,
     @Inject(USER_IDENTITY_READER_PORT)
     private readonly userIdentityReader: UserIdentityReaderPort,

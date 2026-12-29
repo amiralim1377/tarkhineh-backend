@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { MembershipInvitation } from '../../domain/entities/membership-invitation.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import type { MembershipInvitationPort } from '../../application/ports/membership-invitation.port.js';
@@ -7,6 +7,7 @@ import type { MembershipInvitationStatus } from '../../domain/types/membership-i
 import type { MembershipInvitationModel as PrismaMembershipInvitation } from '../../../../generated/prisma/models/MembershipInvitation.js';
 import { Prisma } from '../../../../generated/prisma/client.js';
 import { MembershipInvitationAlreadyExistsError } from '../../application/errors/membership-invitation-already-exists.error.js';
+import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 const PENDING_INVITATION_UNIQUE_INDEXES = new Set([
   'MembershipInvitation_pending_organization_email_key',
@@ -20,7 +21,10 @@ type MembershipInvitationPrismaClient = Pick<
 
 @Injectable()
 export class PrismaMembershipInvitationRepository implements MembershipInvitationPort {
-  constructor(private readonly prisma: MembershipInvitationPrismaClient) {}
+  constructor(
+    @Inject(PrismaService)
+    private readonly prisma: MembershipInvitationPrismaClient,
+  ) {}
 
   async findById(
     organizationId: string,

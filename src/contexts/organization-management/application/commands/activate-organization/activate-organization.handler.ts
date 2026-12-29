@@ -8,7 +8,7 @@ import {
   type OrganizationUpdateAuthorizationPort,
 } from '../../ports/organization-update-authorization.port.js';
 import {
-  ORGANIZATION_REPOSITORY,
+  ORGANIZATION_REPOSITORY_PORT,
   type OrganizationRepository,
 } from '../../ports/organization-repository.port.js';
 import {
@@ -22,7 +22,7 @@ export class ActivateOrganizationHandler implements ICommandHandler<
   ActivateOrganizationResult
 > {
   constructor(
-    @Inject(ORGANIZATION_REPOSITORY)
+    @Inject(ORGANIZATION_REPOSITORY_PORT)
     private readonly organizationRepository: OrganizationRepository,
     @Inject(ORGANIZATION_UPDATE_AUTHORIZATION_PORT)
     private readonly organizationUpdateAuthorization: OrganizationUpdateAuthorizationPort,

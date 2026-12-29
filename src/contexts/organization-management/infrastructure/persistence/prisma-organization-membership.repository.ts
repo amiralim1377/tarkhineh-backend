@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { OrganizationMembershipPort } from '../../application/ports/organization-membership.port.js';
 import { OrganizationMembership } from '../../domain/entities/organization-membership.js';
 import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-translator.js';
 import { OrganizationMembershipAlreadyExistsError } from '../../application/errors/organization-membership-already-exists.error.js';
 import type { Prisma } from '../../../../generated/prisma/client.js';
 import { isPrismaUniqueConstraintForFields } from './prisma-unique-constraint.util.js';
+import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 type OrganizationMembershipPrismaClient = Pick<
   Prisma.TransactionClient,
@@ -13,7 +14,10 @@ type OrganizationMembershipPrismaClient = Pick<
 
 @Injectable()
 export class PrismaOrganizationMembershipRepository implements OrganizationMembershipPort {
-  constructor(private readonly prisma: OrganizationMembershipPrismaClient) {}
+  constructor(
+    @Inject(PrismaService)
+    private readonly prisma: OrganizationMembershipPrismaClient,
+  ) {}
 
   async findById(
     organizationId: string,

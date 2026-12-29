@@ -15,7 +15,7 @@ import {
   type OrganizationMembershipPort,
 } from '../../ports/organization-membership.port.js';
 import {
-  ORGANIZATION_REPOSITORY,
+  ORGANIZATION_REPOSITORY_PORT,
   type OrganizationRepository,
 } from '../../ports/organization-repository.port.js';
 import {
@@ -31,7 +31,7 @@ export class RemoveOrganizationMemberHandler implements ICommandHandler<
   constructor(
     @Inject(ORGANIZATION_MEMBERSHIP_PORT)
     private readonly membershipRepository: OrganizationMembershipPort,
-    @Inject(ORGANIZATION_REPOSITORY)
+    @Inject(ORGANIZATION_REPOSITORY_PORT)
     private readonly organizationRepository: OrganizationRepository,
     @Inject(ORGANIZATION_MEMBER_MANAGEMENT_AUTHORIZATION_PORT)
     private readonly memberManagementAuthorization: OrganizationMemberManagementAuthorizationPort,

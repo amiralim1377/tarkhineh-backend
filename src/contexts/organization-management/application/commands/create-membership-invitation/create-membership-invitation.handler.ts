@@ -17,7 +17,7 @@ import {
   type OrganizationLookupPort,
 } from '../../ports/organization-lookup.port.js';
 import {
-  BRANCH_REPOSITORY,
+  BRANCH_REPOSITORY_PORT,
   type BranchRepository,
 } from '../../ports/branch-repository.port.js';
 import {
@@ -48,7 +48,7 @@ export class CreateMembershipInvitationCommandHandler implements ICommandHandler
     private readonly authorization: MembershipInvitationAuthorizationPort,
     @Inject(ORGANIZATION_LOOKUP_PORT)
     private readonly organizationLookup: OrganizationLookupPort,
-    @Inject(BRANCH_REPOSITORY)
+    @Inject(BRANCH_REPOSITORY_PORT)
     private readonly branchRepository: BranchRepository,
     @Inject(ORGANIZATION_MANAGEMENT_UNIT_OF_WORK)
     private readonly unitOfWork: OrganizationManagementUnitOfWork,

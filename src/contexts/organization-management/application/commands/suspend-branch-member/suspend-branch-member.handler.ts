@@ -17,7 +17,7 @@ import {
   type BranchMembershipPort,
 } from '../../ports/branch-membership.port.js';
 import {
-  BRANCH_REPOSITORY,
+  BRANCH_REPOSITORY_PORT,
   type BranchRepository,
 } from '../../ports/branch-repository.port.js';
 import {
@@ -37,7 +37,7 @@ export class SuspendBranchMemberHandler implements ICommandHandler<
   constructor(
     @Inject(BRANCH_MEMBERSHIP_PORT)
     private readonly branchMembershipRepository: BranchMembershipPort,
-    @Inject(BRANCH_REPOSITORY)
+    @Inject(BRANCH_REPOSITORY_PORT)
     private readonly branchRepository: BranchRepository,
     @Inject(ORGANIZATION_LOOKUP_PORT)
     private readonly organizationLookup: OrganizationLookupPort,

@@ -6,7 +6,7 @@ import {
   InvalidBranchDataError,
 } from '../../../domain/errors/invalid-branch-data.error.js';
 import {
-  BRANCH_REPOSITORY,
+  BRANCH_REPOSITORY_PORT,
   type BranchRepository,
 } from '../../ports/branch-repository.port.js';
 import {
@@ -33,7 +33,7 @@ export class CreateBranchHandler implements ICommandHandler<
   CreateBranchResult
 > {
   constructor(
-    @Inject(BRANCH_REPOSITORY)
+    @Inject(BRANCH_REPOSITORY_PORT)
     private readonly branchRepository: BranchRepository,
     @Inject(ORGANIZATION_LOOKUP_PORT)
     private readonly organizationLookup: OrganizationLookupPort,
