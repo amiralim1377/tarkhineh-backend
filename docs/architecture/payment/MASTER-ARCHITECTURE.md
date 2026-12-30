@@ -179,7 +179,7 @@ interface PaymentFields {
   branchId: string;
   orderId: string;
   priceQuoteId: string;
-  amountInToman: number;
+  amountInToman: number; // final payable obligation from trusted Order/Quote, including any approved customer-borne fee
   currency: 'TOMAN';
   status: PaymentStatus;
   idempotencyKey: string;
@@ -444,7 +444,9 @@ Recommended states:
 
 Recommended states:
 
-- `REQUESTED`
+- `REQUESTED` (awaiting Organization-manager approval)
+- `APPROVED` (approval recorded; execution may begin)
+- `REJECTED` (approval denied; no money movement)
 - `PROCESSING`
 - `SUCCEEDED`
 - `FAILED`
@@ -616,15 +618,16 @@ The agent must inspect current controllers and naming patterns before fixing exa
 6. Determine the Wallet contribution first, limited to the payable amount and funds that the Wallet contract confirms can be reserved. Determine the online remainder as payable amount minus Wallet contribution.
 7. Resolve effective Organization/Branch routing policy for the online remainder. If the remainder is zero, no gateway selection or PaymentAttempt is needed.
 8. Validate customer-selected option or perform automatic routing using both priority and health.
-9. In a short local Unit of Work, create/reuse the Payment, persist its funding allocation/idempotency mapping, and coordinate an idempotent Wallet reservation through the agreed Wallet contract.
-10. Commit local state before any gateway HTTP call.
-11. If an online remainder exists, create/use a PaymentAttempt for exactly that remainder and call the selected provider adapter outside the DB transaction.
-12. After server-side verification confirms gateway success, confirm/capture the Wallet reservation through the Wallet contract. Mark Payment successful and publish the durable full-settlement event only when both sources are confirmed settled.
-13. On definitive online non-settlement, release the Wallet reservation or retain it for an approved retry flow. On an UNKNOWN gateway outcome, keep the reservation and reconcile before retrying, releasing or capturing.
-14. If Wallet alone covers the full payable amount, confirm Wallet settlement and mark Payment successful without a gateway attempt.
-15. Return only safe payment/redirect state to the client.
+9. In a short local Unit of Work, create/reuse the Payment, persist its funding-allocation intent and idempotency mapping, then commit. Do not call the Wallet service while this local transaction is open.
+10. Call the Wallet-owned reserve/hold operation outside the Payment database transaction using a stable idempotency key.
+11. Persist the Wallet reservation result/reference in a new short local transaction. If reservation is definitively rejected, do not start the online attempt.
+12. If an online remainder exists, create a PaymentAttempt for exactly that remainder in a short local transaction, commit, and call the selected provider adapter outside the transaction.
+13. Verify the gateway result server-to-server. On confirmed online success, confirm/capture the Wallet reservation through the Wallet contract (outside the Payment transaction), then persist the confirmed source outcomes. Mark Payment successful and publish the durable full-settlement event only when both sources are confirmed settled.
+14. On definitive online non-settlement, apply the approved retry/fallback policy. Release the Wallet reservation when the payment is cancelled/expired or the retry policy ends; if it is retained for retry, keep it reserved under an explicit deadline. On an UNKNOWN gateway outcome, keep the reservation and reconcile before retrying, releasing or capturing.
+15. If Wallet alone covers the full payable amount, confirm/capture Wallet settlement outside the Payment transaction, persist the confirmed result, and mark Payment successful without a gateway attempt.
+16. Return only safe payment/redirect state to the client.
 
-Do not keep a DB transaction open across provider or cross-context network calls. Wallet orchestration must be idempotent and recoverable; validate the exact reservation/capture semantics against the real Wallet contract before implementation.
+Never hold a Payment database transaction open across Wallet or provider network calls. Wallet orchestration must be idempotent and recoverable; validate the exact reservation/capture semantics against the real Wallet contract before implementation.
 
 ### 11.2 Callback and verification workflow
 
