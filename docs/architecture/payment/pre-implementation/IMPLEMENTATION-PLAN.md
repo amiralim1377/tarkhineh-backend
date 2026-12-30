@@ -82,13 +82,13 @@ Until provider and cross-context contracts are verified, implement provider-neut
 
 ### Audit findings (fill in)
 
-| Area                          | Actual repository contract/file | Notes |
-| ----------------------------- | ------------------------------- | ----- |
+| Area                           | Actual repository contract/file | Notes |
+| ------------------------------ | ------------------------------- | ----- |
 | Order payable snapshot         | TBD                             |       |
 | Order payment lifecycle        | TBD                             |       |
 | Pricing quote and fee fields   | TBD                             |       |
 | Wallet balance/ledger contract | TBD                             |       |
-| Wallet reserve/capture/release  | TBD                             |       |
+| Wallet reserve/capture/release | TBD                             |       |
 | Outbox/inbox                   | TBD                             |       |
 | Organization/Branch read port  | TBD                             |       |
 | Authorization                  | TBD                             |       |
