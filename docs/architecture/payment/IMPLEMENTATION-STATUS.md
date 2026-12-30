@@ -4,7 +4,7 @@
 **Context:** `src/contexts/payment`  
 **Document type:** Pre-implementation execution plan for an AI coding agent  
 **Status:** NOT STARTED — this file is a plan, not a post-implementation report  
-**Version:** 0.1-draft
+**Version:** 0.2-decisions (2026-12-30)
 
 ---
 
@@ -28,22 +28,32 @@ Current overall status: **NOT_STARTED**.
 
 The following product requirements are accepted:
 
-- Multi-gateway providers.
-- Both customer-selected and automatic routing.
-- Organization-level and Branch-level payment configuration.
-- Branch configuration can inherit Organization configuration or override it.
+- Multiple gateway providers are supported.
+- Both customer-selected and automatic gateway routing are supported.
+- Gateway routing is configurable at Organization and Branch levels; Branch mode is `INHERIT` or `OVERRIDE`.
+- Merchant Accounts are centrally Organization-owned in V1. Branch routing policies reference eligible Organization-owned accounts; Branches do not own separate merchant credentials.
+- V1 funding is Wallet-first, then the remaining amount through one online gateway. No cash, pay-on-delivery, offline, installment, or arbitrary multi-method tender is in scope.
+- Order is paid only after the full payable amount has settled across Wallet and online gateway sources.
+- Domain amounts use integer Toman.
+- Payment timeout is centrally configurable at platform level, with no Organization/Branch override.
+- Automatic routing considers both configured priority and gateway health. Both automatic fallback and customer reselection are supported after a definitive non-settlement outcome.
+- Gateway fees are borne by the customer, with fee calculation/provider/legal details still to be validated.
+- Full and partial refunds are supported, and every refund requires approval by an authorized Organization manager.
+- Environment variables are the selected V1 source for gateway credentials; secret values are never stored in Domain or ordinary database fields.
 
 The following remain open and must not be guessed:
 
-- First production provider and its official current API docs/sandbox.
-- Merchant-account commercial/legal permissions across branches.
-- Exact Order payment contract/state transitions.
-- Toman/provider denomination behavior.
-- Full-payment vs split-tender policy.
-- Refund authorization/approval policy.
-- Secret manager in deployment.
+- First production provider and its current official API docs/sandbox.
+- Whether Organization-level merchant accounts are contractually usable by every Branch.
+- The actual Order payment contract, payable states and post-settlement transition.
+- The actual Wallet contract and its reservation/capture/release behavior.
+- Provider denomination conversion and provider-specific refund/callback capabilities.
+- Exact global payment timeout value and how configuration changes affect existing payments.
+- Refund allocation across original Wallet and Gateway funding sources.
+- Health-routing thresholds/ordering and exact fee formula/base.
+- Production provisioning/rotation process for environment-variable credentials.
 
-Until those are resolved, implement provider-neutral Domain/Application contracts and a Fake Gateway; do not claim real bank integration.
+Until provider and cross-context contracts are verified, implement provider-neutral Domain/Application contracts and a Fake Gateway; do not claim real bank integration.
 
 ## 3. Phase 0 — Repository and integration audit
 
@@ -54,7 +64,9 @@ Until those are resolved, implement provider-neutral Domain/Application contract
 - [ ] Inspect repository package manager, scripts, TypeScript configuration and lint/test conventions.
 - [ ] Inspect one representative context's Module, controller, command/query handlers, ports, Unit of Work, Prisma repository, mapper, DTOs, errors and tests.
 - [ ] Inspect `Order` lifecycle and identify the exact payable state(s).
-- [ ] Inspect Order's Price Quote/pricing snapshot fields and identify authoritative payable amount/currency.
+- [ ] Inspect Order's Price Quote/pricing snapshot fields and identify authoritative payable amount/currency, including how customer-borne gateway fees are represented.
+- [ ] Inspect the Wallet bounded context (or current Wallet owner) and identify balance, ledger, reserve/hold, capture/debit, release, credit/refund and idempotency contracts.
+- [ ] Inspect how Payment can coordinate Wallet reservation with online gateway success/failure without cross-context database writes.
 - [ ] Inspect Order's current integration patterns and whether an Outbox/Inbox abstraction already exists.
 - [ ] Inspect OrganizationManagement read contracts for Organization/Branch existence and ownership.
 - [ ] Inspect AccessControl permission conventions for Organization and Branch resources.
@@ -66,15 +78,17 @@ Until those are resolved, implement provider-neutral Domain/Application contract
 
 | Area                          | Actual repository contract/file | Notes |
 | ----------------------------- | ------------------------------- | ----- |
-| Order payable snapshot        | TBD                             |       |
-| Order payment lifecycle       | TBD                             |       |
-| Pricing quote fields          | TBD                             |       |
-| Outbox/inbox                  | TBD                             |       |
-| Organization/Branch read port | TBD                             |       |
-| Authorization                 | TBD                             |       |
-| Unit of Work pattern          | TBD                             |       |
-| Secret management             | TBD                             |       |
-| Prisma migration convention   | TBD                             |       |
+| Order payable snapshot         | TBD                             |       |
+| Order payment lifecycle        | TBD                             |       |
+| Pricing quote and fee fields   | TBD                             |       |
+| Wallet balance/ledger contract | TBD                             |       |
+| Wallet reserve/capture/release  | TBD                             |       |
+| Outbox/inbox                   | TBD                             |       |
+| Organization/Branch read port  | TBD                             |       |
+| Authorization                  | TBD                             |       |
+| Unit of Work pattern           | TBD                             |       |
+| Environment-variable resolver  | TBD                             |       |
+| Prisma migration convention    | TBD                             |       |
 
 ### Exit criteria
 
@@ -88,8 +102,9 @@ Until those are resolved, implement provider-neutral Domain/Application contract
 
 ### Tasks
 
-- [ ] Confirm Payment obligation cardinality (one full payment per Order vs split tender).
-- [ ] Confirm currency denomination with Order and Pricing.
+- [ ] Confirm the Payment obligation model: one payable obligation per Order, funded only by Wallet first and the online remainder; do not introduce other tender types.
+- [ ] Confirm the Wallet allocation/reservation model against the actual Wallet contract.
+- [ ] Confirm Toman denomination with Order and Pricing.
 - [ ] Confirm proposed Payment, PaymentAttempt, Refund, MerchantAccount and PaymentRoutingPolicy aggregate boundaries.
 - [ ] Confirm status enums and legal transitions.
 - [ ] Confirm behavior of unknown payment and refund outcomes.
@@ -110,8 +125,9 @@ Until those are resolved, implement provider-neutral Domain/Application contract
 ### Tasks
 
 - [ ] Implement Money/amount Value Object with safe integer semantics and explicit currency/unit.
-- [ ] Implement Payment aggregate and lifecycle methods.
-- [ ] Implement PaymentAttempt entity and lifecycle methods.
+- [ ] Implement Payment aggregate and lifecycle methods, with success requiring full settlement.
+- [ ] Model the Wallet allocation and online remainder explicitly (for example, a Payment funding-allocation entity/value object); keep Wallet ledger ownership in the Wallet context.
+- [ ] Implement PaymentAttempt entity and lifecycle methods for the online gateway remainder only.
 - [ ] Implement Refund aggregate and refund-capacity invariants.
 - [ ] Implement MerchantAccount aggregate and ownership invariants.
 - [ ] Implement PaymentRoutingPolicy and routing entry rules.
@@ -132,15 +148,18 @@ Until those are resolved, implement provider-neutral Domain/Application contract
 
 ### Tasks
 
-- [ ] Define Payment-owned ports for repositories, Unit of Work, Gateway Registry, secret resolver, Order payment read, event publisher and clock/logger as appropriate.
-- [ ] Define provider-neutral gateway input/result contracts.
+- [ ] Define Payment-owned ports for repositories, Unit of Work, Gateway Registry, environment-variable secret resolver, Order payment read, Wallet reserve/capture/release integration, event publisher and clock/logger as appropriate.
+- [ ] Define provider-neutral gateway input/result contracts for the remaining online amount (never the full Order amount when Wallet contributes).
 - [ ] Define normalized provider outcomes, including definitive failure vs unknown.
-- [ ] Implement effective routing resolution for Organization INHERIT and Branch OVERRIDE.
+- [ ] Implement effective routing resolution for Organization INHERIT and Branch OVERRIDE using Organization-owned Merchant Accounts only.
 - [ ] Implement safe available-gateway query.
-- [ ] Implement customer-choice validation and automatic priority routing.
+- [ ] Implement customer-choice validation and automatic routing using both priority and health signals; thresholds/ordering must be documented rather than guessed.
+- [ ] Implement automatic fallback and customer reselection only after a definitive non-settlement result; never reroute an UNKNOWN attempt.
+- [ ] Implement Wallet-first allocation and the remaining-online-amount calculation from trusted server-side Wallet and Order contracts.
 - [ ] Implement payment initiation orchestration with idempotency.
 - [ ] Implement callback/verification orchestration.
-- [ ] Implement refund request orchestration.
+- [ ] Implement full/partial refund request orchestration with mandatory Organization-manager approval before money movement.
+- [ ] Preserve the original Wallet/Gateway settlement split; block refund execution until the source-allocation policy is approved.
 - [ ] Implement reconciliation use case/service.
 - [ ] Add application unit tests with fake repositories and fake gateway.
 
@@ -159,7 +178,8 @@ Until those are resolved, implement provider-neutral Domain/Application contract
 ### Tasks
 
 - [ ] Design Prisma models after Phase 0/1 audit and decision approval.
-- [ ] Add Payment, PaymentAttempt, MerchantAccount, routing, Refund and inbox/outbox models as required.
+- [ ] Add Payment, PaymentAttempt, Organization-owned MerchantAccount, routing, Refund, Wallet allocation/reference and inbox/outbox models as required.
+- [ ] Persist the source-level settled amounts/references needed to reconcile and refund the Wallet and online portions independently; do not duplicate the Wallet ledger.
 - [ ] Add database constraints, unique indexes, tenant indexes and version columns.
 - [ ] Implement persistence mappers.
 - [ ] Implement repositories and transaction-bound repositories.
@@ -185,7 +205,7 @@ Until those are resolved, implement provider-neutral Domain/Application contract
 - [ ] Implement Gateway Registry.
 - [ ] Implement Fake Gateway adapter implementing the provider-neutral port.
 - [ ] Implement deterministic fake outcomes: success, definitive failure, timeout/unknown, pending, verify mismatch and refund outcomes.
-- [ ] Implement secret resolver abstraction and a safe local/test implementation.
+- [ ] Implement secret resolver abstraction backed by environment variables for V1, plus a safe test implementation. Store only logical variable references, never values.
 - [ ] Add adapter contract tests.
 - [ ] Demonstrate that Payment use cases work without a real provider SDK.
 
@@ -252,8 +272,9 @@ Until those are resolved, implement provider-neutral Domain/Application contract
 - [ ] Use provider inquiry where supported; define manual review path where not supported.
 - [ ] Implement durable Payment integration events using repository-standard Outbox.
 - [ ] Implement idempotent Order-side consumption or agreed application integration.
-- [ ] Confirm exact Order state transition after payment success.
-- [ ] Ensure payment success does not incorrectly imply branch acceptance.
+- [ ] Confirm exact Order state transition after full settlement (Wallet plus online amount equals the payable total).
+- [ ] Ensure partial Wallet funding/reservation or online-only success cannot incorrectly imply full payment or branch acceptance.
+- [ ] Confirm global platform timeout value and behavior for already-created payments.
 - [ ] Add metrics and operational alerts for unknown outcomes and reconciliation backlog.
 - [ ] Test process failure between local DB commit and provider request/result persistence.
 - [ ] Test event redelivery and consumer idempotency.
@@ -289,18 +310,23 @@ Until those are resolved, implement provider-neutral Domain/Application contract
 ## 13. Global acceptance checklist
 
 - [ ] Multi-provider architecture; one new adapter does not require Domain/Application rewrites.
-- [ ] Multiple Merchant Accounts per provider.
-- [ ] Organization-owned and Branch-owned accounts with enforced scope.
-- [ ] Branch INHERIT and OVERRIDE behave as specified.
+- [ ] Merchant Accounts are Organization-owned in V1; Branch routing policies can inherit/override and reference only eligible Organization-owned accounts.
 - [ ] Customer choice and automatic routing both work.
-- [ ] Routing is deterministic and all selections are revalidated.
-- [ ] Payment amount is loaded from trusted Order/Quote data.
+- [ ] Automatic routing considers configured priority and gateway health; automatic fallback and customer reselection are supported only after definitive non-settlement.
+- [ ] Payment amount is loaded from trusted Order/Quote data and uses integer Toman.
+- [ ] Available Wallet funds are applied first; only the remaining amount is sent to one online gateway.
+- [ ] Wallet-only settlement works when Wallet covers the full payable amount; no gateway attempt is created in that case.
+- [ ] Payment/Order are not marked paid until the entire payable amount is settled.
 - [ ] PaymentAttempt preserves each attempt and selected provider/account.
 - [ ] Callback is not treated as payment proof without verification.
 - [ ] Idempotent create, callback, verify, webhook and refund paths.
 - [ ] Unknown outcomes do not trigger blind failover or unsafe retry.
 - [ ] Payment and Order state machines remain independent.
-- [ ] Refunds cannot exceed captured funds, including concurrent pending/unknown refunds.
+- [ ] Full and partial refunds require Organization-manager approval and cannot exceed settled funds, including concurrent pending/unknown refunds.
+- [ ] Refunds preserve the original Wallet/Gateway source split; exact refund allocation policy is documented before execution.
+- [ ] Gateway fees are customer-borne, transparent before authorization, and validated against provider/legal constraints.
+- [ ] The global platform payment timeout is enforced.
+- [ ] Environment-variable secret resolution is used without exposing or persisting secret values.
 - [ ] Secrets and cardholder-sensitive data are protected.
 - [ ] Durable integration events and reconciliation are tested.
 - [ ] Database migration and automated test suites pass.
@@ -315,7 +341,8 @@ The agent must append dated entries as work proceeds. Each entry should state fi
 
 ## 15. Rules for changing scope
 
-- Do not add wallets, installments, split tender, cash-on-delivery, subscriptions, recurring billing, or settlement accounting to V1 without explicit approval.
+- Wallet-first plus the remaining online gateway amount is explicitly IN SCOPE for V1. This is the only supported combined-funding pattern.
+- Do not add cash, pay-on-delivery, offline methods, installments, arbitrary split tender, subscriptions, recurring billing, or settlement accounting to V1 without explicit approval.
 - Do not implement speculative provider features without official documentation and capability confirmation.
 - Do not replace an existing repository pattern solely for stylistic preference.
 - Do not mark a task DONE without tests and evidence.
