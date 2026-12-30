@@ -89,6 +89,7 @@ The following technical guardrails also apply:
 - Order creation, order status transitions, order cancellation policy, or order acceptance. These belong to `Order`.
 - Price calculation, tax, discount allocation, or the authoritative Price Quote. These belong to `Pricing`.
 - Organization and Branch lifecycle/profile data. These belong to `OrganizationManagement`.
+- Wallet balance and Wallet ledger entries. These belong to the Wallet bounded context; Payment owns only the payment-side allocation/reference and integration workflow.
 - User identity or authentication. These belong to `IdentityAccess`.
 - RBAC policy storage/evaluation. These belong to `AccessControl`.
 - Cardholder data or the bank's internal payment processing.
@@ -159,7 +160,7 @@ No provider SDK or Prisma type may leak into Domain or public application contra
 | Inquiry             | A provider-side status lookup used to resolve an unknown or delayed outcome.                                     |
 | Reconciliation      | A controlled process that compares local payment state with provider-side authoritative state.                   |
 
-A Gateway Provider is not a Merchant Account. One provider MAY have many merchant accounts, with different owners, credentials, environments, and capabilities.
+A Gateway Provider is not a Merchant Account. A provider may technically require or support more than one Merchant Account, but V1 accounts are centrally Organization-owned (not Branch-owned). Prefer one account per Organization/provider pairing unless current official provider requirements justify multiple accounts.
 
 ## 6. Domain model and aggregate boundaries
 
@@ -300,7 +301,7 @@ MerchantAccount invariants:
 - Branches do not own or register separate Merchant Account credentials in V1.
 - An Organization-owned Merchant Account is usable by a Branch only where the provider agreement and Organization policy permit it.
 - Branch `INHERIT`/`OVERRIDE` applies to routing entries, not Merchant Account ownership.
-- Credentials are referenced through a secret manager abstraction. Plaintext secrets MUST NOT be returned by queries, written to ordinary logs, or stored in application source/config files.
+- Credentials are resolved through the environment-variable-backed `PaymentSecretResolverPort` selected for V1. Merchant Account metadata may hold only a logical variable reference/key; plaintext values MUST NOT be stored in the database, returned by queries, written to logs, or committed to source control.
 - A Merchant Account must be active and in the correct environment before it can be routed.
 - Provider capabilities must be checked before offering operations such as partial refund or inquiry.
 
@@ -397,7 +398,7 @@ The exact final enum names must be aligned with established repository conventio
 
 - `PENDING`: payment obligation exists and may be attempted/retried.
 - `PROCESSING`: at least one attempt is in progress or awaiting provider resolution.
-- `SUCCEEDED`: a provider-confirmed payment was captured/settled.
+- `SUCCEEDED`: the full payable amount was settled across the confirmed Wallet and online funding allocations (or Wallet alone when it covers the full amount).
 - `FAILED`: payment is terminally failed and no retry is allowed under policy.
 - `CANCELLED`: payment was explicitly cancelled before successful settlement.
 - `EXPIRED`: payment window ended without successful settlement.
@@ -454,6 +455,13 @@ Recommended states:
 - Amount sent to provider, amount verified from provider, and local Payment amount must be compared under the provider's documented unit semantics.
 
 **OPEN:** Confirm that the Order/Price Quote contract uses the same integer-Toman semantics and determine each provider's required unit conversion/rounding rules from its official documentation.
+
+### 8.1 Global payment deadline
+
+- The payment timeout is a platform-wide configuration value; Organizations and Branches cannot override it in V1.
+- The effective global timeout must be resolved when a Payment is created and materialized as its `expiresAt` deadline.
+- Wallet reservations and the online remainder share the Payment's expiry lifecycle; expiry must trigger the approved Wallet release/compensation workflow.
+- The exact duration/default and whether changing the global value affects already-created Payments remain OPEN. Do not hard-code a duration or retroactively alter existing deadlines without an explicit rule.
 
 ## 9. Routing and effective configuration resolution
 
@@ -633,10 +641,10 @@ interface OrderPaymentSnapshot {
   organizationId: string;
   branchId: string;
   priceQuoteId: string;
-  payableAmountInToman: number;
+  payableAmountInToman: number; // includes the approved customer-borne fee, if applicable
   currency: 'TOMAN';
   // Wallet balance is obtained from the Wallet contract, not this Order snapshot.
-  // Any customer-borne payment fee must be explicit in the trusted payable contract.
+  // Fee amount/basis must be explicit in the trusted payable contract.
   paymentEligible: boolean;
   paymentDeadline: Date | null;
   orderVersion: number;
@@ -778,7 +786,7 @@ Potential customer/order flows:
 
 Potential administrative flows:
 
-- create/update/deactivate Organization or Branch Merchant Accounts;
+- create/update/deactivate Organization-owned Merchant Accounts;
 - configure Organization routing policy;
 - configure Branch routing as `INHERIT` or `OVERRIDE`;
 - list Payment, Attempts, and Refunds under authorized scope;
@@ -817,7 +825,7 @@ A reconciliation job must be bounded, retry-safe, observable, and rate-limited t
 - all Payment/Attempt/Refund state transitions;
 - no double success;
 - unknown outcome cannot be treated as definitive failure;
-- branch ownership invariants for MerchantAccount;
+- Organization ownership invariants for MerchantAccount;
 - INHERIT/OVERRIDE resolution rules;
 - deterministic routing using the approved combination of priority and provider/account health;
 - no over-refund, including concurrent/pending refund capacity;
