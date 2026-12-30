@@ -98,6 +98,8 @@ Payment MUST NOT update tables owned by another Bounded Context directly. Cross-
 
 ## 4. Context topology and dependencies
 
+The Payment Application coordinates the Wallet source through a Wallet-owned port/contract. Wallet balance and ledger operations are not implemented by the Gateway Registry and are not performed through a PSP adapter.
+
 Target logical flow:
 
 ```text
@@ -267,7 +269,7 @@ interface PaymentAttemptFields {
 Attempt invariants:
 
 - Provider and Merchant Account are pinned at attempt creation and cannot be silently changed afterward.
-- Amount/currency are copied from the parent Payment and cannot be changed by provider callback input.
+- Amount/currency are copied from the Payment's online funding allocation (the remaining amount after Wallet allocation) and cannot be changed by provider callback input.
 - Provider transaction identifiers MUST be unique within the correct provider/account namespace when present.
 - Duplicate callbacks or verification responses MUST be idempotent.
 - An `UNKNOWN` attempt outcome requires inquiry/reconciliation; it is not equivalent to failure.
@@ -358,16 +360,28 @@ interface RefundFields {
   id: string;
   organizationId: string;
   paymentId: string;
-  paymentAttemptId: string;
-  merchantAccountId: string;
   amountInToman: number;
   status: RefundStatus;
   idempotencyKey: string;
-  providerRefundId: string | null;
   reason: string | null;
+  requestedBy: string;
+  approvedBy: string | null;
+  approvedAt: Date | null;
   version: number;
   requestedAt: Date;
   completedAt: Date | null;
+}
+
+interface RefundSourceAllocation {
+  id: string;
+  refundId: string;
+  sourceType: 'WALLET' | 'GATEWAY';
+  amountInToman: number;
+  walletOperationReference: string | null;
+  paymentAttemptId: string | null;
+  merchantAccountId: string | null;
+  providerRefundId: string | null;
+  status: RefundStatus;
 }
 ```
 
@@ -379,7 +393,9 @@ Refund invariants:
 - Refunds may reference only successfully settled funding allocations/attempts, subject to Wallet/provider semantics.
 - Sum of successful refunds MUST NOT exceed the successfully settled amount.
 - Pending/unknown refunds reserve refundable capacity until reconciled so concurrent requests cannot over-refund.
-- Refunds must preserve the original Wallet/Gateway source allocation. The exact rule for returning funds to Wallet versus refunding the original Gateway portion is OPEN; do not invent a refund waterfall.
+- Refunds must preserve the original Wallet/Gateway source allocation through source-level refund allocation records.
+- A Wallet-funded payment may have no PaymentAttempt; therefore a Refund must not require a non-null gateway attempt/account reference at the aggregate root.
+- The exact rule for returning funds to Wallet versus refunding the original Gateway portion is OPEN; do not invent a refund waterfall.
 - Refund operations are idempotent.
 - Provider-specific refund references are unique in the appropriate namespace.
 
@@ -397,7 +413,7 @@ The exact final enum names must be aligned with established repository conventio
 ### 7.1 PaymentStatus
 
 - `PENDING`: payment obligation exists and may be attempted/retried.
-- `PROCESSING`: at least one attempt is in progress or awaiting provider resolution.
+- `PROCESSING`: a Wallet allocation is reserved awaiting the online remainder, or an online attempt is in progress/awaiting provider resolution; this is not a paid state.
 - `SUCCEEDED`: the full payable amount was settled across the confirmed Wallet and online funding allocations (or Wallet alone when it covers the full amount).
 - `FAILED`: payment is terminally failed and no retry is allowed under policy.
 - `CANCELLED`: payment was explicitly cancelled before successful settlement.
@@ -455,6 +471,13 @@ Recommended states:
 - Amount sent to provider, amount verified from provider, and local Payment amount must be compared under the provider's documented unit semantics.
 
 **OPEN:** Confirm that the Order/Price Quote contract uses the same integer-Toman semantics and determine each provider's required unit conversion/rounding rules from its official documentation.
+
+### 8.1 Global payment deadline
+
+- The payment timeout is a platform-wide configuration value; Organizations and Branches cannot override it in V1.
+- Resolve the global timeout when a Payment is created and materialize the resulting deadline as the Payment's `expiresAt`.
+- Wallet reservations and the online remainder share the Payment expiry lifecycle; expiry must trigger the approved Wallet release/compensation workflow.
+- The exact duration/default and whether changing the global value affects already-created Payments remain OPEN. Do not hard-code a duration or retroactively alter existing deadlines without an explicit rule.
 
 ### 8.1 Global payment deadline
 
@@ -646,7 +669,6 @@ interface OrderPaymentSnapshot {
   // Wallet balance is obtained from the Wallet contract, not this Order snapshot.
   // Fee amount/basis must be explicit in the trusted payable contract.
   paymentEligible: boolean;
-  paymentDeadline: Date | null;
   orderVersion: number;
 }
 ```
@@ -680,6 +702,7 @@ Suggested logical tables:
 - `PaymentAttempt`
 - `MerchantAccount`
 - `PaymentRoutingPolicy`
+- Wallet funding-allocation/reference persistence (exact shape depends on the Wallet contract)
 - `PaymentRoutingEntry` (or an equivalent normalized relation)
 - `Refund`
 - provider callback/webhook inbox records if required for deduplication
@@ -702,7 +725,8 @@ Avoid cross-Bounded-Context foreign keys to tables owned by Order/Organization u
 
 Use Unit of Work for related local writes, such as:
 
-- create/reuse Payment + create PaymentAttempt + idempotency record;
+- create/reuse Payment + create Wallet funding-allocation intent + idempotency record;
+- create PaymentAttempt for the online remainder only, when the remainder is greater than zero;
 - update Payment/Attempt + create outbox event;
 - reserve refund capacity + create Refund;
 - finalize verification + update Payment/Attempt + create outbox event.
@@ -761,8 +785,9 @@ Event consumers must be idempotent. Delivery is expected to be at-least-once; do
 ## 16. Security and privacy
 
 - All customer and administrative endpoints must use the appropriate existing authentication and authorization patterns.
-- Merchant-account management must enforce Organization/Branch ownership and granular permissions.
-- Branch administrators must not configure or use another Branch's Merchant Account unless an explicit Organization-level permission/policy grants it.
+- Merchant Account management must enforce Organization ownership and Organization-level administrative permissions.
+- Branch administrators may manage only their Branch routing configuration when authorized; they do not own or manage Merchant Account credentials in V1.
+- Branch routing configuration may reference only centrally managed Organization Merchant Accounts that the Organization policy and provider agreement permit for that Branch.
 - Credentials must be fetched through a `PaymentSecretResolverPort` backed by environment variables in V1. Merchant Account metadata may store only the logical environment-variable reference/key, never the value.
 - Do not return environment-variable names/references or credential values from public/read APIs. Never log them.
 - Local `.env` files must be excluded from source control. Production deployment must inject environment variables securely.
