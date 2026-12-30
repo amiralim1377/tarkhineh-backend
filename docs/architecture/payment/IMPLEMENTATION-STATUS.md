@@ -45,8 +45,9 @@ The following remain open and must not be guessed:
 
 - First production provider and its current official API docs/sandbox.
 - Whether Organization-level merchant accounts are contractually usable by every Branch.
-- The actual Order payment contract, payable states and post-settlement transition.
+- The actual Order payment contract, payable states, post-settlement transition, and behavior when a Branch rejects an already-paid Order.
 - The actual Wallet contract and its reservation/capture/release behavior.
+- Whether an Order rejection after full settlement creates a refund request automatically or follows another Order-owned workflow; any refund still requires the accepted Organization-manager approval.
 - Provider denomination conversion and provider-specific refund/callback capabilities.
 - Exact global payment timeout value and how configuration changes affect existing payments.
 - Refund allocation across original Wallet and Gateway funding sources.
