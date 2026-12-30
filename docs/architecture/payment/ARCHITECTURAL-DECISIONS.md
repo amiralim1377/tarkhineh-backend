@@ -101,9 +101,14 @@ A provider represents the external service/API; a Merchant Account represents on
 
 **Rationale**
 
-- One provider can issue multiple merchant accounts.
-- Organization and Branch accounts can use the same provider with different credentials and permissions.
-- Routing selects an account, not merely a provider name.
+- A Gateway Provider identifies the external API; a Merchant Account identifies the Organization's acquiring/credential relationship with that provider.
+- The product decision for V1 is centralized Organization ownership, not Branch-specific acquiring credentials.
+- Routing selects an eligible centrally managed account, not merely a provider name.
+
+**V1 ownership rule**
+
+- Merchant Accounts are Organization-owned. Do not implement Branch-owned Merchant Accounts.
+- Prefer one centrally managed account per Organization/provider pairing unless official provider/account constraints establish a concrete need for more than one.
 
 **Consequences**
 
