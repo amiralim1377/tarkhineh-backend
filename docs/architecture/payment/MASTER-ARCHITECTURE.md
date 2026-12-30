@@ -481,13 +481,6 @@ Recommended states:
 - Wallet reservations and the online remainder share the Payment expiry lifecycle; expiry must trigger the approved Wallet release/compensation workflow.
 - The exact duration/default and whether changing the global value affects already-created Payments remain OPEN. Do not hard-code a duration or retroactively alter existing deadlines without an explicit rule.
 
-### 8.1 Global payment deadline
-
-- The payment timeout is a platform-wide configuration value; Organizations and Branches cannot override it in V1.
-- The effective global timeout must be resolved when a Payment is created and materialized as its `expiresAt` deadline.
-- Wallet reservations and the online remainder share the Payment's expiry lifecycle; expiry must trigger the approved Wallet release/compensation workflow.
-- The exact duration/default and whether changing the global value affects already-created Payments remain OPEN. Do not hard-code a duration or retroactively alter existing deadlines without an explicit rule.
-
 ## 9. Routing and effective configuration resolution
 
 ### 9.1 Resolve scope
