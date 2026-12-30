@@ -127,6 +127,10 @@ import { PrismaPromotionUnitOfWork } from './infrastructure/persistence/prisma-p
     PromotionUsageExpirationService,
     PromotionUsageExpirationScheduler,
     PromotionUsageExpirationProcessor,
+    {
+      provide: CAMPAIGN_REPOSITORY_PORT,
+      useClass: PrismaCampaignRepository,
+    },
 
     {
       provide: PROMOTION_AUTHORIZATION_PORT,
@@ -140,10 +144,7 @@ import { PrismaPromotionUnitOfWork } from './infrastructure/persistence/prisma-p
       provide: PROMOTION_MENU_READ_PORT,
       useClass: MenuContextPromotionReadAdapter,
     },
-    {
-      provide: CAMPAIGN_REPOSITORY_PORT,
-      useClass: PrismaCampaignRepository,
-    },
+
     {
       provide: PROMOTION_REPOSITORY_PORT,
       useClass: PrismaPromotionRepository,
