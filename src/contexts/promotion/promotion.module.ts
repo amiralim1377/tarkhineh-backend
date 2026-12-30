@@ -131,7 +131,10 @@ import { PrismaPromotionUnitOfWork } from './infrastructure/persistence/prisma-p
       provide: CAMPAIGN_REPOSITORY_PORT,
       useClass: PrismaCampaignRepository,
     },
-
+    {
+      provide: PROMOTION_UNIT_OF_WORK,
+      useClass: PrismaPromotionUnitOfWork,
+    },
     {
       provide: PROMOTION_AUTHORIZATION_PORT,
       useClass: PromotionAuthorizationAdapter,
@@ -156,10 +159,6 @@ import { PrismaPromotionUnitOfWork } from './infrastructure/persistence/prisma-p
     {
       provide: COUPON_USAGE_REPOSITORY_PORT,
       useClass: PrismaCouponUsageRepository,
-    },
-    {
-      provide: PROMOTION_UNIT_OF_WORK,
-      useClass: PrismaPromotionUnitOfWork,
     },
     {
       provide: PROMOTION_EVALUATION_SERVICE,
