@@ -4,7 +4,7 @@
 **Context:** `src/contexts/payment`  
 **Purpose:** Record decisions an AI implementation agent must preserve, proposals requiring ratification, and unresolved business/provider choices.  
 **Status:** Pre-implementation decision log  
-**Version:** 0.1-draft
+**Version:** 0.2-decisions (2026-12-30)
 
 ---
 
@@ -56,21 +56,22 @@ Different organizations may want to expose choices to customers or let the syste
 - Automatic routing must be deterministic and auditable.
 - One PaymentAttempt uses one selected Merchant Account/provider; `BOTH` does not mean one attempt is sent to multiple providers.
 
-## ADR-003 — Configure payment at Organization and Branch levels
+## ADR-003 — Configure payment routing at Organization and Branch levels
 
 **Status:** ACCEPTED
 
 **Decision**  
-Payment accounts/routing configuration must be supportable at both Organization and Branch scope.
+Payment routing configuration is managed centrally by the Organization and may be inherited or overridden at Branch level. For V1, Merchant Accounts are Organization-owned; Branches do not register or own separate merchant credentials.
 
 **Rationale**  
-Tarkhineh is multi-organization and multi-branch. Some organizations may centralize acceptance; others may have branch-specific merchant accounts.
+Tarkhineh needs branch-specific routing control while keeping provider contracts and merchant credentials centralized at the Organization level.
 
 **Consequences**
 
-- Merchant Account ownership must distinguish `ORGANIZATION` and `BRANCH`.
-- Branch-owned accounts must be restricted to their exact branch.
-- Organization-owned account usage by branches must also comply with provider contract and Organization policy.
+- Merchant Accounts are owned by an Organization in V1; do not create Branch-owned Merchant Accounts unless the product owner approves a later scope change.
+- Each configured gateway provider uses the Organization's centrally managed merchant account configuration. The number of accounts required per provider may follow provider constraints.
+- Organization and Branch routing policies may differ. A Branch override selects/configures routing entries that reference eligible Organization-owned Merchant Accounts; it does not create a Branch-owned account.
+- A Branch may use an Organization-owned account only when the provider agreement and Organization policy permit transactions for that Branch.
 - All reads/writes must be tenant-scoped and authorized.
 
 ## ADR-004 — Branch payment configuration supports INHERIT and OVERRIDE
@@ -253,78 +254,167 @@ An order can be paid but still await operational acceptance; a failed payment do
 - Payment must not directly update Order tables or entities.
 - Exact post-payment Order transition must be aligned with current Order lifecycle.
 
-## ADR-014 — Toman is the proposed V1 domain denomination; adapters own provider conversion
+## ADR-014 — Use Toman as the V1 Payment domain denomination
 
-**Status:** PROPOSED — CONFIRM WITH ORDER AND FIRST PROVIDER
+**Status:** ACCEPTED
 
 **Decision**  
-Use integer Toman in Payment domain if this matches the canonical Order/Price Quote contract. Each provider adapter explicitly converts to the denomination required by that provider.
+Payment V1 uses integer Toman amounts. Provider adapters explicitly convert to the denomination required by each provider API.
 
 **Rationale**  
-Tarkhineh's Promotion/Pricing domain already uses Toman, while provider APIs may differ.
+The product owner selected Toman, which is also consistent with the existing Promotion/Pricing language in Tarkhineh.
 
 **Consequences**
 
 - Never use floating-point money.
+- The trusted Order/Price Quote contract must be verified to use the same canonical Toman semantics.
 - Never assume providers share the same denomination or rounding behavior.
-- Conversion must have exact tests and derive from current provider docs.
+- Conversion must have exact tests and derive from current official provider documentation.
+- The first provider's unit conversion remains provider-specific and cannot be guessed.
 
-## ADR-015 — Refund is an independently tracked lifecycle
+## ADR-015 — Track refunds independently and support full and partial refunds
 
-**Status:** PROPOSED — DOMAIN BASELINE
+**Status:** ACCEPTED
 
 **Decision**  
-Represent each refund request as a separate Refund record; do not rewrite a successful PaymentAttempt into a failed state.
+Refunds are independently tracked records. V1 supports both full and partial refunds. Every refund requires approval by an authorized Organization manager before the money-moving refund operation is submitted.
 
 **Rationale**
 
-- Partial and multiple refunds require an audit trail.
+- Full and partial refunds need an auditable lifecycle.
+- Organization-level approval provides an explicit control over money leaving the business.
 - Provider refund operations may be asynchronous or ambiguous.
-- Refund capacity must be protected under concurrency.
 
 **Consequences**
 
-- Track requested, processing, success, failure, and unknown outcomes.
-- Enforce total successful + reserved/unknown refund amount not exceeding captured amount.
-- Check provider partial/full refund capabilities.
+- Do not rewrite a successful Payment or PaymentAttempt into a failed state.
+- Track requested, awaiting-approval, approved, processing, succeeded, failed, and unknown outcomes as appropriate to repository conventions.
+- Enforce total successful plus reserved/unknown refund amount not exceeding the successfully settled amount.
+- Check provider full/partial refund capabilities before execution.
+- Refund allocation across the original Wallet and Gateway funding sources is still OPEN; preserve source-level settlement information so the policy can be applied safely once decided.
 
-## ADR-016 — Secrets are references, not Domain data
+## ADR-016 — Resolve merchant credentials from environment variables in V1
 
-**Status:** PROPOSED — SECURITY BASELINE
+**Status:** ACCEPTED — WITH PRODUCTION RISK
 
 **Decision**  
-Merchant Account stores a secret reference (`credentialSecretRef`), not plaintext credentials. An infrastructure secret resolver retrieves credentials at operation time.
+V1 uses environment variables as the selected secret source. Merchant Account records may store a logical environment-variable reference/key, but MUST NOT store the credential value. An infrastructure `PaymentSecretResolverPort` resolves the variable at runtime.
 
-**Rationale**
-Reduces exposure in database reads, logs, API responses, and Domain objects.
+**Rationale**  
+The product owner selected Environment Variables for secret storage.
 
 **Consequences**
 
-- Secret storage implementation depends on deployment environment and is still open.
-- Local development may use a safe local adapter/environment variables, but must not commit credentials.
-- Read DTOs omit secret reference and secret values.
+- Never commit credential values to source control. Local `.env` files must be excluded from version control.
+- Never expose environment-variable names, secret references, or secret values through public/read APIs or logs.
+- Provider credentials are injected into the running process and resolved only at the Infrastructure boundary.
+- This choice has an operational limitation for dynamically managed multi-Organization/multi-provider accounts: adding or rotating an account credential may require deployment/environment configuration changes.
+- Do not silently replace this accepted choice with a secret manager. Document the production risk and revisit it explicitly before production scale if environment-variable management becomes impractical.
 
 ---
 
+## ADR-017 — Apply Wallet balance first and pay only the remainder online
+
+**Status:** ACCEPTED
+
+**Decision**  
+V1 supports exactly two funding sources for an Order payment:
+
+1. the customer's Tarkhineh Wallet balance is applied first; and
+2. any remaining payable amount is collected through one selected/automatically routed online gateway.
+
+Cash, pay-on-delivery, offline collection, installments, and arbitrary combinations of payment methods are out of scope for V1.
+
+**Rationale**  
+The product owner clarified that the intended combined payment is Wallet plus online payment only; the earlier broad `all-methods` interpretation is superseded.
+
+**Consequences**
+
+- Wallet is an internal funding source, not a Gateway Provider or Merchant Account.
+- The Wallet balance and ledger remain owned by the Wallet bounded context (or the repository's approved Wallet owner); Payment integrates through an explicit port/contract.
+- The amount applied from Wallet is limited to the payable amount. The online gateway receives only the remaining amount.
+- If Wallet covers the entire payable amount, no gateway attempt is created.
+- A Payment may be considered successful only when the complete payable amount has been settled across the allowed sources.
+- The implementation must inspect the actual Wallet context/API before defining reservation, capture, release, and compensation behavior. Do not invent Wallet endpoints or database access.
+- Preserve per-source allocation/reference data so retries, reconciliation, and refunds can be attributed correctly.
+
+## ADR-018 — Order is paid only after full settlement
+
+**Status:** ACCEPTED
+
+**Decision**  
+A partial settlement (for example, Wallet funds reserved or applied while the remaining gateway amount is unpaid) does not mark the Order as paid. Payment publishes/communicates successful settlement only after the sum of confirmed Wallet settlement and confirmed online settlement equals the full payable obligation.
+
+**Consequences**
+
+- Do not emit `PaymentSucceeded` for a partially settled obligation.
+- A Wallet reservation is not itself a completed Wallet settlement.
+- An online gateway success must be verified server-to-server before being counted.
+- Order remains responsible for its own state transition after receiving the durable full-settlement result.
+
+## ADR-019 — Payment deadline is globally configured at platform level
+
+**Status:** ACCEPTED
+
+**Decision**  
+The payment timeout is configurable centrally at platform level. It is not independently overridden by Organization or Branch in V1.
+
+**Consequences**
+
+- Resolve the global timeout when creating the payment and persist the resulting expiry/deadline snapshot.
+- The exact duration/default value and the effect of a later configuration change on already-created payments remain OPEN.
+- The deadline must be enforced consistently across Wallet reservation and online gateway attempt lifecycles.
+
+## ADR-020 — Automatic routing considers priority and gateway health; support both fallback paths
+
+**Status:** ACCEPTED
+
+**Decision**  
+Automatic gateway routing considers both configured priority and provider/account health. When a selected gateway is definitively unavailable or the attempt definitively fails without settlement, the system may automatically fall back to another eligible gateway. The customer may also be offered the option to reselect an eligible gateway.
+
+**Consequences**
+
+- Health and priority must both influence routing; do not implement priority-only routing as the final behavior.
+- Exact health signals, evaluation window, thresholds, priority/health ordering, and tie-breaking remain OPEN and must be documented before implementation.
+- Automatic fallback or customer reselection is prohibited while the previous gateway outcome is `UNKNOWN`; inquiry/reconciliation must resolve it first.
+- A definitive failure must establish that no charge/settlement occurred before another gateway is attempted.
+- Each retry remains a distinct PaymentAttempt pinned to exactly one Organization-owned Merchant Account/provider.
+
+## ADR-021 — Gateway fees are borne by the customer
+
+**Status:** ACCEPTED — CALCULATION DETAILS OPEN
+
+**Decision**  
+Gateway/payment processing fees are passed on to the customer rather than absorbed by the Organization.
+
+**Consequences**
+
+- The customer must see the fee and final payable amount before authorizing payment.
+- The fee must be represented transparently in the trusted payable/quote contract; Payment must not silently mutate an Order amount.
+- The fee formula, applicable base (for example, gateway remainder versus another approved basis), provider-specific fee variability, and legal/provider-contract permissibility remain OPEN.
+- Do not charge a fee that is prohibited by applicable law, provider contract, or the selected provider's documented rules. This does not change the selected business preference; it is a production validation requirement.
+
 # Open decisions requiring product/provider input
 
-| ID      | Question                                                                        | Why it matters                                                          | Blocks                   |
-| ------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------ |
-| OPEN-01 | Which provider is first for production?                                         | Determines API, callback, verify, inquiry, refund and sandbox behavior. | First real adapter       |
-| OPEN-02 | Are Organization Merchant Accounts contractually usable by all branches?        | Software inheritance is not proof of acquiring authorization.           | Account routing          |
-| OPEN-03 | Is V1 Toman-only?                                                               | Determines Money and adapter conversions.                               | Final money schema       |
-| OPEN-04 | One full payment per Order, retries as Attempts, or split/partial tender?       | Changes Payment cardinality and state model.                            | Payment aggregate/schema |
-| OPEN-05 | What exact Order state becomes payable and what happens after Payment succeeds? | Prevents Payment from assuming Order lifecycle behavior.                | Order integration        |
-| OPEN-06 | Who owns the payment deadline and what is its duration?                         | Expiration and quote validity.                                          | Expiration jobs          |
-| OPEN-07 | Who may request/approve refunds and for what reasons?                           | Authorization and operational workflow.                                 | Refund commands          |
-| OPEN-08 | Does customer choice expose all eligible accounts or a configured subset?       | Routing policy and UI contract.                                         | Gateway list query       |
-| OPEN-09 | Does lower numeric priority win?                                                | Deterministic automatic routing.                                        | Routing policy           |
-| OPEN-10 | Which secret manager is available in deployment?                                | Secure credential resolution.                                           | Production credentials   |
-| OPEN-11 | Which callback/webhook security mechanism does the first provider use?          | Signature and replay validation.                                        | Production callback      |
-| OPEN-12 | How are provider fees and settlement differences represented?                   | Customer price vs accounting.                                           | Financial reporting      |
-| OPEN-13 | Are cash, pay-on-delivery, wallet, or offline methods in V1?                    | Defines Payment scope.                                                  | Payment methods          |
-| OPEN-14 | Can one order have more than one successful payment source?                     | Refund and reconciliation semantics.                                    | Settlement model         |
+| ID      | Question                                                                                          | Why it matters                                                                                   | Blocks                         |
+| ------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------ |
+| OPEN-01 | Which gateway provider is first for production?                                                   | Determines the real adapter, callback, verify, inquiry, refund and sandbox behavior.            | First real adapter              |
+| OPEN-02 | Does the Organization's central merchant account contractually cover each Branch using it?       | Routing inheritance is not proof of acquiring authorization for every Branch.                  | Account eligibility             |
+| OPEN-03 | What exact denomination/conversion does the first provider require, and does Order quote use Toman? | Prevents amount/unit mismatch between Order, Payment and provider.                               | Provider adapter                |
+| OPEN-04 | What is the existing Wallet contract and how are balance reservation, capture and release modeled? | Payment must not bypass the Wallet ledger or invent cross-context writes.                        | Wallet integration/schema       |
+| OPEN-05 | What exact Order state is payable and what transition follows full settlement?                    | Payment must not assume or own Order lifecycle behavior.                                         | Order integration               |
+| OPEN-06 | What is the global payment timeout value, and do later config changes affect existing payments?    | Determines expiry and reservation lifecycle.                                                     | Expiration/reconciliation       |
+| OPEN-07 | How are refunds allocated back across the original Wallet and Gateway portions?                   | Full/partial refunds must preserve source correctness and avoid double refunds.                  | Refund orchestration            |
+| OPEN-08 | Does customer choice expose every eligible gateway or only a configured subset?                   | Determines the customer gateway-list contract.                                                   | Gateway list query              |
+| OPEN-09 | What are the health signals/thresholds and how do they combine with priority/tie-breaking?        | Needed for deterministic, explainable automatic routing.                                         | Routing policy                  |
+| OPEN-10 | How will environment-variable references be provisioned/rotated for each merchant account in production? | The accepted secret source must work operationally for multiple Organizations/providers.       | Production credentials          |
+| OPEN-11 | Which callback/webhook security mechanism does the first provider use?                            | Signature and replay validation are provider-specific.                                           | Production callback             |
+| OPEN-12 | What exact fee formula/base is used, and is passing the fee permitted by law/provider contract?   | Customer-visible total and quote integrity depend on it.                                         | Fee calculation/production     |
+| OPEN-13 | What are the exact Wallet reservation, gateway failure and unknown-outcome compensation rules?    | Avoids losing Wallet value or releasing funds while an online charge may have succeeded.         | Wallet + gateway orchestration  |
+| OPEN-14 | What refund reasons, evidence and approval workflow are required beyond Organization-manager approval? | Defines operational review without changing the accepted approval requirement.                 | Refund presentation/application |
+| OPEN-15 | Which partial-refund capabilities does the selected provider support?                             | A selected full/partial refund feature must be capability-checked per provider.                 | Provider refund adapter         |
 
 ## Change log
 
-- `0.1-draft`: Initial decisions based on the selected Multi-Gateway requirements: multiple providers; customer and automatic routing; Organization/Branch configuration; Branch inherit/override.
+- `0.1-draft`: Initial Multi-Gateway planning decisions.
+- `0.2-decisions` (2026-12-30): Ratified Wallet-first + online-remainder funding, full-settlement rule, Organization-central Merchant Accounts with Branch routing inherit/override, Toman, global platform timeout, priority + health routing with automatic fallback and customer reselection, customer-borne gateway fees, Organization-manager refund approval, full/partial refunds, and environment-variable secret resolution. Cash/pay-on-delivery and other payment methods are excluded from V1.
