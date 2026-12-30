@@ -4,7 +4,7 @@
 **Context:** `src/contexts/payment`  
 **Document type:** Pre-implementation specification for an AI coding agent  
 **Status:** Proposed architecture baseline; provider-specific decisions remain open  
-**Version:** 0.3-wallet-choice (2026-12-30)
+**Version:** 0.4-online-only (2026-12-30)
 
 ---
 
@@ -23,13 +23,13 @@ Before changing code, the agent MUST:
 7. Do not store or log merchant secrets, card data, CVV/CVC, PIN, authorization headers, or unsanitized provider payloads.
 8. Do not claim that production payment processing is ready until a real merchant account is approved, credentials are configured securely, and provider verification has been tested.
 9. Treat every item marked **OPEN** as a decision that must be resolved before implementing the affected behavior. Do not silently choose a business rule.
-10. Implement in the phases in `IMPLEMENTATION-STATUS.md`; keep that checklist current and report test evidence for completed items.
+10. Implement in the phases in `IMPLEMENTATION-PLAN.md`; keep that plan current and report test evidence for completed items.
 
 Use the RFC terms **MUST**, **MUST NOT**, **SHOULD**, and **MAY** normatively.
 
 ## 1. Context purpose
 
-The Payment Bounded Context owns the lifecycle of money collection and refunds for Tarkhineh orders. It provides a provider-independent application model over multiple payment gateway providers and multiple merchant accounts.
+The Payment Bounded Context owns the lifecycle of online money collection and refunds for Tarkhineh orders. It provides a provider-independent application model over multiple payment gateway providers and multiple Organization-owned merchant accounts.
 
 The design MUST support:
 
@@ -37,10 +37,10 @@ The design MUST support:
 - Centrally managed, Organization-owned Merchant Accounts in V1; Branches do not own separate merchant credentials.
 - Organization and Branch routing configuration, with Branch `INHERIT` or `OVERRIDE` behavior.
 - Both customer-selected and system-selected automatic gateway routing.
-- Wallet-first funding followed by the remaining amount through one online gateway. No other tender combinations are in V1.
-- Payment attempts for the online remainder, server-side verification, inquiry/reconciliation, and full/partial refunds.
-- Idempotent handling of duplicate client requests, Wallet operations, callbacks, webhooks, and provider responses.
-- Clear separation between Payment status and Order status, with success only after full settlement.
+- Collection of the full payable amount through one online gateway per payment attempt. A successful payment requires confirmation of the full payable amount by the selected provider.
+- Payment attempts, server-side verification, inquiry/reconciliation, and full/partial refunds.
+- Idempotent handling of duplicate client requests, callbacks, webhooks, and provider responses.
+- Clear separation between Payment status and Order status.
 
 The selected provider for the first production adapter has not yet been decided. The first implementation phase SHOULD use a fake/sandbox gateway adapter so that the domain and application workflows can be tested without production credentials.
 
@@ -52,18 +52,17 @@ The following decisions were explicitly selected for Tarkhineh and MUST be prese
 2. **Dual selection mode:** support both customer-selected and automatic gateway routing.
 3. **Organization/Branch routing:** payment routing is configurable at both levels. A Branch uses `INHERIT` or `OVERRIDE`.
 4. **Central Merchant Accounts:** Merchant Accounts are Organization-owned and centrally managed in V1. Branch routing entries reference eligible Organization-owned accounts; Branch-owned credentials are out of scope.
-5. **Optional Wallet funding:** the customer explicitly opts in or out for each payment. The default is disabled. When enabled, apply the maximum amount that the Wallet service can atomically reserve, capped at the payable total, and send only the remainder through one online gateway. V1 does not allow the customer to enter a custom Wallet amount. When disabled, the full payable amount is collected online. Wallet is the only internal funding source in this combined flow. Cash, pay-on-delivery, offline methods, installments, and arbitrary split tender are out of scope.
-6. **Full settlement:** Order is not paid until confirmed Wallet settlement plus confirmed online settlement equals the entire payable amount. Wallet reservation alone is not settlement.
+5. **Online-only settlement:** the full payable amount is collected through one selected or automatically routed online gateway per attempt. Cash, pay-on-delivery, offline collection, installments, split tender, and combining multiple gateways to settle one payment are out of scope in V1.
+6. **Full settlement:** a Payment is successful only after the selected provider confirms settlement of the full payable amount.
 7. **Currency:** Payment domain amounts use integer Toman.
 8. **Payment deadline:** timeout is globally configurable at platform level; there is no Organization/Branch override. Exact duration remains OPEN.
 9. **Routing and fallback:** automatic routing considers both priority and provider/account health. Both automatic fallback and customer reselection are supported after definitive non-settlement; UNKNOWN outcomes block rerouting.
 10. **Fees:** gateway fees are borne by the customer. Exact formula/base and provider/legal permissibility remain OPEN.
 11. **Refunds:** both full and partial refunds are supported. An authorized Organization manager must approve every refund before money movement.
 12. **Secrets:** environment variables are the selected V1 secret source. Secret values must never be committed, stored as plain database fields, exposed, or logged.
-13. **Wallet failure handling:** after a definitive online non-settlement, release the Wallet reservation; a retry performs a fresh reservation. While the gateway result is `UNKNOWN`, retain the reservation and reconcile before any retry/release.
-14. **Branch rejection:** when a Branch rejects an already-paid Order, automatically create one Refund request; do not move money until an authorized Organization manager approves it.
-15. **Refund source:** a full refund returns each portion to its original source (Wallet portion to Wallet; online portion through the original provider/transaction), subject to provider capability. Partial-refund allocation remains OPEN.
-16. **Unified Payment context:** keep Payment as one Bounded Context with internal modules; do not split Gateway, Routing, Funding, Refund or Reconciliation into separate contexts in V1.
+13. **Branch rejection:** when a Branch rejects an already-paid Order, automatically create one Refund request; do not move money until an authorized Organization manager approves it.
+14. **Refund source:** refunds are submitted against the original successful provider transaction and Merchant Account, subject to provider capability. If the provider cannot perform the required refund, use an explicitly approved operational/manual path; do not silently convert the refund into another payment method.
+15. **Unified Payment context:** keep Payment as one Bounded Context with internal modules; do not split Gateway, Routing, Refund or Reconciliation into separate contexts in V1.
 
 The following technical guardrails also apply:
 
@@ -72,8 +71,9 @@ The following technical guardrails also apply:
 - External network calls MUST NOT be made while holding a database transaction open.
 - Unknown provider outcomes MUST be reconciled before retrying through another gateway.
 - Each gateway attempt is pinned to the Organization-owned Merchant Account and provider chosen when the attempt was created.
-- All externally visible state transitions, Wallet operations and callback processing must be idempotent.
-- Wallet ledger ownership remains in the Wallet bounded context; Payment MUST NOT write Wallet tables directly.
+- Each PaymentAttempt represents an attempt to collect the full payable amount through exactly one provider/Merchant Account.
+- A Payment must not be considered successfully settled by combining partial amounts from multiple providers.
+- All externally visible state transitions and callback processing must be idempotent.
 
 ## 2.1 Internal Payment modules
 
@@ -82,11 +82,10 @@ Payment remains one unified Bounded Context in V1. The codebase SHOULD organize 
 - `Payment`: payment obligation and lifecycle.
 - `Gateway`: provider adapters, registry and gateway operations.
 - `Routing`: Organization/Branch policy resolution and gateway selection.
-- `Funding`: coordination of Wallet contribution and online remainder.
 - `Refund`: refund requests, approval and execution.
 - `Reconciliation`: recovery of unknown payments/refunds and provider status comparison.
 
-These are internal modules, not separate Bounded Contexts, databases, deployable services or independently owned integration boundaries. Wallet remains a separate Bounded Context and owns its balance and ledger.
+These are internal modules, not separate Bounded Contexts, databases, deployable services or independently owned integration boundaries.
 
 ## 3. Bounded Context boundaries
 
@@ -106,7 +105,6 @@ These are internal modules, not separate Bounded Contexts, databases, deployable
 - Order creation, order status transitions, order cancellation policy, or order acceptance. These belong to `Order`.
 - Price calculation, tax, discount allocation, or the authoritative Price Quote. These belong to `Pricing`.
 - Organization and Branch lifecycle/profile data. These belong to `OrganizationManagement`.
-- Wallet balance and Wallet ledger entries. These belong to the Wallet bounded context; Payment owns only the payment-side allocation/reference and integration workflow.
 - User identity or authentication. These belong to `IdentityAccess`.
 - RBAC policy storage/evaluation. These belong to `AccessControl`.
 - Cardholder data or the bank's internal payment processing.
@@ -115,7 +113,7 @@ Payment MUST NOT update tables owned by another Bounded Context directly. Cross-
 
 ## 4. Context topology and dependencies
 
-The Payment Application coordinates the Wallet source through a Wallet-owned port/contract. Wallet balance and ledger operations are not implemented by the Gateway Registry and are not performed through a PSP adapter.
+The Payment Application coordinates the full payable obligation with Order and the selected gateway provider. Payment does not own Order pricing or lifecycle state.
 
 Target logical flow:
 
@@ -164,18 +162,16 @@ No provider SDK or Prisma type may leak into Domain or public application contra
 ## 5. Ubiquitous language
 
 | Term                | Definition                                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Gateway Provider    | The external payment service provider (PSP/payment facilitator) with its own API protocol. |
 | Merchant Account    | An Organization-owned business acceptance account/credential set registered with one provider. |
-| Wallet              | The customer's internal stored-value balance, owned and ledgered by the Wallet context. |
-| Wallet Allocation   | The amount reserved/settled from Wallet toward a Payment obligation. |
 | Payment             | The Payment-context record representing the full payable obligation for an Order. |
-| Payment Attempt     | One specific attempt to collect the remaining online amount through one Merchant Account/provider. |
-| Gateway Transaction | The provider-side transaction identified by provider references.                                                 |
+| Payment Attempt     | One specific attempt to collect the full payable amount through one Merchant Account/provider. |
+| Gateway Transaction | The provider-side transaction identified by provider references. |
 | Routing Policy      | Rules describing which Merchant Accounts are eligible and how one is selected.                                   |
 | Customer Choice     | The customer selects one of the eligible, safe-to-display gateway options.                                       |
 | Automatic Routing   | The server selects an eligible Merchant Account using configured routing rules.                                  |
-| Refund              | A request to return some or all of a successfully captured payment.                                              |
+| Refund              | A request to return some or all of a successfully captured payment through its original provider transaction. |
 | Inquiry             | A provider-side status lookup used to resolve an unknown or delayed outcome.                                     |
 | Reconciliation      | A controlled process that compares local payment state with provider-side authoritative state.                   |
 
@@ -200,7 +196,6 @@ interface PaymentFields {
   currency: 'TOMAN';
   status: PaymentStatus;
   idempotencyKey: string;
-  walletUseEnabled: boolean; // explicit customer opt-in; false means full online payment
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -217,48 +212,14 @@ Payment invariants:
 - Organization, Branch, Order, and Quote identities MUST be consistent according to trusted Order data.
 - Amount MUST be positive, safe, and in the supported V1 currency/unit.
 - Amount MUST NOT be accepted as authoritative from an untrusted HTTP body.
-- A Payment MUST NOT have more than one successful settlement for the same payment obligation.
-- A Payment becomes `SUCCEEDED` only when the Wallet-settled amount plus the online-settled amount equals the full payable obligation.
+- A Payment MUST have one full payable obligation; it is not settled by aggregating partial amounts from multiple providers.
+- A Payment becomes `SUCCEEDED` only after server-side verification confirms that the full payable amount has been settled by its selected provider transaction.
 - A successful payment MUST NOT transition back to pending or failed.
-- The Wallet reservation alone, or the online gateway portion alone, MUST NOT mark the Payment/Order as paid when the other required portion remains unsettled.
 - A payment with an unresolved attempt outcome MUST NOT be treated as failed or automatically rerouted.
 - Payment status and Order status are independent state machines.
 - Version/concurrency protection MUST prevent conflicting terminal transitions.
 
-**V1 accepted funding model:** one full-payment obligation per Order. Apply available Wallet funds first, up to the payable amount; initiate an online gateway attempt only for the remaining amount. If Wallet covers the full amount, no gateway attempt is needed. If Wallet does not cover the full amount, the Wallet portion and online remainder together must settle the obligation. Retries of the online remainder are represented as separate PaymentAttempts.
-
-This is a narrowly defined Wallet + online funding split, not generic split tender. Cash, pay-on-delivery, offline methods, installments and combinations of multiple online gateways for one settlement are out of scope.
-
-**Wallet integration constraint:** Wallet owns its balance and ledger. Payment must use a Wallet-owned application contract/port for reserve/hold, capture/confirm, release and (where applicable) credit operations. The implementation agent MUST inspect the actual Wallet context before finalizing this contract and MUST NOT write Wallet persistence directly.
-
-**Accepted orchestration behavior:** when the customer opts in, reserve the maximum amount the Wallet service can safely reserve before initiating the online remainder; after a definitive gateway non-settlement, release the reservation. A retry performs a fresh reservation using the customer's current preference and the Wallet service's current reservable balance. If the gateway outcome is `UNKNOWN`, retain the reservation until inquiry/reconciliation resolves the transaction. After verified gateway success, confirm/capture the Wallet reservation through the Wallet contract. Exact API capabilities and idempotent operation semantics must be verified against the actual Wallet context.
-
-### 6.2 Wallet funding allocation
-
-The Payment model must persist or otherwise durably reference the source-level funding allocation. The exact persistence shape is subject to the repository's Wallet contract, but it must represent at least:
-
-- total payable amount in Toman;
-- amount reserved/settled from Wallet;
-- remaining amount assigned to the online gateway;
-- Wallet reservation/operation reference and normalized state;
-- amount successfully settled by the online gateway;
-- enough source-level history to reconcile and later refund each funding source without double-crediting.
-
-The implementation may model this as a Payment allocation entity/value object and/or a separate persistence record. Do not duplicate the Wallet ledger or create cross-context foreign keys unless existing repository conventions require them.
-
-Invariants:
-
-- If `walletUseEnabled = false`, Wallet contribution is zero and the full payable amount is online.
-- If `walletUseEnabled = true`, reserve the maximum amount the Wallet service can atomically reserve, capped at the payable amount; V1 has no custom customer-entered Wallet amount.
-- The actual successfully reserved amount, not a stale balance query, determines the online gateway remainder.
-- Online gateway amount equals the remaining payable amount after the Wallet allocation.
-- If the remaining online amount is zero, no PaymentAttempt is created.
-- If online amount is positive, each PaymentAttempt uses exactly that remaining amount and exactly one Gateway Provider/Merchant Account.
-- A Payment is `SUCCEEDED` only when confirmed Wallet settlement plus confirmed online settlement equals the full payable amount.
-- Reserved Wallet funds are not yet settled funds and do not make an Order paid.
-- Wallet operations and Payment updates must be idempotent and recoverable across process failures.
-
-### 6.3 PaymentAttempt entity
+### 6.2 PaymentAttempt entity
 
 A PaymentAttempt represents one attempt through exactly one Merchant Account and provider.
 
@@ -289,14 +250,14 @@ interface PaymentAttemptFields {
 Attempt invariants:
 
 - Provider and Merchant Account are pinned at attempt creation and cannot be silently changed afterward.
-- Amount/currency are copied from the Payment's online funding allocation (the remaining amount after Wallet allocation) and cannot be changed by provider callback input.
+- Amount/currency are copied from the trusted full payable amount and cannot be changed by provider callback input.
 - Provider transaction identifiers MUST be unique within the correct provider/account namespace when present.
 - Duplicate callbacks or verification responses MUST be idempotent.
 - An `UNKNOWN` attempt outcome requires inquiry/reconciliation; it is not equivalent to failure.
 - A new attempt MUST NOT be created while a previous attempt is `UNKNOWN` unless provider inquiry or an approved risk policy establishes that no charge occurred.
 - Provider raw responses MUST be sanitized before persistence or logging.
 
-### 6.4 MerchantAccount aggregate root
+### 6.3 MerchantAccount aggregate root
 
 Suggested fields:
 
@@ -329,7 +290,7 @@ MerchantAccount invariants:
 
 The database may store provider-specific non-secret metadata required for operation, but it must not store card PAN, CVV/CVC, PIN, or other prohibited cardholder authentication data.
 
-### 6.5 PaymentRoutingPolicy aggregate root
+### 6.4 PaymentRoutingPolicy aggregate root
 
 The policy defines effective gateway selection for an Organization or Branch.
 
@@ -371,7 +332,7 @@ Rules:
 - Lower numeric priority winning is still a proposed convention until confirmed.
 - Routing entries may refer only to Merchant Accounts owned by the same Organization and valid for the effective Branch scope.
 
-### 6.6 Refund aggregate root
+### 6.5 Refund aggregate root
 
 Suggested fields:
 
@@ -392,35 +353,23 @@ interface RefundFields {
   completedAt: Date | null;
 }
 
-interface RefundSourceAllocation {
-  id: string;
-  refundId: string;
-  sourceType: 'WALLET' | 'GATEWAY';
-  amountInToman: number;
-  walletOperationReference: string | null;
-  paymentAttemptId: string | null;
-  merchantAccountId: string | null;
-  providerRefundId: string | null;
-  status: RefundStatus;
-}
-```
+
 
 Refund invariants:
 
 - Refund amount must be positive.
-- Both full and partial refunds are supported, subject to the capability of the source/provider being refunded.
+- Both full and partial refunds are supported, subject to the selected provider's capabilities.
 - Every refund must be approved by an authorized Organization manager before money movement begins.
-- Refunds may reference only successfully settled funding allocations/attempts, subject to Wallet/provider semantics.
+- Refunds may reference only successfully settled Payment/PaymentAttempt records.
 - Sum of successful refunds MUST NOT exceed the successfully settled amount.
 - Pending/unknown refunds reserve refundable capacity until reconciled so concurrent requests cannot over-refund.
-- Refunds must preserve the original Wallet/Gateway source allocation through source-level refund allocation records.
-- A full refund returns the Wallet-funded portion to Wallet and the online portion through the original provider/transaction, subject to provider capabilities.
-- A Wallet-only payment may have no PaymentAttempt; therefore a Refund must not require a non-null gateway attempt/account reference at the aggregate root.
-- Partial-refund allocation between Wallet and Gateway remains OPEN. Do not implement partial refunds until a deterministic policy is approved.
+- Refunds must retain the original provider, Merchant Account, and transaction references required to submit and reconcile the refund.
+- Full and partial refunds must be submitted through the original provider transaction where supported.
+- If the provider cannot perform the requested refund, use an explicitly approved operational/manual path; do not silently convert it into another payment method.
 - Refund operations are idempotent.
 - Provider-specific refund references are unique in the appropriate namespace.
 
-### 6.7 What is not a Domain entity
+### 6.6 What is not a Domain entity
 
 - Gateway adapters are Infrastructure implementations, not entities.
 - Gateway Registry is an Application/Infrastructure abstraction, not a persisted business aggregate.
@@ -434,8 +383,8 @@ The exact final enum names must be aligned with established repository conventio
 ### 7.1 PaymentStatus
 
 - `PENDING`: payment obligation exists and may be attempted/retried.
-- `PROCESSING`: a Wallet allocation is reserved awaiting the online remainder, or an online attempt is in progress/awaiting provider resolution; this is not a paid state.
-- `SUCCEEDED`: the full payable amount was settled across the confirmed Wallet and online funding allocations (or Wallet alone when it covers the full amount).
+- `PROCESSING`: a gateway attempt is in progress or awaiting provider resolution; this is not a paid state.
+- `SUCCEEDED`: the full payable amount was confirmed as settled by the selected provider transaction.
 - `FAILED`: payment is terminally failed and no retry is allowed under policy.
 - `CANCELLED`: payment was explicitly cancelled before successful settlement.
 - `EXPIRED`: payment window ended without successful settlement.
@@ -499,7 +448,7 @@ Recommended states:
 
 - The payment timeout is a platform-wide configuration value; Organizations and Branches cannot override it in V1.
 - Resolve the global timeout when a Payment is created and materialize the resulting deadline as the Payment's `expiresAt`.
-- Wallet reservations and the online remainder share the Payment expiry lifecycle; expiry must trigger the approved Wallet release/compensation workflow.
+- Payment expiry prevents new attempts unless an explicitly approved policy permits a new Payment lifecycle.
 - The exact duration/default and whether changing the global value affects already-created Payments remain OPEN. Do not hard-code a duration or retroactively alter existing deadlines without an explicit rule.
 
 ## 9. Routing and effective configuration resolution
@@ -628,20 +577,16 @@ The agent must inspect current controllers and naming patterns before fixing exa
 2. Resolve idempotency key and request fingerprint.
 3. Load the trusted Order payment snapshot and immutable Price Quote from the Order contract. The client never supplies the authoritative amount.
 4. Confirm the Order is in a payable state and determine the final payable amount, including any approved customer-visible fee supplied by the trusted quote/fee contract.
-5. Read the customer's Wallet availability through the Wallet-owned contract only when the customer has explicitly opted in; do not read Wallet tables directly.
-6. If Wallet use is disabled, set Wallet contribution to zero. If enabled, reserve the maximum amount the Wallet contract can atomically reserve, capped at the payable amount. Derive the online remainder from the amount actually reserved, not from the earlier balance read.
-7. Resolve effective Organization/Branch routing policy for the online remainder. If the remainder is zero, no gateway selection or PaymentAttempt is needed.
-8. Validate customer-selected option or perform automatic routing using both priority and health.
-9. In a short local Unit of Work, create/reuse the Payment, persist its funding-allocation intent and idempotency mapping, then commit. Do not call the Wallet service while this local transaction is open.
-10. Call the Wallet-owned reserve/hold operation outside the Payment database transaction using a stable idempotency key.
-11. Persist the Wallet reservation result/reference in a new short local transaction. If reservation is definitively rejected, do not start the online attempt.
-12. If an online remainder exists, create a PaymentAttempt for exactly that remainder in a short local transaction, commit, and call the selected provider adapter outside the transaction.
-13. Verify the gateway result server-to-server. On confirmed online success, confirm/capture the Wallet reservation through the Wallet contract (outside the Payment transaction), then persist the confirmed source outcomes. Mark Payment successful and publish the durable full-settlement event only when both sources are confirmed settled.
-14. On definitive online non-settlement, release the Wallet reservation. If the customer retries, create a fresh reservation using the then-current Wallet availability and customer preference. On an UNKNOWN gateway outcome, retain the current reservation and reconcile before retrying, releasing or capturing.
-15. If Wallet alone covers the full payable amount, confirm/capture Wallet settlement outside the Payment transaction, persist the confirmed result, and mark Payment successful without a gateway attempt.
-16. Return only safe payment/redirect state to the client.
+5. Resolve effective Organization/Branch routing policy for the full payable amount.
+6. Validate the customer-selected option or perform automatic routing using both priority and health.
+7. In a short local Unit of Work, create/reuse the Payment, persist its idempotency mapping, and create a PaymentAttempt for the full payable amount; then commit.
+8. Call the selected provider adapter outside the Payment database transaction.
+9. Verify the gateway result server-to-server. On confirmed provider settlement of the full payable amount, persist the verified result and mark the Payment successful. Publish the durable full-settlement event after the local state transition is committed.
+10. On definitive non-settlement, record the failed attempt. A retry may create a new PaymentAttempt only after the previous attempt is definitively known not to have settled; automatic fallback or customer reselection follows the approved routing policy.
+11. On an UNKNOWN gateway outcome, retain the unresolved state and reconcile before retrying or rerouting.
+12. Return only safe payment/redirect state to the client.
 
-Never hold a Payment database transaction open across Wallet or provider network calls. Wallet orchestration must be idempotent and recoverable; validate the exact reservation/capture semantics against the real Wallet contract before implementation.
+Never hold a Payment database transaction open across provider network calls. Payment initiation, verification, retries, and state transitions must be idempotent and recoverable.
 
 ### 11.2 Callback and verification workflow
 
@@ -658,14 +603,13 @@ Never hold a Payment database transaction open across Wallet or provider network
 
 1. Authorize the requester and create the refund request.
 2. Require approval by an authorized Organization manager before any money movement.
-3. Load the fully settled Payment and its source-level Wallet/Gateway allocation.
-4. Check remaining refundable amount and provider/Wallet capabilities for the requested full or partial refund.
-5. For a full refund, allocate each source portion back to its original source. For a partial refund, block execution until the approved partial source-allocation policy is defined.
-6. Enforce idempotency and reserve refund capacity transactionally.
-7. Call the Gateway and/or Wallet contract outside the local DB transaction.
-8. Persist success/failure/unknown outcome per source and aggregate Refund state.
-9. Reconcile unknown outcomes before allowing additional refunds beyond safely available capacity.
-10. Publish durable refund events after state changes.
+3. Load the fully settled Payment and its original successful provider transaction and Merchant Account references.
+4. Check remaining refundable amount and the selected provider's full/partial refund capabilities.
+5. Enforce idempotency and reserve refund capacity transactionally.
+6. Call the original Gateway provider outside the local DB transaction.
+7. Persist the refund success/failure/unknown outcome.
+8. Reconcile unknown outcomes before allowing additional refunds beyond safely available capacity.
+9. Publish durable refund events after state changes.
 
 ## 12. Order and Pricing integration
 
@@ -683,7 +627,6 @@ interface OrderPaymentSnapshot {
   priceQuoteId: string;
   payableAmountInToman: number; // includes the approved customer-borne fee, if applicable
   currency: 'TOMAN';
-  // Wallet balance is obtained from the Wallet contract, not this Order snapshot.
   // Fee amount/basis must be explicit in the trusted payable contract.
   paymentEligible: boolean;
   orderVersion: number;
@@ -694,8 +637,8 @@ This is a conceptual contract. The agent must adapt it to the real Order/Price Q
 
 ### 12.2 Payment success and Order
 
-- Payment records verified outcomes for each funding source.
-- Payment publishes a durable integration event such as `PaymentSucceeded` only after the Wallet-settled amount plus online-settled amount equals the full payable amount.
+- Payment records the verified outcome of the provider transaction.
+- Payment publishes a durable integration event such as `PaymentSucceeded` only after the provider confirms settlement of the full payable amount.
 - Order consumes the event idempotently and applies its own state transition/policy.
 - Payment MUST NOT directly set Order status to `CONFIRMED`, `ACCEPTED`, or any other Order-owned state.
 - A successful payment does not automatically imply the branch has accepted or begun preparing the order.
@@ -719,7 +662,6 @@ Suggested logical tables:
 - `PaymentAttempt`
 - `MerchantAccount`
 - `PaymentRoutingPolicy`
-- Wallet funding-allocation/reference persistence (exact shape depends on the Wallet contract)
 - `PaymentRoutingEntry` (or an equivalent normalized relation)
 - `Refund`
 - provider callback/webhook inbox records if required for deduplication
@@ -742,8 +684,8 @@ Avoid cross-Bounded-Context foreign keys to tables owned by Order/Organization u
 
 Use Unit of Work for related local writes, such as:
 
-- create/reuse Payment + create Wallet funding-allocation intent + idempotency record;
-- create PaymentAttempt for the online remainder only, when the remainder is greater than zero;
+- create/reuse Payment + create PaymentAttempt + idempotency record;
+- create PaymentAttempt for the full payable amount;
 - update Payment/Attempt + create outbox event;
 - reserve refund capacity + create Refund;
 - finalize verification + update Payment/Attempt + create outbox event.
@@ -871,16 +813,14 @@ A reconciliation job must be bounded, retry-safe, observable, and rate-limited t
 - INHERIT/OVERRIDE resolution rules;
 - deterministic routing using the approved combination of priority and provider/account health;
 - no over-refund, including concurrent/pending refund capacity;
-- every refund requires Organization-manager approval and source-level Wallet/Gateway allocation is preserved;
-- full refund restores funds to their original Wallet/Gateway sources; partial-refund allocation remains OPEN;
+- every refund requires Organization-manager approval and retains the original provider transaction references;
+- full and partial refunds are submitted through the original provider where supported;
 - Branch rejection of a paid Order creates exactly one pending Refund request;
 - immutable provider/account pinning on attempts.
 
 ### Application tests
 
 - amount is loaded from trusted Order contract and client amount is ignored/rejected;
-- Customer opt-in controls Wallet use: disabled means zero Wallet contribution; enabled means the maximum atomically reservable amount (capped at payable total) is applied, and only the remainder is sent online;
-- Wallet-only payment settles without creating a gateway attempt;
 - PaymentSucceeded is emitted only after full settlement;
 - customer-selected option is revalidated;
 - automatic routing chooses a deterministic eligible account;
@@ -890,7 +830,6 @@ A reconciliation job must be bounded, retry-safe, observable, and rate-limited t
 - provider call occurs outside database transaction;
 - timeout results in UNKNOWN and does not trigger blind failover or customer reselection;
 - definitive gateway failure supports the approved automatic fallback and customer reselection paths;
-- definitive online failure releases Wallet reservation, UNKNOWN retains it until reconciliation, and retry creates a fresh reservation;
 - callback invokes verification/inquiry and cannot directly mark success;
 - duplicate callback/webhook emits no duplicate settlement event;
 - Payment success publishes durable event; Order consumer behavior is tested separately;
@@ -907,10 +846,8 @@ A reconciliation job must be bounded, retry-safe, observable, and rate-limited t
 ### End-to-end acceptance
 
 1. Customer sees only gateway choices valid for their Organization/Branch and Order.
-2. Customer can explicitly opt in/out of Wallet use; when off, no Wallet funds are touched.
-3. When on, maximum reservable Wallet funds are applied and only the remaining amount goes online.
-2. Customer can select a choice when policy allows; automatic mode works when permitted.
-3. Payment amount exactly matches the trusted server-side payable amount and provider denomination conversion.
+2. Payment amount exactly matches the trusted server-side payable amount and provider denomination conversion.
+3. The full payable amount is sent through one selected provider transaction per attempt.
 4. A provider-confirmed payment succeeds exactly once despite duplicate callbacks.
 5. An unknown outcome is reconciled and never blindly charged again through another gateway.
 6. A successful payment produces a durable event consumed idempotently by Order.
@@ -926,17 +863,15 @@ The agent must not silently decide these:
 1. **First provider:** Which provider is first for the production adapter? Obtain current official docs and sandbox access.
 2. **Merchant-account legal scope:** Confirm whether the Organization's central account may process payments for every relevant Branch under the provider contract.
 3. **Order denomination:** Confirm the Order/Price Quote contract uses integer Toman and document provider-specific unit conversion/rounding.
-4. **Wallet contract and saga:** Inspect the Wallet context/API and confirm reservation, capture, release, idempotency and compensation behavior. Payment must not implement against guessed Wallet APIs.
-5. **Order lifecycle:** Confirm exact payable Order state(s) and post-full-settlement transition. Branch rejection of an already-paid Order already has an accepted policy: automatically create a Refund request pending Organization-manager approval.
-6. **Global deadline:** Confirm the global timeout duration and whether changes affect already-created Payment records.
-7. **Partial Wallet/Gateway refunds:** Decide the deterministic allocation rule for partial refunds. Full refunds already return each source's original contribution.
-8. **Customer choice:** Confirm whether the customer can choose from all eligible gateways or only among a configured subset.
-9. **Priority + health algorithm:** Confirm health signals, thresholds, observation window, weighting/ordering, tie-breaking and whether lower numeric priority wins.
-10. **Environment-variable operations:** Define how per-provider/per-Organization values are provisioned and rotated in each deployment environment; secret storage via environment variables is already selected for V1.
-11. **Provider callback security:** Derive callback signature/token and inquiry protocol from the first provider's official docs.
-12. **Customer-borne fees:** Confirm the exact fee formula/base, where it is represented in the trusted quote, and validate legal/provider-contract permissibility.
-13. **Refund operations:** Confirm supported reasons/approval evidence and the exact application workflow around the already-required Organization-manager approval.
-14. **Provider partial refunds:** Confirm the selected provider's partial-refund capabilities; expose the feature only where supported.
+4. **Order lifecycle:** Confirm exact payable Order state(s) and post-full-settlement transition. Branch rejection of an already-paid Order already has an accepted policy: automatically create a Refund request pending Organization-manager approval.
+5. **Global deadline:** Confirm the global timeout duration and whether changes affect already-created Payment records.
+6. **Customer choice:** Confirm whether the customer can choose from all eligible gateways or only among a configured subset.
+7. **Priority + health algorithm:** Confirm health signals, thresholds, observation window, weighting/ordering, tie-breaking and whether lower numeric priority wins.
+8. **Environment-variable operations:** Define how per-provider/per-Organization values are provisioned and rotated in each deployment environment; secret storage via environment variables is already selected for V1.
+9. **Provider callback security:** Derive callback signature/token and inquiry protocol from the first provider's official docs.
+10. **Customer-borne fees:** Confirm the exact fee formula/base, where it is represented in the trusted quote, and validate legal/provider-contract permissibility.
+11. **Refund operations:** Confirm supported reasons/approval evidence and the exact application workflow around the already-required Organization-manager approval.
+12. **Provider partial refunds:** Confirm the selected provider's partial-refund capabilities; expose the feature only where supported.
 
 ## 21. Definition of done
 
