@@ -4,7 +4,7 @@
 **Context:** `src/contexts/payment`  
 **Purpose:** Record decisions an AI implementation agent must preserve, proposals requiring ratification, and unresolved business/provider choices.  
 **Status:** Pre-implementation decision log  
-**Version:** 0.3-wallet-choice (2026-12-30)
+**Version:** 0.4-online-only (2026-12-30)
 
 ---
 
@@ -296,7 +296,7 @@ Refunds are independently tracked records. V1 supports both full and partial ref
 - Track requested, awaiting-approval, approved, processing, succeeded, failed, and unknown outcomes as appropriate to repository conventions.
 - Enforce total successful plus reserved/unknown refund amount not exceeding the successfully settled amount.
 - Check provider full/partial refund capabilities before execution.
-- Refund allocation across the original Wallet and Gateway funding sources is still OPEN; preserve source-level settlement information so the policy can be applied safely once decided.
+- Refund requests must retain the original provider, Merchant Account, and successful PaymentAttempt references so refunds can be submitted and reconciled against the original transaction.
 
 ## ADR-016 — Resolve merchant credentials from environment variables in V1
 
@@ -318,49 +318,21 @@ The product owner selected Environment Variables for secret storage.
 
 ---
 
-## ADR-017 — Support optional Wallet funding followed by the online remainder
 
-**Status:** ACCEPTED
-
-**Decision**  
-V1 supports exactly two funding sources for an Order payment:
-
-1. the customer explicitly chooses whether to use their Tarkhineh Wallet; and
-2. when Wallet use is enabled, the system applies the maximum amount it can reserve (up to the payable total), then collects only the remaining payable amount through one selected/automatically routed online gateway.
-
-When the customer disables Wallet use, the entire payable amount is collected online. The customer does not enter a custom Wallet amount in V1.
-
-Cash, pay-on-delivery, offline collection, installments, and arbitrary combinations of payment methods are out of scope for V1.
-
-**Rationale**  
-The product owner clarified that the intended combined payment is Wallet plus online payment only; the earlier broad `all-methods` interpretation is superseded.
-
-**Consequences**
-
-- Wallet is an internal funding source, not a Gateway Provider or Merchant Account.
-- The Wallet balance and ledger remain owned by the Wallet bounded context (or the repository's approved Wallet owner); Payment integrates through an explicit port/contract.
-- Wallet use is opt-in and must be explicitly selected by the customer; an unchecked/disabled choice means no Wallet funds are used.
-- If enabled, the Wallet contribution is the maximum amount that can be atomically reserved, capped at the payable total. The customer does not specify an arbitrary amount in V1.
-- If disabled, Wallet contribution is zero and the entire payable amount is routed online.
-- The online gateway receives only the remaining amount.
-- If Wallet covers the entire payable amount, no gateway attempt is created.
-- A Payment may be considered successful only when the complete payable amount has been settled across the allowed sources.
-- The implementation must inspect the actual Wallet context/API before defining reservation, capture, release, and compensation behavior. Do not invent Wallet endpoints or database access.
-- Preserve per-source allocation/reference data so retries, reconciliation, and refunds can be attributed correctly.
 
 ## ADR-018 — Order is paid only after full settlement
 
 **Status:** ACCEPTED
 
 **Decision**  
-A partial settlement (for example, Wallet funds reserved or applied while the remaining gateway amount is unpaid) does not mark the Order as paid. Payment publishes/communicates successful settlement only after the sum of confirmed Wallet settlement and confirmed online settlement equals the full payable obligation.
+A Payment is successful only after the selected gateway provider has been verified to have settled the full payable amount for the Order. A pending, partial, failed, or unknown provider outcome does not mark the Order as paid.
 
 **Consequences**
 
-- Do not emit `PaymentSucceeded` for a partially settled obligation.
-- A Wallet reservation is not itself a completed Wallet settlement.
-- An online gateway success must be verified server-to-server before being counted.
-- Order remains responsible for its own state transition after receiving the durable full-settlement result.
+- Do not emit `PaymentSucceeded` until full settlement of the payable amount is confirmed server-to-server.
+- A provider callback or browser redirect alone is not proof of settlement.
+- An UNKNOWN outcome must be resolved through inquiry/reconciliation before retrying or routing to another provider.
+- Order remains responsible for its own state transition after receiving the durable payment outcome.
 
 ## ADR-019 — Payment deadline is globally configured at platform level
 
@@ -373,7 +345,7 @@ The payment timeout is configurable centrally at platform level. It is not indep
 
 - Resolve the global timeout when creating the payment and persist the resulting expiry/deadline snapshot.
 - The exact duration/default value and the effect of a later configuration change on already-created payments remain OPEN.
-- The deadline must be enforced consistently across Wallet reservation and online gateway attempt lifecycles.
+- The deadline governs Payment initiation and gateway-attempt eligibility; its exact expiry behavior must follow the approved Payment lifecycle.
 
 ## ADR-020 — Automatic routing considers priority and gateway health; support both fallback paths
 
@@ -404,47 +376,7 @@ Gateway/payment processing fees are passed on to the customer rather than absorb
 - The fee formula, applicable base (for example, gateway remainder versus another approved basis), provider-specific fee variability, and legal/provider-contract permissibility remain OPEN.
 - Do not charge a fee that is prohibited by applicable law, provider contract, or the selected provider's documented rules. This does not change the selected business preference; it is a production validation requirement.
 
-## ADR-022 — Wallet use is optional and controlled by the customer
 
-**Status:** ACCEPTED
-
-**Decision**  
-The customer explicitly chooses whether Wallet funds are used for the current Order payment. In V1, the customer chooses only enable/disable; they do not enter a custom Wallet amount. When enabled, the system uses the maximum amount that can be atomically reserved, capped at the payable total. The default UI state is disabled unless the customer actively opts in.
-
-**Consequences**
-
-- The payment initiation contract must carry an explicit Wallet-use preference; it must not infer consent from a positive Wallet balance.
-- When disabled, Wallet contribution is zero and the full payable amount is charged online.
-- When enabled, the reserved Wallet amount is authoritative; do not calculate the gateway remainder from a stale balance-read alone.
-- If Wallet covers the full payable amount, settle through Wallet and do not create a gateway attempt.
-- A later change to the Wallet-use preference requires a safe cancellation/re-initiation or other explicit state transition; do not mutate a settled allocation in place.
-
-## ADR-023 — Use available Wallet funds partially when the balance is insufficient
-
-**Status:** ACCEPTED
-
-**Decision**  
-When the customer opts into Wallet use but the available/reservable Wallet balance is lower than the payable amount, reserve and use the maximum available amount up to the payable total, then collect the remainder through the online gateway.
-
-**Consequences**
-
-- The actual amount reserved successfully by the Wallet service determines the online remainder.
-- The Wallet service must provide an atomic bounded reservation or an equivalent concurrency-safe contract. If it cannot, the implementation must handle a reservation conflict and recalculate safely; it must not trust a prior balance query.
-- No partial Wallet debit may be considered final settlement until the Wallet contract confirms capture/commit.
-
-## ADR-024 — Release Wallet reservation after definitive online failure
-
-**Status:** ACCEPTED
-
-**Decision**  
-When an online gateway attempt is definitively confirmed as not charged/not settled, release the Wallet reservation associated with that payment attempt/allocation. A subsequent payment retry creates a fresh Wallet reservation based on the customer's current choice and the Wallet service's current reservable balance. If the gateway outcome is `UNKNOWN`, retain the Wallet reservation until inquiry/reconciliation resolves the outcome.
-
-**Consequences**
-
-- Do not release Wallet funds on a timeout or ambiguous provider result.
-- Do not re-reserve or initiate a replacement gateway attempt while the prior gateway result remains unknown.
-- Release, reserve, and retry operations must be idempotent and linked by stable operation references.
-- A retry may produce a different Wallet allocation if the customer's available balance has changed; persist each allocation attempt/history rather than overwriting financial history.
 
 ## ADR-025 — Branch rejection after successful payment creates a refund request
 
@@ -460,32 +392,19 @@ When the Branch rejects an Order that has already been fully paid, the system au
 - No money movement occurs before Organization-manager approval.
 - Payment and Order remain separate bounded contexts; Order communicates the rejection through the approved integration contract/event.
 
-## ADR-026 — Return full refunds to the original funding sources
 
-**Status:** ACCEPTED FOR FULL REFUNDS; PARTIAL ALLOCATION OPEN
-
-**Decision**  
-A full refund returns each funded portion to its original source: the Wallet-funded amount is credited back to the customer's Wallet, and the gateway-funded amount is refunded through the original provider/merchant transaction where that provider supports it.
-
-**Consequences**
-
-- Preserve immutable source-level settlement allocations and provider references.
-- Do not refund the entire amount to Wallet or the entire amount to the card by default when the original payment used both sources.
-- If the original provider cannot process the required refund, route to an explicitly approved operational/manual path; do not silently convert it into Wallet credit.
-- The allocation rule for partial refunds remains OPEN and must be resolved before implementing partial-refund execution.
 
 ## ADR-027 — Keep Payment as one unified Bounded Context
 
 **Status:** ACCEPTED
 
 **Decision**  
-Payment remains one unified Bounded Context in V1. Internally, organize its code into cohesive modules such as Payment, Gateway, Routing, Funding, Refund, and Reconciliation. These modules are not separate Bounded Contexts or independently deployed services.
+Payment remains one unified Bounded Context in V1. Internally, organize its code into cohesive modules such as Payment, Gateway, Routing, Refund, and Reconciliation. These modules are not separate Bounded Contexts or independently deployed services.
 
 **Consequences**
 
 - Keep one Payment context boundary, module ownership, and integration surface.
 - Do not introduce cross-context contracts between these internal Payment modules unless a clear technical need arises.
-- Wallet remains a separate Bounded Context and owns its balance and ledger.
 
 # Open decisions requiring product/provider input
 
@@ -494,21 +413,18 @@ Payment remains one unified Bounded Context in V1. Internally, organize its code
 | OPEN-01 | Which gateway provider is first for production?                                                   | Determines the real adapter, callback, verify, inquiry, refund and sandbox behavior.            | First real adapter              |
 | OPEN-02 | Does the Organization's central merchant account contractually cover each Branch using it?       | Routing inheritance is not proof of acquiring authorization for every Branch.                  | Account eligibility             |
 | OPEN-03 | What exact denomination/conversion does the first provider require, and does Order quote use Toman? | Prevents amount/unit mismatch between Order, Payment and provider.                               | Provider adapter                |
-| OPEN-04 | What is the existing Wallet contract and how are balance reservation, capture and release modeled? | Payment must not bypass the Wallet ledger or invent cross-context writes.                        | Wallet integration/schema       |
 | OPEN-05 | What exact Order state is payable and what Order transition follows full settlement? | Payment must not assume or own Order lifecycle behavior. | Order integration |
 | OPEN-06 | What is the global payment timeout value, and do later config changes affect existing payments?    | Determines expiry and reservation lifecycle.                                                     | Expiration/reconciliation       |
-| OPEN-07 | What allocation rule applies to partial refunds across the original Wallet and Gateway portions? | Full-refund source restoration is accepted; partial refunds need a deterministic allocation rule. | Refund orchestration |
 | OPEN-08 | Does customer choice expose every eligible gateway or only a configured subset?                   | Determines the customer gateway-list contract.                                                   | Gateway list query              |
 | OPEN-09 | What are the health signals/thresholds and how do they combine with priority/tie-breaking?        | Needed for deterministic, explainable automatic routing.                                         | Routing policy                  |
 | OPEN-10 | How will environment-variable references be provisioned/rotated for each merchant account in production? | The accepted secret source must work operationally for multiple Organizations/providers.       | Production credentials          |
 | OPEN-11 | Which callback/webhook security mechanism does the first provider use?                            | Signature and replay validation are provider-specific.                                           | Production callback             |
 | OPEN-12 | What exact fee formula/base is used, and is passing the fee permitted by law/provider contract?   | Customer-visible total and quote integrity depend on it.                                         | Fee calculation/production     |
-| OPEN-13 | What are the concrete Wallet API/contract capabilities and failure semantics for reserve/capture/release? | The implementation must map accepted business rules to the real Wallet contract safely. | Wallet integration |
 | OPEN-14 | What refund reasons, evidence and approval workflow are required beyond Organization-manager approval? | Defines operational review without changing the accepted approval requirement.                 | Refund presentation/application |
 | OPEN-15 | Which partial-refund capabilities does the selected provider support?                             | A selected full/partial refund feature must be capability-checked per provider.                 | Provider refund adapter         |
 
 ## Change log
 
 - `0.1-draft`: Initial Multi-Gateway planning decisions.
-- `0.2-decisions` (2026-12-30): Ratified Wallet-first + online-remainder funding, full-settlement rule, Organization-central Merchant Accounts with Branch routing inherit/override, Toman, global platform timeout, priority + health routing with automatic fallback and customer reselection, customer-borne gateway fees, Organization-manager refund approval, full/partial refunds, and environment-variable secret resolution. Cash/pay-on-delivery and other payment methods are excluded from V1.
-- `0.3-wallet-choice` (2026-12-30): Wallet use is customer opt-in; when enabled, reserve the maximum available amount up to the payable total; release on definitive gateway failure and retain on UNKNOWN; automatically create an Organization-manager-approval-gated Refund request after Branch rejection of a paid Order; full refunds restore funds to their original sources; Payment remains one unified Bounded Context.
+- `0.2-decisions` (2026-12-30): Ratified multi-gateway support, Organization-central Merchant Accounts with Branch routing inherit/override, Toman, global platform timeout, priority + health routing with automatic fallback and customer reselection, customer-borne gateway fees, Organization-manager refund approval, full/partial refunds, and environment-variable secret resolution. Cash/pay-on-delivery and other non-online payment methods are excluded from V1.
+- `0.4-online-only` (2026-12-30): Removed mixed-tender processing from V1. The full payable amount is collected through one online gateway per attempt; multi-provider routing, verification, reconciliation, refund approval, and Branch-rejection refund-request decisions remain.
