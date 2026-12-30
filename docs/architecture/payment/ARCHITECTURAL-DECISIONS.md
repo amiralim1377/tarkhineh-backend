@@ -318,7 +318,7 @@ The product owner selected Environment Variables for secret storage.
 
 ---
 
-## ADR-017 — Apply Wallet balance first and pay only the remainder online
+## ADR-017 — Support optional Wallet funding followed by the online remainder
 
 **Status:** ACCEPTED
 
