@@ -150,7 +150,7 @@ The shared TransactionRunner and a bounded-context-specific Unit of Work are not
 
 Use the shared transaction infrastructure as the underlying mechanism.
 
-A Payment-specific Unit of Work may be introduced when required to coordinate Payment repositories and application-level transaction boundaries, provided that it follows existing project conventions and uses the established transaction infrastructure.
+For Payment specifically, the repository audit confirmed that reusing shared `TRANSACTION_RUNNER` + `TransactionContext` directly (with `SELECT ... FOR UPDATE` row-locking helpers in Prisma repositories) matches `Order` / `Cart` checkout / `OutboundEmail` and enables single-transaction cross-context integration without introducing a redundant `PaymentUnitOfWork` wrapper.
 
 Do not introduce a parallel Transaction Manager or Unit of Work implementation that duplicates the existing infrastructure.
 
@@ -585,15 +585,15 @@ All changes must preserve the project's established quality standards.
 
 Maintain `IMPLEMENTATION-PLAN.md` as the source of truth for implementation task progress.
 
-Each task must have a clear status, such as:
+Each task must use the canonical status vocabulary aligned with `IMPLEMENTATION-PLAN.md`:
 
 - `NOT_STARTED`
 - `IN_PROGRESS`
 - `BLOCKED`
-- `COMPLETED`
-- `VERIFICATION_PENDING`
+- `DONE`
+- `DEFERRED`
 
-A task may only be marked `COMPLETED` when its implementation and required verification have actually been completed.
+A task may only be marked `DONE` when its implementation and required verification have actually been completed.
 
 For blocked or partially completed tasks, record:
 

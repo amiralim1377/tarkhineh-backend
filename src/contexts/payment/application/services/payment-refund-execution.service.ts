@@ -1,0 +1,420 @@
+import { Inject, Injectable } from '@nestjs/common';
+
+import {
+  CLOCK,
+  type Clock,
+} from '../../../../shared/application/ports/clock.port.js';
+import {
+  LOGGER_PORT,
+  type LoggerPort,
+} from '../../../../shared/application/ports/logger.port.js';
+import {
+  TRANSACTION_RUNNER,
+  type TransactionRunner,
+} from '../../../../shared/application/ports/transaction-runner.port.js';
+import type { Refund } from '../../domain/entities/refund.entity.js';
+import {
+  PAYMENT_ACTOR_TYPE,
+  PAYMENT_STATUS,
+  REFUND_STATUS,
+} from '../../domain/types/payment.types.js';
+import {
+  MerchantAccountNotFoundError,
+  PaymentCredentialUnavailableError,
+  PaymentNotFoundError,
+  RefundNotFoundError,
+} from '../errors/payment-application.errors.js';
+import {
+  MERCHANT_ACCOUNT_REPOSITORY_PORT,
+  type MerchantAccountRepository,
+} from '../ports/merchant-and-routing.repository.port.js';
+import {
+  PAYMENT_GATEWAY_REGISTRY,
+  type GatewayRefundResult,
+  type PaymentGatewayRegistry,
+} from '../ports/payment-gateway.port.js';
+import {
+  PAYMENT_SECRET_RESOLVER_PORT,
+  type PaymentSecretResolverPort,
+} from '../ports/payment-secret-resolver.port.js';
+import {
+  PAYMENT_ORDER_PORT,
+  PAYMENT_OUTBOX_REPOSITORY_PORT,
+  type PaymentOrderPort,
+  type PaymentOutboxRepository,
+} from '../ports/payment-supporting.ports.js';
+import {
+  PAYMENT_REPOSITORY_PORT,
+  type PaymentRepository,
+} from '../ports/payment.repository.port.js';
+import {
+  REFUND_REPOSITORY_PORT,
+  type RefundRepository,
+} from '../ports/refund.repository.port.js';
+
+const DEFAULT_REFUND_RECONCILE_BACKOFF_SECONDS = 60;
+
+@Injectable()
+export class PaymentRefundExecutionService {
+  constructor(
+    @Inject(REFUND_REPOSITORY_PORT)
+    private readonly refundRepository: RefundRepository,
+    @Inject(PAYMENT_REPOSITORY_PORT)
+    private readonly paymentRepository: PaymentRepository,
+    @Inject(MERCHANT_ACCOUNT_REPOSITORY_PORT)
+    private readonly merchantAccountRepository: MerchantAccountRepository,
+    @Inject(PAYMENT_OUTBOX_REPOSITORY_PORT)
+    private readonly outboxRepository: PaymentOutboxRepository,
+    @Inject(PAYMENT_ORDER_PORT)
+    private readonly orderPort: PaymentOrderPort,
+    @Inject(PAYMENT_GATEWAY_REGISTRY)
+    private readonly gatewayRegistry: PaymentGatewayRegistry,
+    @Inject(PAYMENT_SECRET_RESOLVER_PORT)
+    private readonly secretResolver: PaymentSecretResolverPort,
+    @Inject(TRANSACTION_RUNNER)
+    private readonly transactionRunner: TransactionRunner,
+    @Inject(CLOCK)
+    private readonly clock: Clock,
+    @Inject(LOGGER_PORT)
+    private readonly logger: LoggerPort,
+  ) {}
+
+  async executeApprovedRefund(refundId: string): Promise<Refund> {
+    const initial = await this.refundRepository.findById(refundId);
+    if (!initial) {
+      throw new RefundNotFoundError(refundId);
+    }
+
+    if (
+      initial.status === REFUND_STATUS.SUCCEEDED ||
+      initial.status === REFUND_STATUS.MANUAL_ACTION_REQUIRED
+    ) {
+      return initial;
+    }
+
+    const payment = await this.paymentRepository.findById(initial.paymentId);
+    if (!payment) {
+      throw new PaymentNotFoundError(initial.paymentId);
+    }
+
+    const account = await this.merchantAccountRepository.findById(
+      initial.merchantAccountId,
+    );
+    if (!account) {
+      throw new MerchantAccountNotFoundError(initial.merchantAccountId);
+    }
+
+    const adapter = this.gatewayRegistry.findAdapter(initial.provider.value);
+    const isPartial = initial.amount.isLessThan(payment.payableAmount);
+    const canExecuteViaProvider =
+      adapter !== null &&
+      (isPartial
+        ? adapter.capabilities.supportsPartialRefund
+        : adapter.capabilities.supportsFullRefund);
+
+    if (!canExecuteViaProvider) {
+      return this.transactionRunner.execute(async (tx) => {
+        const lockedRefund = await this.refundRepository.findByIdForUpdate(
+          refundId,
+          tx,
+        );
+        if (!lockedRefund) {
+          throw new RefundNotFoundError(refundId);
+        }
+        if (lockedRefund.status !== REFUND_STATUS.APPROVED) {
+          return lockedRefund;
+        }
+        const expectedVersion = lockedRefund.version;
+        lockedRefund.requireManualHandling({
+          reason: isPartial
+            ? `Provider "${lockedRefund.provider.value}" does not support API partial refunds.`
+            : `Provider "${lockedRefund.provider.value}" does not support API full refunds.`,
+          actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+          now: this.clock.now(),
+        });
+        const events = lockedRefund.pullDomainEvents();
+        await this.refundRepository.update(lockedRefund, expectedVersion, tx);
+        await this.outboxRepository.enqueue(events, tx);
+        return lockedRefund;
+      });
+    }
+
+    const credentials = this.secretResolver.resolveCredential(
+      account.credentialSecretRef.value,
+    );
+    if (!credentials) {
+      throw new PaymentCredentialUnavailableError();
+    }
+
+    // Phase 1: short TX to claim execution (APPROVED -> PROCESSING).
+    const claimed = await this.transactionRunner.execute(async (tx) => {
+      const lockedRefund = await this.refundRepository.findByIdForUpdate(
+        refundId,
+        tx,
+      );
+      if (!lockedRefund) {
+        throw new RefundNotFoundError(refundId);
+      }
+      if (lockedRefund.status !== REFUND_STATUS.APPROVED) {
+        return { claimed: false as const, refund: lockedRefund };
+      }
+      const expectedVersion = lockedRefund.version;
+      lockedRefund.startExecution(this.clock.now());
+      await this.refundRepository.update(lockedRefund, expectedVersion, tx);
+      return { claimed: true as const, refund: lockedRefund };
+    });
+
+    if (!claimed.claimed) {
+      return claimed.refund;
+    }
+
+    // Phase 2: external refund call strictly outside any DB transaction.
+    let result: GatewayRefundResult;
+    try {
+      result = await adapter.refundPayment({
+        refundId: claimed.refund.id,
+        paymentId: claimed.refund.paymentId,
+        paymentAttemptId: claimed.refund.paymentAttemptId,
+        merchantAccountId: account.id,
+        environment: account.environment,
+        originalProviderTransactionId: claimed.refund.providerTransactionId,
+        refundAmountInToman: claimed.refund.amount.amountInToman,
+        originalAmountInToman: payment.payableAmount.amountInToman,
+        currency: claimed.refund.currency,
+        isPartialRefund: isPartial,
+        idempotencyKey: claimed.refund.idempotencyKey.value,
+        credentials,
+      });
+    } catch (error) {
+      this.logger.warn('Refund provider call threw an exception', {
+        event: 'payment.refund_exception',
+        refundId: claimed.refund.id,
+        paymentId: claimed.refund.paymentId,
+        provider: account.provider.value,
+        merchantAccountId: account.id,
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+      });
+      result = {
+        outcome: 'UNKNOWN',
+        reasonCode: 'GATEWAY_COMMUNICATION_ERROR',
+        reasonMessage: 'Unable to confirm refund status with provider.',
+      };
+    }
+
+    return this.persistRefundOutcome({
+      refundId,
+      result,
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      actorUserId: null,
+    });
+  }
+
+  async reconcileUnknownRefund(refundId: string): Promise<Refund> {
+    const initial = await this.refundRepository.findById(refundId);
+    if (!initial) {
+      throw new RefundNotFoundError(refundId);
+    }
+    if (initial.status !== REFUND_STATUS.UNKNOWN) {
+      return initial;
+    }
+
+    const account = await this.merchantAccountRepository.findById(
+      initial.merchantAccountId,
+    );
+    if (!account) {
+      throw new MerchantAccountNotFoundError(initial.merchantAccountId);
+    }
+    const adapter = this.gatewayRegistry.findAdapter(initial.provider.value);
+    const credentials = this.secretResolver.resolveCredential(
+      account.credentialSecretRef.value,
+    );
+    if (!adapter || !credentials) {
+      return this.persistRefundOutcome({
+        refundId,
+        result: {
+          outcome: 'UNKNOWN',
+          reasonCode: 'INQUIRY_UNAVAILABLE',
+          reasonMessage:
+            'Gateway adapter or credentials unavailable for refund inquiry.',
+        },
+        actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+        actorUserId: null,
+      });
+    }
+
+    let result: GatewayRefundResult;
+    try {
+      result = await adapter.inquireRefund({
+        refundId: initial.id,
+        merchantAccountId: account.id,
+        environment: account.environment,
+        originalProviderTransactionId: initial.providerTransactionId,
+        providerRefundReference: initial.providerRefundReference,
+        idempotencyKey: initial.idempotencyKey.value,
+        credentials,
+      });
+    } catch (error) {
+      this.logger.warn('Refund inquiry threw an exception', {
+        event: 'payment.refund_inquiry_exception',
+        refundId: initial.id,
+        provider: account.provider.value,
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+      });
+      result = {
+        outcome: 'UNKNOWN',
+        reasonCode: 'INQUIRY_COMMUNICATION_ERROR',
+        reasonMessage: 'Unable to inquire refund status from provider.',
+      };
+    }
+
+    return this.persistRefundOutcome({
+      refundId,
+      result,
+      actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+      actorUserId: null,
+    });
+  }
+
+  async persistRefundOutcome(input: {
+    readonly refundId: string;
+    readonly result: GatewayRefundResult;
+    readonly actorType: 'PROVIDER' | 'SYSTEM' | 'ORGANIZATION_MANAGER';
+    readonly actorUserId: string | null;
+  }): Promise<Refund> {
+    return this.transactionRunner.execute(async (tx) => {
+      const initial = await this.refundRepository.findById(input.refundId, tx);
+      if (!initial) {
+        throw new RefundNotFoundError(input.refundId);
+      }
+
+      // Consistent lock order: always lock Payment BEFORE Refund to prevent deadlocks!
+      const lockedPayment = await this.paymentRepository.findByIdForUpdate(
+        initial.paymentId,
+        tx,
+      );
+      if (!lockedPayment) {
+        throw new PaymentNotFoundError(initial.paymentId);
+      }
+
+      const lockedRefund = await this.refundRepository.findByIdForUpdate(
+        input.refundId,
+        tx,
+      );
+      if (!lockedRefund) {
+        throw new RefundNotFoundError(input.refundId);
+      }
+
+      if (lockedRefund.status === REFUND_STATUS.SUCCEEDED) {
+        return lockedRefund;
+      }
+
+      const now = this.clock.now();
+      const expectedRefundVersion = lockedRefund.version;
+      const expectedPaymentVersion = lockedPayment.version;
+
+      if (input.result.outcome === 'SUCCEEDED') {
+        lockedRefund.markSucceeded({
+          providerRefundReference: input.result.providerRefundReference,
+          now: input.result.completedAt,
+        });
+        lockedPayment.applyRefundCompleted({
+          refundedDelta: lockedRefund.amount,
+          actorType: input.actorType,
+          actorUserId: input.actorUserId,
+          now: input.result.completedAt,
+        });
+
+        const refundEvents = lockedRefund.pullDomainEvents();
+        const paymentEvents = lockedPayment.pullDomainEvents();
+        await this.paymentRepository.update(
+          lockedPayment,
+          expectedPaymentVersion,
+          tx,
+        );
+        await this.refundRepository.update(
+          lockedRefund,
+          expectedRefundVersion,
+          tx,
+        );
+        await this.outboxRepository.enqueue(
+          [...refundEvents, ...paymentEvents],
+          tx,
+        );
+        await this.orderPort.recordOrderRefundStatus(
+          {
+            orderId: lockedPayment.orderId,
+            paymentId: lockedPayment.id,
+            status:
+              lockedPayment.status === PAYMENT_STATUS.REFUNDED
+                ? 'REFUNDED'
+                : 'PARTIALLY_REFUNDED',
+            updatedAt: input.result.completedAt,
+          },
+          tx,
+        );
+        return lockedRefund;
+      }
+
+      if (input.result.outcome === 'FAILED_DEFINITIVE') {
+        lockedRefund.markFailed({
+          failureCode: input.result.failureCode,
+          failureMessage: input.result.failureMessage,
+          actorType: input.actorType,
+          actorUserId: input.actorUserId,
+          now,
+        });
+        const events = lockedRefund.pullDomainEvents();
+        await this.refundRepository.update(
+          lockedRefund,
+          expectedRefundVersion,
+          tx,
+        );
+        await this.outboxRepository.enqueue(events, tx);
+        return lockedRefund;
+      }
+
+      if (input.result.outcome === 'UNSUPPORTED') {
+        lockedRefund.requireManualHandling({
+          reason: input.result.reason,
+          actorType: input.actorType,
+          actorUserId: input.actorUserId,
+          now,
+        });
+        const events = lockedRefund.pullDomainEvents();
+        await this.refundRepository.update(
+          lockedRefund,
+          expectedRefundVersion,
+          tx,
+        );
+        await this.outboxRepository.enqueue(events, tx);
+        return lockedRefund;
+      }
+
+      const nextDelay = Math.min(
+        3600,
+        DEFAULT_REFUND_RECONCILE_BACKOFF_SECONDS *
+          2 ** lockedRefund.reconcileAttempts,
+      );
+      lockedRefund.markUnknown({
+        reasonCode:
+          input.result.outcome === 'PROCESSING'
+            ? 'PROVIDER_REFUND_PROCESSING'
+            : input.result.reasonCode,
+        reasonMessage:
+          input.result.outcome === 'PROCESSING'
+            ? 'Provider accepted refund and is still processing.'
+            : input.result.reasonMessage,
+        nextReconcileAt: new Date(now.getTime() + nextDelay * 1000),
+        now,
+      });
+      const events = lockedRefund.pullDomainEvents();
+      await this.refundRepository.update(
+        lockedRefund,
+        expectedRefundVersion,
+        tx,
+      );
+      await this.outboxRepository.enqueue(events, tx);
+      return lockedRefund;
+    });
+  }
+}

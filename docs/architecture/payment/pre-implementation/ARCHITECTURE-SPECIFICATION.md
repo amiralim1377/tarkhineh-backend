@@ -17,7 +17,7 @@ Before changing code, the agent MUST:
 1. Inspect the repository's actual module patterns, `package.json` scripts, Prisma schema layout, migration conventions, shared ports, error conventions, CQRS registration, logging, clock, transaction and outbox facilities.
 2. Inspect the current `Order`, `Pricing`, `OrganizationManagement`, `AccessControl`, and `IdentityAccess` contracts and implementations. Do not infer their exact APIs from this document.
 3. Compare the current repository with this specification and record discrepancies before implementing.
-4. Preserve existing conventions where they are sound: TypeScript, NestJS, CQRS, DDD boundaries, ports/adapters, Prisma persistence mappers, `.js` import suffixes, and the project's established Unit of Work pattern.
+4. Preserve existing conventions where they are sound: TypeScript, NestJS, CQRS, DDD boundaries, ports/adapters, Prisma persistence mappers, `.js` import suffixes, and the shared `TRANSACTION_RUNNER` + `TransactionContext` pattern adopted by `Order`, `Cart` checkout, and `OutboundEmail` (a Payment-specific Unit of Work wrapper is not required unless a concrete multi-repository locking invariant justifies one).
 5. Keep the Domain layer free of NestJS, Prisma, HTTP, provider SDK, and infrastructure imports.
 6. Do not invent provider API fields, verification rules, callback signatures, refund semantics, fee behavior, or currency conversion. Those MUST come from the selected provider's current official documentation and sandbox behavior.
 7. Do not store or log merchant secrets, card data, CVV/CVC, PIN, authorization headers, or unsanitized provider payloads.
@@ -146,7 +146,7 @@ Order-owned contract      Merchant Account + Routing Policy
                        External Provider
 ```
 
-Integration back from Payment to Order SHOULD use a durable integration event/outbox and an idempotent Order-side consumer, unless an existing repository-standard integration mechanism is materially better. Payment MUST NOT mutate Order persistence directly.
+Integration back from Payment to Order uses a strict-DAG `ORDER_PAYMENT_CONTRACT` (`OrderPaymentContractModule`) accepting the caller's `TransactionContext` for strongly consistent `Order.paymentStatus` synchronization (without touching `Order.status` or `Order` persistence directly), while Payment ALSO records durable events in a Payment-owned transactional outbox (`payment_outbox_events`) for at-least-once async subscribers. See `PAYMENT-DOMAIN-DESIGN.md` for full details.
 
 Payment may consume read-only Organization/Branch data through a port/adapter. It must not own or duplicate the Organization/Branch aggregate.
 
@@ -340,18 +340,31 @@ Suggested fields:
 interface RefundFields {
   id: string;
   organizationId: string;
+  branchId: string;
+  orderId: string;
   paymentId: string;
+  paymentAttemptId: string; // FK to the original SUCCEEDED PaymentAttempt
+  provider: GatewayProvider; // copied immutably from original attempt
+  merchantAccountId: string; // copied immutably from original attempt
+  providerTransactionId: string; // copied immutably from original attempt
+  providerRefundReference: string | null;
+  sourceType: 'MANUAL_REQUEST' | 'ORDER_BRANCH_REJECTION';
+  sourceReferenceId: string | null;
   amountInToman: number;
+  currency: 'TOMAN';
   status: RefundStatus;
   idempotencyKey: string;
   reason: string | null;
-  requestedBy: string;
-  approvedBy: string | null;
+  requestedByUserId: string;
+  approvedByUserId: string | null;
   approvedAt: Date | null;
+  manualReference: string | null;
+  manualResolutionNote: string | null;
   version: number;
   requestedAt: Date;
   completedAt: Date | null;
 }
+```
 
 
 
@@ -421,7 +434,8 @@ Recommended states:
 - `SUCCEEDED`
 - `FAILED`
 - `UNKNOWN`
-- `CANCELLED` (only where cancellation is supported and meaningful)
+- `MANUAL_ACTION_REQUIRED` (post-approval operational/manual path when original provider cannot perform the requested refund via API)
+- `CANCELLED` (only where cancellation is supported before execution begins)
 
 ### 7.4 State transition rules
 
@@ -442,7 +456,7 @@ Recommended states:
 - Never assume all providers use the same unit or rounding convention.
 - Amount sent to provider, amount verified from provider, and local Payment amount must be compared under the provider's documented unit semantics.
 
-**OPEN:** Confirm that the Order/Price Quote contract uses the same integer-Toman semantics and determine each provider's required unit conversion/rounding rules from its official documentation.
+**CONFIRMED / OPEN:** Order and Price Quote contracts are confirmed to use integer Toman (`OrderCurrency.TOMAN`, `PricingCurrency.TOMAN`, `BigInt` in PostgreSQL). Each future real provider's required unit conversion/rounding rules remain **OPEN** until official documentation is reviewed.
 
 ### 8.1 Global payment deadline
 
@@ -682,12 +696,12 @@ Avoid cross-Bounded-Context foreign keys to tables owned by Order/Organization u
 
 ### Transaction boundaries
 
-Use Unit of Work for related local writes, such as:
+Reuse the shared `TRANSACTION_RUNNER` + `TransactionContext` directly (with `SELECT ... FOR UPDATE` row locking inside Prisma repository methods where needed) for related local and contract-bound cross-context writes — without creating a redundant `PaymentUnitOfWork` wrapper:
 
 - create/reuse Payment + create PaymentAttempt + idempotency record;
 - create PaymentAttempt for the full payable amount;
-- update Payment/Attempt + create outbox event;
-- reserve refund capacity + create Refund;
+- update Payment/Attempt + create outbox event (+ `ORDER_PAYMENT_CONTRACT` sync on settlement/refund);
+- lock parent Payment row + reserve refund capacity + create Refund;
 - finalize verification + update Payment/Attempt + create outbox event.
 
 Never wrap external provider HTTP calls in the same database transaction. The workflow must tolerate process termination between local commit and external request/result persistence.
@@ -862,8 +876,8 @@ The agent must not silently decide these:
 
 1. **First provider:** Which provider is first for the production adapter? Obtain current official docs and sandbox access.
 2. **Merchant-account legal scope:** Confirm whether the Organization's central account may process payments for every relevant Branch under the provider contract.
-3. **Order denomination:** Confirm the Order/Price Quote contract uses integer Toman and document provider-specific unit conversion/rounding.
-4. **Order lifecycle:** Confirm exact payable Order state(s) and post-full-settlement transition. Branch rejection of an already-paid Order already has an accepted policy: automatically create a Refund request pending Organization-manager approval.
+3. **Provider denomination conversion:** Order/Price Quote are confirmed to use integer Toman; document provider-specific unit conversion/rounding for the first real provider.
+4. **Order lifecycle:** Confirm exact payable Order state(s), whether `Order.confirm` must require `PAID`, and customer cancellation of a paid-but-unconfirmed Order. Branch rejection of an already-paid Order creates one Refund request pending Organization-manager approval (exact refund amount — full vs. partial — remains **OPEN**; see `OPEN-16`).
 5. **Global deadline:** Confirm the global timeout duration and whether changes affect already-created Payment records.
 6. **Customer choice:** Confirm whether the customer can choose from all eligible gateways or only among a configured subset.
 7. **Priority + health algorithm:** Confirm health signals, thresholds, observation window, weighting/ordering, tie-breaking and whether lower numeric priority wins.

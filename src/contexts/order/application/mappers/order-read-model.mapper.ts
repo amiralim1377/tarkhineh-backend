@@ -18,6 +18,8 @@ export class OrderReadModelMapper {
       placedByUserId: order.placedByUserId,
       sourceCartId: order.sourceCartId,
       status: order.status,
+      paymentStatus: order.paymentStatus,
+      paidAt: order.paidAt,
       fulfillment: {
         type: order.fulfillment.type,
         deliveryAddress: order.fulfillment.deliveryAddress

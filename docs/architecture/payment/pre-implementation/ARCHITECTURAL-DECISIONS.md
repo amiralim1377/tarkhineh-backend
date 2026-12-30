@@ -119,7 +119,7 @@ A provider represents the external service/API; a Merchant Account represents on
 
 ## ADR-006 — Use a provider-neutral Gateway Port and Infrastructure adapters
 
-**Status:** PROPOSED — APPROVE DURING DESIGN REVIEW
+**Status:** ACCEPTED AS TECHNICAL BASELINE
 
 **Decision**  
 Application defines a neutral contract for initiate, verify, inquire, and refund operations. Each provider has a separate Infrastructure adapter.
@@ -138,7 +138,7 @@ Application defines a neutral contract for initiate, verify, inquire, and refund
 
 ## ADR-007 — Payment amount comes from trusted Order/Quote data, not the client
 
-**Status:** PROPOSED — SECURITY BASELINE; RATIFY WITH ORDER CONTRACT
+**Status:** ACCEPTED AS TECHNICAL BASELINE
 
 **Decision**  
 The client must not set the authoritative amount. Payment obtains amount, currency, order identity, branch, organization, and quote identity from a trusted server-side Order contract.
@@ -155,7 +155,7 @@ Prevents amount tampering and ensures Payment charges the amount calculated by P
 
 ## ADR-008 — Never hold a database transaction open during gateway HTTP calls
 
-**Status:** PROPOSED — TECHNICAL BASELINE
+**Status:** ACCEPTED AS TECHNICAL BASELINE
 
 **Decision**  
 Persist the local intent/attempt in a short transaction, commit, call the provider, then persist the normalized result in another short transaction.
@@ -174,7 +174,7 @@ Persist the local intent/attempt in a short transaction, commit, call the provid
 
 ## ADR-009 — Browser callback is not proof of payment
 
-**Status:** PROPOSED — SECURITY BASELINE
+**Status:** ACCEPTED AS TECHNICAL BASELINE
 
 **Decision**  
 A redirect/callback from the customer's browser must trigger server-side verification or provider inquiry; it must not directly mark Payment successful.
@@ -191,7 +191,7 @@ Browser parameters can be forged, replayed, or returned without a completed capt
 
 ## ADR-010 — PaymentAttempt records each provider attempt and pins its route
 
-**Status:** PROPOSED — DOMAIN BASELINE
+**Status:** ACCEPTED AS TECHNICAL BASELINE
 
 **Decision**  
 A Payment may have multiple attempts. Each attempt uses exactly one Merchant Account/provider and preserves its own provider references and state.
@@ -210,7 +210,7 @@ A Payment may have multiple attempts. Each attempt uses exactly one Merchant Acc
 
 ## ADR-011 — Unknown provider outcome is distinct from failure
 
-**Status:** PROPOSED — SAFETY BASELINE
+**Status:** ACCEPTED AS TECHNICAL BASELINE
 
 **Decision**  
 Timeouts and ambiguous provider responses must be represented as `UNKNOWN`/reconciliation-required, not as definitive `FAILED`.
@@ -226,7 +226,7 @@ The provider may have charged the customer even if Tarkhineh did not receive the
 
 ## ADR-012 — Use durable idempotency for all money-moving flows
 
-**Status:** PROPOSED — REQUIRED BEFORE PRODUCTION
+**Status:** ACCEPTED AS TECHNICAL BASELINE
 
 **Decision**  
 Initiation, callback/webhook processing, verification, refunds, and integration event consumption must be idempotent.
@@ -244,7 +244,7 @@ Networks and message brokers deliver duplicates; clients retry; providers may re
 
 ## ADR-013 — Payment and Order have independent lifecycles
 
-**Status:** PROPOSED — DOMAIN BOUNDARY
+**Status:** ACCEPTED AS TECHNICAL BASELINE
 
 **Decision**  
 Payment records financial outcome; Order owns order lifecycle. A successful payment does not automatically mean the Branch accepted the order.
@@ -412,7 +412,7 @@ Payment remains one unified Bounded Context in V1. Internally, organize its code
 | ------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------ |
 | OPEN-01 | Which gateway provider is first for production?                                                   | Determines the real adapter, callback, verify, inquiry, refund and sandbox behavior.            | First real adapter              |
 | OPEN-02 | Does the Organization's central merchant account contractually cover each Branch using it?       | Routing inheritance is not proof of acquiring authorization for every Branch.                  | Account eligibility             |
-| OPEN-03 | What exact denomination/conversion does the first provider require, and does Order quote use Toman? | Prevents amount/unit mismatch between Order, Payment and provider.                               | Provider adapter                |
+| OPEN-03 | What exact denomination/conversion does the first provider require? (**Order/Pricing integer Toman confirmed** via `OrderCurrency.TOMAN` / `PricingCurrency.TOMAN`.) | Prevents amount/unit mismatch between Payment and provider. | Provider adapter |
 | OPEN-05 | What exact Order state is payable and what Order transition follows full settlement? | Payment must not assume or own Order lifecycle behavior. | Order integration |
 | OPEN-06 | What is the global payment timeout value, and do later config changes affect existing payments?    | Determines expiry and reservation lifecycle.                                                     | Expiration/reconciliation       |
 | OPEN-08 | Does customer choice expose every eligible gateway or only a configured subset?                   | Determines the customer gateway-list contract.                                                   | Gateway list query              |
@@ -422,6 +422,9 @@ Payment remains one unified Bounded Context in V1. Internally, organize its code
 | OPEN-12 | What exact fee formula/base is used, and is passing the fee permitted by law/provider contract?   | Customer-visible total and quote integrity depend on it.                                         | Fee calculation/production     |
 | OPEN-14 | What refund reasons, evidence and approval workflow are required beyond Organization-manager approval? | Defines operational review without changing the accepted approval requirement.                 | Refund presentation/application |
 | OPEN-15 | Which partial-refund capabilities does the selected provider support?                             | A selected full/partial refund feature must be capability-checked per provider.                 | Provider refund adapter         |
+| OPEN-16 | What exact refund amount should be requested when a Branch rejects an already-paid Order (full vs. partial)? | Branch-rejection refund automation creates one `REQUESTED` Refund; provisional default is full remaining refundable amount pending manager approval and product ratification. | Branch-rejection refund policy |
+
+> Note on numbering gaps: ADR-017, ADR-022–ADR-024, ADR-026 and OPEN-04, OPEN-07, OPEN-13 were retired when Wallet, Funding, and mixed-tender processing were removed from V1 scope (`0.4-online-only`). Historical numbering is preserved intentionally.
 
 ## Change log
 

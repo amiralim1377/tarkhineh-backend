@@ -24,6 +24,7 @@ import { MenuModule } from './contexts/menu/menu.module.js';
 import { PromotionModule } from './contexts/promotion/promotion.module.js';
 import { CartModule } from './contexts/cart/cart.module.js';
 import { OrderModule } from './contexts/order/order.module.js';
+import { PaymentModule } from './contexts/payment/payment.module.js';
 import { PricingModule } from './contexts/pricing/pricing.module.js';
 import './queue/redis-client.factory.js';
 
@@ -84,6 +85,18 @@ import './queue/redis-client.factory.js';
                 '*.tokenHash',
                 '*.accessToken',
                 '*.refreshToken',
+                'credentialSecretRef',
+                'merchantKey',
+                'callbackSigningSecret',
+                'callbackToken',
+                'req.headers["x-fake-signature"]',
+                'req.headers["x-signature"]',
+                '*.credentialSecretRef',
+                '*.merchantKey',
+                '*.callbackSigningSecret',
+                '*.callbackToken',
+                '*.apiKey',
+                '*.secret',
               ],
               censor: '[REDACTED]',
             },
@@ -139,6 +152,7 @@ import './queue/redis-client.factory.js';
     PricingModule,
     CartModule,
     OrderModule,
+    PaymentModule,
   ],
   controllers: [AppController],
   providers: [

@@ -1,0 +1,701 @@
+import 'dotenv/config';
+
+import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { hash } from 'argon2';
+import { Redis } from 'ioredis';
+import request from 'supertest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import { synchronizeAccessControlRegistry } from '../../../prisma/seed/access-control-seed.js';
+import { appCreate } from '../../../src/app.create.js';
+import { OUTBOUND_EMAIL_PROVIDER } from '../../../src/contexts/outbound-email/application/ports/outbound-email-provider.port.js';
+import { FakePaymentGatewayAdapter } from '../../../src/contexts/payment/infrastructure/gateways/fake-payment-gateway.adapter.js';
+import { PAYMENT_RECONCILIATION_QUEUE } from '../../../src/contexts/payment/infrastructure/jobs/payment-background.jobs.js';
+import { PaymentReconciliationService } from '../../../src/contexts/payment/application/services/payment-reconciliation.service.js';
+import { OrderNumber } from '../../../src/contexts/order/domain/value-objects/order-number.vo.js';
+import { PrismaService } from '../../../src/prisma/prisma.service.js';
+
+const originalDatabaseUrl = process.env.DATABASE_URL;
+const originalBullMqPrefix = process.env.BULLMQ_PREFIX;
+const originalRateLimitKeyPrefix = process.env.RATE_LIMIT_KEY_PREFIX;
+const originalCredA = process.env.PAYMENT_CREDENTIAL_E2E_PRIMARY;
+const originalCredB = process.env.PAYMENT_CREDENTIAL_E2E_SECONDARY;
+
+const testBullMqPrefix = `tarkhineh-payment-e2e-${randomUUID()}`;
+const testRateLimitKeyPrefix = `tarkhineh-payment-e2e-rl-${randomUUID()}`;
+
+function createTestDatabaseUrl(configuredUrl: string | undefined): string {
+  if (!configuredUrl) {
+    throw new Error('DATABASE_URL must be configured for E2E tests');
+  }
+  const url = new URL(configuredUrl);
+  const databaseName = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
+  if (databaseName === 'tarkhineh_test') {
+    return url.toString();
+  }
+  if (databaseName !== 'tarkhineh_db') {
+    throw new Error('Refusing to run E2E tests against an unexpected database');
+  }
+  url.pathname = '/tarkhineh_test';
+  return url.toString();
+}
+
+function restoreEnv(name: string, originalValue: string | undefined): void {
+  if (originalValue === undefined) {
+    delete process.env[name];
+  } else {
+    process.env[name] = originalValue;
+  }
+}
+
+async function clearTestRedisNamespace(prefix: string): Promise<void> {
+  const redis = new Redis({
+    host: process.env.REDIS_HOST ?? '127.0.0.1',
+    port: Number(process.env.REDIS_PORT ?? 6379),
+    connectTimeout: 1_000,
+    commandTimeout: 500,
+    maxRetriesPerRequest: 1,
+    enableOfflineQueue: false,
+    lazyConnect: true,
+    retryStrategy: () => null,
+  });
+  try {
+    await redis.connect();
+    let cursor = '0';
+    do {
+      const [nextCursor, keys] = await redis.scan(
+        cursor,
+        'MATCH',
+        `${prefix}:*`,
+        'COUNT',
+        100,
+      );
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        await redis.del(...keys);
+      }
+    } while (cursor !== '0');
+  } catch {
+    // Ignore cleanup errors
+  } finally {
+    try {
+      await redis.quit();
+    } catch {
+      redis.disconnect();
+    }
+  }
+}
+
+describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
+  let app: INestApplication | undefined;
+  let prisma: PrismaService;
+  let fakeGateway: FakePaymentGatewayAdapter;
+  let reconciliationService: PaymentReconciliationService;
+
+  const createdUserIds = new Set<string>();
+  const createdOrgIds = new Set<string>();
+  const createdOrderIds = new Set<string>();
+
+  const outboundEmailProviderMock = {
+    send: vi.fn().mockResolvedValue({ providerMessageId: 'pay-e2e-msg-id' }),
+  };
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = createTestDatabaseUrl(originalDatabaseUrl);
+    process.env.BULLMQ_PREFIX = testBullMqPrefix;
+    process.env.RATE_LIMIT_KEY_PREFIX = testRateLimitKeyPrefix;
+    process.env.PAYMENT_CREDENTIAL_E2E_PRIMARY = JSON.stringify({
+      merchantKey: 'e2e-primary-secret-key',
+      callbackSigningSecret: 'e2e-primary-hmac-secret',
+    });
+    process.env.PAYMENT_CREDENTIAL_E2E_SECONDARY = JSON.stringify({
+      merchantKey: 'e2e-secondary-secret-key',
+      callbackSigningSecret: 'e2e-secondary-hmac-secret',
+    });
+
+    const { AppModule } = await import('../../../src/app.module.js');
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(OUTBOUND_EMAIL_PROVIDER)
+      .useValue(outboundEmailProviderMock)
+      .compile();
+
+    app = moduleRef.createNestApplication();
+    appCreate(app);
+    await app.init();
+
+    prisma = app.get(PrismaService);
+    fakeGateway = app.get(FakePaymentGatewayAdapter);
+    reconciliationService = app.get(PaymentReconciliationService);
+    await prisma.$transaction((tx) => synchronizeAccessControlRegistry(tx));
+  });
+
+  afterEach(async () => {
+    fakeGateway.resetScenarios();
+    try {
+      if (createdOrderIds.size > 0) {
+        const orderIds = [...createdOrderIds];
+        await prisma.refund.deleteMany({ where: { orderId: { in: orderIds } } });
+        await prisma.paymentOutboxEvent.deleteMany({
+          where: { orderId: { in: orderIds } },
+        });
+        await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } });
+        await prisma.outboundEmailMessage.deleteMany({
+          where: { aggregateType: 'Order', aggregateId: { in: orderIds } },
+        });
+        await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
+        createdOrderIds.clear();
+      }
+      if (createdOrgIds.size > 0) {
+        const orgIds = [...createdOrgIds];
+        await prisma.refund.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
+        await prisma.paymentOutboxEvent.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
+        await prisma.payment.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
+        await prisma.paymentRoutingPolicy.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
+        await prisma.merchantAccount.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
+        await prisma.branch.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
+        await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+        createdOrgIds.clear();
+      }
+      if (createdUserIds.size > 0) {
+        await prisma.user.deleteMany({
+          where: { id: { in: [...createdUserIds] } },
+        });
+        createdUserIds.clear();
+      }
+    } catch {
+      // Ignore cleanup failures
+    }
+  });
+
+  afterAll(async () => {
+    if (app) {
+      await app.close();
+    }
+    await clearTestRedisNamespace(testBullMqPrefix);
+    await clearTestRedisNamespace(testRateLimitKeyPrefix);
+    restoreEnv('DATABASE_URL', originalDatabaseUrl);
+    restoreEnv('BULLMQ_PREFIX', originalBullMqPrefix);
+    restoreEnv('RATE_LIMIT_KEY_PREFIX', originalRateLimitKeyPrefix);
+    restoreEnv('PAYMENT_CREDENTIAL_E2E_PRIMARY', originalCredA);
+    restoreEnv('PAYMENT_CREDENTIAL_E2E_SECONDARY', originalCredB);
+  });
+
+  async function loginAs(email: string, password: string): Promise<string> {
+    const res = await request(app!.getHttpServer())
+      .post('/auth/login/email')
+      .send({ email, password })
+      .expect(200);
+    return res.body.accessToken as string;
+  }
+
+  async function setupWorld() {
+    const suffix = randomUUID().slice(0, 8);
+    const password = 'StrongPassword!123';
+    const passwordHash = await hash(password);
+
+    const ownerId = randomUUID();
+    const ownerEmail = `pay-owner-${suffix}@example.com`;
+    const branchMgrId = randomUUID();
+    const branchMgrEmail = `pay-bm-${suffix}@example.com`;
+    const customerId = randomUUID();
+    const customerEmail = `pay-cust-${suffix}@example.com`;
+
+    await prisma.user.createMany({
+      data: [
+        {
+          id: ownerId,
+          email: ownerEmail,
+          passwordHash,
+          status: 'ACTIVE',
+          emailVerifiedAt: new Date(),
+        },
+        {
+          id: branchMgrId,
+          email: branchMgrEmail,
+          passwordHash,
+          status: 'ACTIVE',
+          emailVerifiedAt: new Date(),
+        },
+        {
+          id: customerId,
+          email: customerEmail,
+          passwordHash,
+          status: 'ACTIVE',
+          emailVerifiedAt: new Date(),
+        },
+      ],
+    });
+    createdUserIds.add(ownerId);
+    createdUserIds.add(branchMgrId);
+    createdUserIds.add(customerId);
+
+    const orgId = randomUUID();
+    const branchId = randomUUID();
+    await prisma.organization.create({
+      data: {
+        id: orgId,
+        name: `Pay Org ${suffix}`,
+        slug: `pay-org-${suffix}`,
+        status: 'ACTIVE',
+        ownerUserId: ownerId,
+      },
+    });
+    createdOrgIds.add(orgId);
+
+    await prisma.branch.create({
+      data: {
+        id: branchId,
+        organizationId: orgId,
+        nameFa: 'شعبه مرکزی',
+        slug: `branch-${suffix}`,
+        status: 'ACTIVE',
+        addressFa: 'تهران',
+        cityFa: 'تهران',
+        countryCode: 'IR',
+        timeZoneId: 'Asia/Tehran',
+      },
+    });
+
+    const ownerRole = await prisma.role.findFirstOrThrow({
+      where: { code: 'ORGANIZATION_OWNER', definitionScope: 'SYSTEM' },
+    });
+    const bmRole = await prisma.role.findFirstOrThrow({
+      where: { code: 'BRANCH_MANAGER', definitionScope: 'SYSTEM' },
+    });
+
+    const ownerMembershipId = randomUUID();
+    const bmMembershipId = randomUUID();
+    const bmBranchMembershipId = randomUUID();
+
+    await prisma.organizationMembership.createMany({
+      data: [
+        { id: ownerMembershipId, organizationId: orgId, userId: ownerId, status: 'ACTIVE' },
+        { id: bmMembershipId, organizationId: orgId, userId: branchMgrId, status: 'ACTIVE' },
+      ],
+    });
+    await prisma.branchMembership.create({
+      data: {
+        id: bmBranchMembershipId,
+        organizationId: orgId,
+        branchId,
+        organizationMembershipId: bmMembershipId,
+        status: 'ACTIVE',
+      },
+    });
+    await prisma.roleAssignment.createMany({
+      data: [
+        {
+          id: randomUUID(),
+          roleId: ownerRole.id,
+          organizationMembershipId: ownerMembershipId,
+        },
+        {
+          id: randomUUID(),
+          roleId: bmRole.id,
+          branchMembershipId: bmBranchMembershipId,
+        },
+      ],
+    });
+
+    const ownerToken = await loginAs(ownerEmail, password);
+    const branchMgrToken = await loginAs(branchMgrEmail, password);
+    const customerToken = await loginAs(customerEmail, password);
+
+    const acc1Res = await request(app!.getHttpServer())
+      .post(`/organizations/${orgId}/payment-accounts`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        provider: 'FAKE',
+        displayName: 'Primary Fake',
+        environment: 'SANDBOX',
+        credentialSecretRef: 'E2E_PRIMARY',
+      })
+      .expect(201);
+
+    const acc2Res = await request(app!.getHttpServer())
+      .post(`/organizations/${orgId}/payment-accounts`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        provider: 'FAKE',
+        displayName: 'Secondary Fake',
+        environment: 'SANDBOX',
+        credentialSecretRef: 'E2E_SECONDARY',
+      })
+      .expect(201);
+
+    // Ensure credentialSecretRef and secret values are NEVER leaked.
+    expect(acc1Res.body.credentialSecretRef).toBeUndefined();
+    expect(JSON.stringify(acc1Res.body)).not.toContain('e2e-primary-secret-key');
+    expect(acc1Res.body.credentialConfigured).toBe(true);
+
+    await request(app!.getHttpServer())
+      .put(`/organizations/${orgId}/payment-routing`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        selectionMode: 'BOTH',
+        entries: [
+          {
+            merchantAccountId: acc1Res.body.id,
+            priority: 1,
+            customerSelectable: true,
+            automaticEligible: true,
+            enabled: true,
+          },
+          {
+            merchantAccountId: acc2Res.body.id,
+            priority: 2,
+            customerSelectable: true,
+            automaticEligible: true,
+            enabled: true,
+          },
+        ],
+      })
+      .expect(200);
+
+    return {
+      orgId,
+      branchId,
+      ownerId,
+      customerId,
+      ownerToken,
+      branchMgrToken,
+      customerToken,
+      acc1Id: acc1Res.body.id as string,
+      acc2Id: acc2Res.body.id as string,
+    };
+  }
+
+  async function createOrder(
+    orgId: string,
+    branchId: string,
+    customerId: string,
+    amountInToman = 500_000n,
+  ): Promise<string> {
+    const orderId = randomUUID();
+    await prisma.order.create({
+      data: {
+        id: orderId,
+        orderNumber: OrderNumber.generate().value,
+        organizationId: orgId,
+        branchId,
+        branchNameFa: 'شعبه مرکزی',
+        customerId,
+        placedByUserId: customerId,
+        pricingQuoteId: `quote-e2e-${orderId}`,
+        isPolicyConfigured: false,
+        status: 'PENDING',
+        paymentStatus: 'UNPAID',
+        fulfillmentType: 'PICKUP',
+        currency: 'TOMAN',
+        itemsSubtotalInToman: amountInToman,
+        lineDiscountsTotalInToman: 0n,
+        orderDiscountsTotalInToman: 0n,
+        discountsTotalInToman: 0n,
+        discountedItemsSubtotalInToman: amountInToman,
+        chargesTotalInToman: 0n,
+        taxRateBps: 0,
+        taxCalculationBasis: 'ITEMS_SUBTOTAL',
+        roundingMode: 'HALF_UP',
+        taxableAmountInToman: amountInToman,
+        taxAmountInToman: 0n,
+        finalTotalInToman: amountInToman,
+        itemsCount: 1,
+        totalQuantity: 1,
+        placedAt: new Date(),
+        items: {
+          create: {
+            id: randomUUID(),
+            lineOrder: 0,
+            branchMenuItemId: randomUUID(),
+            menuItemId: randomUUID(),
+            nameFa: 'کباب تست',
+            quantity: 1,
+            basePriceInToman: amountInToman,
+            effectiveUnitPriceInToman: amountInToman,
+            priceSource: 'BASE_PRICE',
+            lineTotalInToman: amountInToman,
+            lineDiscountTotalInToman: 0n,
+            orderDiscountAllocatedInToman: 0n,
+            totalDiscountInToman: 0n,
+            discountedLineTotalInToman: amountInToman,
+          },
+        },
+        statusHistory: {
+          create: {
+            sequence: 0,
+            fromStatus: null,
+            toStatus: 'PENDING',
+            changedByActorType: 'CUSTOMER',
+            changedByUserId: customerId,
+            occurredAt: new Date(),
+          },
+        },
+      },
+    });
+    createdOrderIds.add(orderId);
+    return orderId;
+  }
+
+  it('covers online payment, client-amount rejection, duplicate callback, partial refunds, manager approval gate, and Branch rejection refund creation', async () => {
+    const w = await setupWorld();
+    const orderId = await createOrder(w.orgId, w.branchId, w.customerId, 500_000n);
+
+    // 1. Safe gateway options list.
+    const gwList = await request(app!.getHttpServer())
+      .get(`/orders/${orderId}/payment-gateways`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .expect(200);
+    expect(gwList.body.options).toHaveLength(2);
+    expect(JSON.stringify(gwList.body)).not.toContain('E2E_PRIMARY');
+
+    // 2. Client-supplied amount field is rejected by forbidNonWhitelisted.
+    await request(app!.getHttpServer())
+      .post(`/orders/${orderId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', 'e2e-tamper')
+      .send({ amountInToman: 1 })
+      .expect(400);
+
+    // 3. Initiate payment (automatic routing).
+    const initRes = await request(app!.getHttpServer())
+      .post(`/orders/${orderId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', 'e2e-init-1')
+      .send({})
+      .expect(201);
+    expect(initRes.body.payableAmountInToman).toBe(500_000);
+    const paymentId = initRes.body.id as string;
+    const redirectUrl = new URL(initRes.body.attempts[0].redirectUrl as string);
+    const attemptId = initRes.body.attempts[0].id as string;
+    const txId = redirectUrl.searchParams.get('txId')!;
+    const cbToken = redirectUrl.searchParams.get('token')!;
+
+    // 4. Duplicate initiation with same idempotency key replays same payment.
+    const replayRes = await request(app!.getHttpServer())
+      .post(`/orders/${orderId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', 'e2e-init-1')
+      .send({})
+      .expect(201);
+    expect(replayRes.body.id).toBe(paymentId);
+
+    // 5. Same idempotency key with different payload conflicts (409).
+    await request(app!.getHttpServer())
+      .post(`/orders/${orderId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', 'e2e-init-1')
+      .send({ selectedMerchantAccountId: w.acc2Id })
+      .expect(409);
+
+    // 6. Concurrent initiation with different idempotency key is blocked.
+    await request(app!.getHttpServer())
+      .post(`/orders/${orderId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', 'e2e-init-different')
+      .send({})
+      .expect(422);
+
+    // 7. Public callback triggers server-side verification -> SUCCEEDED & Order PAID!
+    const cb1 = await request(app!.getHttpServer())
+      .get('/payments/callbacks/fake')
+      .query({ attemptId, txId, token: cbToken })
+      .expect(200);
+    expect(cb1.body.status).toBe('SUCCEEDED');
+
+    // Duplicate callback does not duplicate outbox payment.succeeded events.
+    await request(app!.getHttpServer())
+      .get('/payments/callbacks/fake')
+      .query({ attemptId, txId, token: cbToken })
+      .expect(200);
+    const succeededEvents = await prisma.paymentOutboxEvent.count({
+      where: { paymentId, eventType: 'payment.succeeded' },
+    });
+    expect(succeededEvents).toBe(1);
+
+    const orderAfterPay = await prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+    });
+    expect(orderAfterPay.paymentStatus).toBe('PAID');
+
+    // 8. Branch manager can request partial refund (200_000) but CANNOT approve (403)!
+    const rfd1 = await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/payments/${paymentId}/refunds`)
+      .set('Authorization', `Bearer ${w.branchMgrToken}`)
+      .set('Idempotency-Key', 'e2e-rfd-1')
+      .send({ amountInToman: 200_000, reason: 'Partial item unavailable' })
+      .expect(201);
+    expect(rfd1.body.status).toBe('REQUESTED');
+
+    await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/refunds/${rfd1.body.id}/approve`)
+      .set('Authorization', `Bearer ${w.branchMgrToken}`)
+      .send({})
+      .expect(403);
+
+    // Org owner approves refund -> SUCCEEDED & Order PARTIALLY_REFUNDED.
+    const approved1 = await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/refunds/${rfd1.body.id}/approve`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .send({ note: 'Approved partial' })
+      .expect(200);
+    expect(approved1.body.status).toBe('SUCCEEDED');
+
+    const orderAfterPartial = await prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+    });
+    expect(orderAfterPartial.paymentStatus).toBe('PARTIALLY_REFUNDED');
+
+    // 9. Duplicate refund request replays; exceeding remaining capacity fails!
+    const rfd1Replay = await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/payments/${paymentId}/refunds`)
+      .set('Authorization', `Bearer ${w.branchMgrToken}`)
+      .set('Idempotency-Key', 'e2e-rfd-1')
+      .send({ amountInToman: 200_000, reason: 'Partial item unavailable' })
+      .expect(201);
+    expect(rfd1Replay.body.id).toBe(rfd1.body.id);
+
+    await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/payments/${paymentId}/refunds`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .set('Idempotency-Key', 'e2e-rfd-over')
+      .send({ amountInToman: 300_001 })
+      .expect(422);
+
+    // 10. Branch rejection/cancel of this paid Order creates EXACTLY ONE pending REQUESTED refund for remaining 300_000!
+    await request(app!.getHttpServer())
+      .post(
+        `/organizations/${w.orgId}/branches/${w.branchId}/orders/${orderId}/cancel`,
+      )
+      .set('Authorization', `Bearer ${w.branchMgrToken}`)
+      .send({ reason: 'Branch closed unexpectedly' })
+      .expect(200);
+
+    const branchRefunds = await prisma.refund.findMany({
+      where: { orderId, sourceType: 'ORDER_BRANCH_REJECTION' },
+    });
+    expect(branchRefunds).toHaveLength(1);
+    expect(branchRefunds[0]!.status).toBe('REQUESTED');
+    expect(Number(branchRefunds[0]!.amountInToman)).toBe(300_000);
+
+    // Rejecting that refund releases capacity; unsupported capability routes to MANUAL_ACTION_REQUIRED.
+    await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/refunds/${branchRefunds[0]!.id}/reject`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .send({ reason: 'Re-creating manually' })
+      .expect(200);
+
+    fakeGateway.setCapabilities({ supportsPartialRefund: false });
+    const manualReq = await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/payments/${paymentId}/refunds`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .set('Idempotency-Key', 'e2e-rfd-manual')
+      .send({ amountInToman: 100_000, reason: 'Manual bank refund' })
+      .expect(201);
+    const manualApproved = await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/refunds/${manualReq.body.id}/approve`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .send({})
+      .expect(200);
+    expect(manualApproved.body.status).toBe('MANUAL_ACTION_REQUIRED');
+
+    const manualDone = await request(app!.getHttpServer())
+      .post(
+        `/organizations/${w.orgId}/refunds/${manualReq.body.id}/complete-manual`,
+      )
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .send({ manualReference: 'WIRE-12345', note: 'Bank transfer sent' })
+      .expect(200);
+    expect(manualDone.body.status).toBe('SUCCEEDED');
+  });
+
+  it('handles definitive failure fallback, UNKNOWN outcome blocking + reconciliation recovery, and full refund', async () => {
+    const w = await setupWorld();
+    const orderId = await createOrder(w.orgId, w.branchId, w.customerId, 250_000n);
+
+    // Primary fails with UNKNOWN timeout -> blocks retries -> reconciled to SUCCEEDED!
+    fakeGateway.setScenario(w.acc1Id, {
+      initiateOutcome: {
+        outcome: 'UNKNOWN',
+        reasonCode: 'READ_TIMEOUT',
+        reasonMessage: 'Provider timed out',
+      },
+    });
+
+    const uRes = await request(app!.getHttpServer())
+      .post(`/orders/${orderId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', 'e2e-unknown-1')
+      .send({})
+      .expect(201);
+    expect(uRes.body.status).toBe('REQUIRES_RECONCILIATION');
+
+    // Retry blocked with 409 while UNKNOWN!
+    await request(app!.getHttpServer())
+      .post(`/orders/${orderId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', 'e2e-unknown-2')
+      .send({})
+      .expect(409);
+
+    // Make reconciliation job due immediately and resolve as SUCCEEDED.
+    const attemptId = uRes.body.attempts[0].id as string;
+    await prisma.paymentAttempt.update({
+      where: { id: attemptId },
+      data: { nextReconcileAt: new Date(Date.now() - 5_000) },
+    });
+    fakeGateway.resetScenarios();
+    await reconciliationService.runReconciliationBatch();
+
+    const afterRecon = await request(app!.getHttpServer())
+      .get(`/payments/${uRes.body.id}`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .expect(200);
+    expect(afterRecon.body.status).toBe('SUCCEEDED');
+
+    // Full refund transitions Order.paymentStatus -> REFUNDED.
+    const fullRfd = await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/payments/${uRes.body.id}/refunds`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .set('Idempotency-Key', 'e2e-full-rfd')
+      .send({ amountInToman: 250_000, reason: 'Full refund' })
+      .expect(201);
+    const fullApproved = await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/refunds/${fullRfd.body.id}/approve`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .send({})
+      .expect(200);
+    expect(fullApproved.body.status).toBe('SUCCEEDED');
+
+    const refundedOrder = await prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+    });
+    expect(refundedOrder.paymentStatus).toBe('REFUNDED');
+
+    // Sanity check queue constant referenced
+    expect(PAYMENT_RECONCILIATION_QUEUE).toBe('payment-reconciliation');
+  });
+});

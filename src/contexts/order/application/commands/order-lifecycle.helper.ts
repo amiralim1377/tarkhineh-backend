@@ -1,5 +1,6 @@
 import type { Clock } from '../../../../shared/application/ports/clock.port.js';
 import type { LoggerPort } from '../../../../shared/application/ports/logger.port.js';
+import type { TransactionContext } from '../../../../shared/application/ports/transaction-runner.port.js';
 import type { TransactionRunner } from '../../../../shared/application/ports/transaction-runner.port.js';
 import type { Order } from '../../domain/entities/order.entity.js';
 import { OrderAuthorizationDeniedError } from '../errors/order-authorization-denied.error.js';
@@ -72,6 +73,11 @@ export async function persistOrderTransition(params: {
   readonly mutate: (order: Order, now: Date) => void;
   readonly notificationEvent?: OrderNotificationEventType;
   readonly cancellationReason?: string | null;
+  readonly afterUpdateInTransaction?: (
+    order: Order,
+    tx: TransactionContext,
+    now: Date,
+  ) => Promise<void>;
 }): Promise<OrderDetailReadModel> {
   const now = params.clock.now();
 
@@ -98,6 +104,10 @@ export async function persistOrderTransition(params: {
       pulledEvents = latestOrder.pullDomainEvents();
 
       await params.orderRepository.update(latestOrder, expectedVersion, tx);
+
+      if (params.afterUpdateInTransaction) {
+        await params.afterUpdateInTransaction(latestOrder, tx, now);
+      }
 
       if (params.notificationEvent) {
         const customer = await params.customerPort.findCustomerById(

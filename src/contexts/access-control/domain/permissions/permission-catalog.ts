@@ -158,6 +158,19 @@ export const PERMISSION_CODE = {
   // Branch - Orders
   BRANCH_ORDERS_READ: 'branch.orders.read',
   BRANCH_ORDERS_MANAGE: 'branch.orders.manage',
+
+  // Organization - Payments & Refunds
+  ORGANIZATION_PAYMENTS_READ: 'organization.payments.read',
+  ORGANIZATION_PAYMENTS_MANAGE: 'organization.payments.manage',
+  ORGANIZATION_PAYMENTS_REFUNDS_REQUEST:
+    'organization.payments.refunds.request',
+  ORGANIZATION_PAYMENTS_REFUNDS_APPROVE:
+    'organization.payments.refunds.approve',
+
+  // Branch - Payments & Refunds
+  BRANCH_PAYMENTS_READ: 'branch.payments.read',
+  BRANCH_PAYMENTS_ROUTING_MANAGE: 'branch.payments.routing.manage',
+  BRANCH_PAYMENTS_REFUNDS_REQUEST: 'branch.payments.refunds.request',
 } as const;
 
 export type PermissionCode =
@@ -190,6 +203,7 @@ export const PERMISSION_ACTION = {
   ARCHIVE: 'ARCHIVE',
   MANAGE: 'MANAGE',
   RESTORE: 'RESTORE',
+  APPROVE: 'APPROVE',
 } as const;
 
 export type PermissionAction =
@@ -226,6 +240,11 @@ export const PERMISSION_RESOURCE = {
   BRANCH_PROMOTIONS: 'branch.promotions',
   BRANCH_COUPONS: 'branch.coupons',
   BRANCH_ORDERS: 'branch.orders',
+  ORGANIZATION_PAYMENTS: 'organization.payments',
+  ORGANIZATION_PAYMENTS_REFUNDS: 'organization.payments.refunds',
+  BRANCH_PAYMENTS: 'branch.payments',
+  BRANCH_PAYMENTS_ROUTING: 'branch.payments.routing',
+  BRANCH_PAYMENTS_REFUNDS: 'branch.payments.refunds',
 } as const;
 
 export type PermissionResource =
@@ -1682,6 +1701,119 @@ export const PERMISSION_CATALOG = {
     resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
     resource: PERMISSION_RESOURCE.BRANCH_ORDERS,
     action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  // ----------------------------------------------------------
+  // ORGANIZATION - PAYMENTS & REFUNDS
+  // ----------------------------------------------------------
+
+  [PERMISSION_CODE.ORGANIZATION_PAYMENTS_READ]: {
+    name: {
+      en: 'View Organization Payments',
+      fa: 'مشاهده پرداخت‌های سازمان',
+    },
+    description: {
+      en: 'Allows viewing payments, attempts, refunds, merchant accounts, and routing policies across the organization.',
+      fa: 'امکان مشاهده پرداخت‌ها، تلاش‌های پرداخت، استردادها، حساب‌های پذیرنده و سیاست‌های مسیریابی سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_PAYMENTS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_PAYMENTS_MANAGE]: {
+    name: {
+      en: 'Manage Organization Payments',
+      fa: 'مدیریت پرداخت‌های سازمان',
+    },
+    description: {
+      en: 'Allows managing organization-owned merchant accounts, organization payment routing policies, and payment reconciliation.',
+      fa: 'امکان مدیریت حساب‌های پذیرنده سازمان، سیاست‌های مسیریابی پرداخت سازمان و مغایرت‌گیری را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_PAYMENTS,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: false,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_PAYMENTS_REFUNDS_REQUEST]: {
+    name: {
+      en: 'Request Organization Refund',
+      fa: 'ثبت درخواست استرداد وجه سازمان',
+    },
+    description: {
+      en: 'Allows requesting full or partial refunds for settled orders within the organization.',
+      fa: 'امکان ثبت درخواست استرداد کامل یا جزئی برای سفارش‌های تسویه‌شده سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_PAYMENTS_REFUNDS,
+    action: PERMISSION_ACTION.CREATE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.ORGANIZATION_PAYMENTS_REFUNDS_APPROVE]: {
+    name: {
+      en: 'Approve Organization Refund',
+      fa: 'تایید استرداد وجه سازمان',
+    },
+    description: {
+      en: 'Allows approving, rejecting, executing, retrying, and completing manual refunds for settled orders in the organization.',
+      fa: 'امکان تایید، رد، اجرا، تلاش مجدد و تکمیل دستی استرداد وجه برای سفارش‌های سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.ORGANIZATION,
+    resource: PERMISSION_RESOURCE.ORGANIZATION_PAYMENTS_REFUNDS,
+    action: PERMISSION_ACTION.APPROVE,
+    delegable: false,
+  },
+
+  // ----------------------------------------------------------
+  // BRANCH - PAYMENTS & REFUNDS
+  // ----------------------------------------------------------
+
+  [PERMISSION_CODE.BRANCH_PAYMENTS_READ]: {
+    name: {
+      en: 'View Branch Payments',
+      fa: 'مشاهده پرداخت‌های شعبه',
+    },
+    description: {
+      en: 'Allows viewing payments, attempts, refunds, and effective routing configuration for an authorized branch.',
+      fa: 'امکان مشاهده پرداخت‌ها، تلاش‌های پرداخت، استردادها و پیکربندی موثر مسیریابی شعبه مجاز را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_PAYMENTS,
+    action: PERMISSION_ACTION.READ,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_PAYMENTS_ROUTING_MANAGE]: {
+    name: {
+      en: 'Manage Branch Payment Routing',
+      fa: 'مدیریت مسیریابی پرداخت شعبه',
+    },
+    description: {
+      en: 'Allows configuring branch INHERIT/OVERRIDE routing referencing eligible organization-owned merchant accounts.',
+      fa: 'امکان تنظیم سیاست مسیریابی شعبه با حالت وراثت یا بازنویسی از حساب‌های پذیرنده مجاز سازمان را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_PAYMENTS_ROUTING,
+    action: PERMISSION_ACTION.MANAGE,
+    delegable: true,
+  },
+
+  [PERMISSION_CODE.BRANCH_PAYMENTS_REFUNDS_REQUEST]: {
+    name: {
+      en: 'Request Branch Refund',
+      fa: 'ثبت درخواست استرداد وجه شعبه',
+    },
+    description: {
+      en: 'Allows requesting full or partial refunds for settled orders in an authorized branch without approval authority.',
+      fa: 'امکان ثبت درخواست استرداد کامل یا جزئی برای سفارش‌های تسویه‌شده شعبه مجاز بدون اختیار تایید را فراهم می‌کند.',
+    },
+    resourceLevel: PERMISSION_RESOURCE_LEVEL.BRANCH,
+    resource: PERMISSION_RESOURCE.BRANCH_PAYMENTS_REFUNDS,
+    action: PERMISSION_ACTION.CREATE,
     delegable: true,
   },
 } as const satisfies Record<PermissionCode, PermissionMetadata>;

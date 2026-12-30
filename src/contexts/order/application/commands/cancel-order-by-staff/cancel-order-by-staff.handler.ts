@@ -49,6 +49,10 @@ import {
   loadScopedBranchOrderForStaff,
   persistOrderTransition,
 } from '../order-lifecycle.helper.js';
+import {
+  PAYMENT_BRANCH_REJECTION_CONTRACT,
+  type PaymentBranchRejectionContract,
+} from '../../../../payment/contracts/payment-branch-rejection.contract.js';
 import { CancelOrderByStaffCommand } from './cancel-order-by-staff.command.js';
 
 @CommandHandler(CancelOrderByStaffCommand)
@@ -74,6 +78,8 @@ export class CancelOrderByStaffHandler
     private readonly clock: Clock,
     @Inject(LOGGER_PORT)
     private readonly logger: LoggerPort,
+    @Inject(PAYMENT_BRANCH_REJECTION_CONTRACT)
+    private readonly branchRejectionRefundContract: PaymentBranchRejectionContract,
   ) {}
 
   async execute(
@@ -160,6 +166,21 @@ export class CancelOrderByStaffHandler
         }),
       notificationEvent: 'ORDER_CANCELLED',
       cancellationReason: validatedReason,
+      afterUpdateInTransaction: async (latest, tx, ts) => {
+        if (latest.isPaid()) {
+          await this.branchRejectionRefundContract.createRefundRequestForBranchRejection(
+            {
+              organizationId: latest.organizationId,
+              branchId: latest.branchId,
+              orderId: latest.id,
+              rejectedByUserId: actorUserId,
+              reason: validatedReason,
+              occurredAt: ts,
+            },
+            tx,
+          );
+        }
+      },
     });
   }
 }

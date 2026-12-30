@@ -320,6 +320,9 @@ function createHarness(initialOrder: Order) {
       transactionRunner,
       clock,
       logger,
+      {
+        createRefundRequestForBranchRejection: vi.fn().mockResolvedValue(null),
+      },
     ),
   };
 }

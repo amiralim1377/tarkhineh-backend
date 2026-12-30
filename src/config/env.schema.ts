@@ -141,6 +141,53 @@ export const envSchema = z
       .positive()
       .default(900),
 
+    // Payment configuration (OPEN-06: timeout duration configurable at platform level)
+    PAYMENT_DEFAULT_TIMEOUT_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(900),
+    PAYMENT_STALE_ATTEMPT_GRACE_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(120),
+    PAYMENT_RECONCILIATION_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(30_000),
+    PAYMENT_EXPIRATION_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(60_000),
+    PAYMENT_OUTBOX_DISPATCH_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(15_000),
+    PAYMENT_HEALTH_DEGRADED_THRESHOLD: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(2),
+    PAYMENT_HEALTH_UNHEALTHY_THRESHOLD: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(5),
+    PAYMENT_HEALTH_CIRCUIT_OPEN_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(60),
+    PAYMENT_CALLBACK_BASE_URL: optionalPublicUrl,
+    PAYMENT_ENABLE_FAKE_GATEWAY: z.preprocess(
+      emptyToUndefined,
+      z.enum(['true', 'false']).optional(),
+    ),
+
     EMAIL_VERIFICATION_TTL_SECONDS: z.coerce
       .number()
       .int()

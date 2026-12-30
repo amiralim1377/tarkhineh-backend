@@ -7,6 +7,13 @@ enum OrderStatus {
   CANCELLED
 }
 
+enum OrderPaymentStatus {
+  UNPAID
+  PAID
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
 enum OrderFulfillmentType {
   DELIVERY
   PICKUP
@@ -95,6 +102,8 @@ model Order {
   pricingQuoteId             String                          @unique
   isPolicyConfigured         Boolean
   status                     OrderStatus                     @default(PENDING)
+  paymentStatus              OrderPaymentStatus              @default(UNPAID)
+  paidAt                     DateTime?
   fulfillmentType            OrderFulfillmentType
   contactName                String?
   contactPhone               String?

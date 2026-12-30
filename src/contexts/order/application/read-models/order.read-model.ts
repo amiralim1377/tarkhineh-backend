@@ -9,6 +9,7 @@ import type {
   OrderPromotionActivationSource,
   OrderPromotionStackingMode,
 } from '../../domain/types/order-promotion-snapshot.type.js';
+import type { OrderPaymentStatus } from '../../domain/types/order-payment-status.type.js';
 import type { OrderStatus } from '../../domain/types/order-status.type.js';
 
 export interface OrderBranchReadModel {
@@ -140,6 +141,8 @@ export interface OrderDetailReadModel {
   readonly placedByUserId: string;
   readonly sourceCartId: string | null;
   readonly status: OrderStatus;
+  readonly paymentStatus?: OrderPaymentStatus;
+  readonly paidAt?: Date | null;
   readonly fulfillment: OrderFulfillmentReadModel;
   readonly items: readonly OrderItemReadModel[];
   readonly pricing: OrderPricingBreakdownReadModel;
@@ -167,6 +170,8 @@ export interface OrderSummaryReadModel {
   readonly branchNameEn: string | null;
   readonly customerId: string;
   readonly status: OrderStatus;
+  readonly paymentStatus?: OrderPaymentStatus;
+  readonly paidAt?: Date | null;
   readonly fulfillmentType: OrderFulfillmentType;
   readonly itemsCount: number;
   readonly totalQuantity: number;

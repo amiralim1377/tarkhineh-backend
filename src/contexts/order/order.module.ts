@@ -10,6 +10,7 @@ import { IdentityAccessModule } from '../identity-access/identity-access.module.
 import { MenuModule } from '../menu/menu.module.js';
 import { OrganizationManagementModule } from '../organization-management/organization-management.module.js';
 import { OutboundEmailModule } from '../outbound-email/outbound-email.module.js';
+import { PaymentModule } from '../payment/payment.module.js';
 import { PricingModule } from '../pricing/pricing.module.js';
 import { PromotionModule } from '../promotion/promotion.module.js';
 import { CancelOrderByCustomerHandler } from './application/commands/cancel-order-by-customer/cancel-order-by-customer.handler.js';
@@ -65,6 +66,7 @@ import { CustomerOrdersController } from './presentation/http/controllers/custom
     IdentityAccessModule,
     AccessControlModule,
     OutboundEmailModule,
+    PaymentModule,
   ],
   controllers: [CustomerOrdersController, BranchOrdersController],
   providers: [

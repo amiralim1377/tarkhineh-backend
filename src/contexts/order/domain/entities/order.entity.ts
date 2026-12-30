@@ -14,6 +14,10 @@ import {
   type OrderPromotionReservationStatus,
 } from '../types/order-promotion-reservation-status.type.js';
 import {
+  ORDER_PAYMENT_STATUS,
+  type OrderPaymentStatus,
+} from '../types/order-payment-status.type.js';
+import {
   ORDER_STATUS,
   type OrderStatus,
 } from '../types/order-status.type.js';
@@ -55,6 +59,8 @@ export interface ReconstituteOrderInput {
   readonly placedByUserId: string;
   readonly sourceCartId: string | null;
   readonly status: OrderStatus;
+  readonly paymentStatus?: OrderPaymentStatus;
+  readonly paidAt?: Date | null;
   readonly fulfillment: OrderFulfillmentDetails;
   readonly items: readonly OrderItem[];
   readonly pricingSnapshot: OrderPricingBreakdown;
@@ -91,6 +97,8 @@ export class Order extends Entity<UniqueId> {
   private readonly _placedByUserId: string;
   private readonly _sourceCartId: string | null;
   private _status: OrderStatus;
+  private readonly _paymentStatus: OrderPaymentStatus;
+  private readonly _paidAt: Date | null;
   private readonly _fulfillment: OrderFulfillmentDetails;
   private readonly _items: readonly OrderItem[];
   private readonly _pricingSnapshot: OrderPricingBreakdown;
@@ -121,6 +129,8 @@ export class Order extends Entity<UniqueId> {
     this._placedByUserId = props.placedByUserId;
     this._sourceCartId = props.sourceCartId;
     this._status = props.status;
+    this._paymentStatus = props.paymentStatus ?? ORDER_PAYMENT_STATUS.UNPAID;
+    this._paidAt = props.paidAt ?? null;
     this._fulfillment = props.fulfillment;
     this._items = props.items;
     this._pricingSnapshot = props.pricingSnapshot;
@@ -571,6 +581,21 @@ export class Order extends Entity<UniqueId> {
     return this._status;
   }
 
+  get paymentStatus(): OrderPaymentStatus {
+    return this._paymentStatus;
+  }
+
+  get paidAt(): Date | null {
+    return this._paidAt ? new Date(this._paidAt.getTime()) : null;
+  }
+
+  isPaid(): boolean {
+    return (
+      this._paymentStatus === ORDER_PAYMENT_STATUS.PAID ||
+      this._paymentStatus === ORDER_PAYMENT_STATUS.PARTIALLY_REFUNDED
+    );
+  }
+
   get fulfillment(): OrderFulfillmentDetails {
     return this._fulfillment;
   }
@@ -873,6 +898,8 @@ export class Order extends Entity<UniqueId> {
       placedByUserId,
       sourceCartId,
       status: input.status,
+      paymentStatus: input.paymentStatus ?? ORDER_PAYMENT_STATUS.UNPAID,
+      paidAt: input.paidAt ?? null,
       fulfillment: input.fulfillment,
       items: normalizedItems,
       pricingSnapshot: input.pricingSnapshot,
