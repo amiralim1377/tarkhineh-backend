@@ -902,7 +902,7 @@ The agent must not silently decide these:
 2. **Merchant-account legal scope:** Confirm whether the Organization's central account may process payments for every relevant Branch under the provider contract.
 3. **Order denomination:** Confirm the Order/Price Quote contract uses integer Toman and document provider-specific unit conversion/rounding.
 4. **Wallet contract and saga:** Inspect the Wallet context/API and confirm reservation, capture, release, idempotency and compensation behavior. Payment must not implement against guessed Wallet APIs.
-5. **Order lifecycle:** Confirm exact payable Order state(s) and post-full-settlement transition.
+5. **Order lifecycle:** Confirm exact payable Order state(s), post-full-settlement transition, and what Order does if a Branch rejects an already-paid Order. Do not invent automatic refund behavior; the accepted Organization-manager refund approval still applies.
 6. **Global deadline:** Confirm the global timeout duration and whether changes affect already-created Payment records.
 7. **Wallet/Gateway refunds:** Decide how full/partial refunds are allocated back to the original Wallet and online sources. Organization-manager approval is already accepted.
 8. **Customer choice:** Confirm whether the customer can choose from all eligible gateways or only among a configured subset.
