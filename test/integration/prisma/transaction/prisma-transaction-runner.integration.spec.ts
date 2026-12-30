@@ -23,6 +23,10 @@ function createTestDatabaseUrl(): string {
   const url = new URL(configuredUrl);
   const databaseName = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
 
+  if (databaseName === 'tarkhineh_test') {
+    return url.toString();
+  }
+
   if (databaseName !== 'tarkhineh_db') {
     throw new Error(
       'Refusing to run TransactionRunner integration tests from an unexpected database URL',
@@ -231,4 +235,96 @@ describe('PrismaTransactionRunner Integration', () => {
 
     expect(persistedUser).toBeNull();
   }, 10_000);
+
+  // ----------------------------------------------------------
+  // REAL POSTGRESQL RAW SQL 40P01 DEADLOCK RETRY
+  // ----------------------------------------------------------
+
+  it('retries and recovers from a real PostgreSQL SQLSTATE 40P01 deadlock raised on $queryRaw SELECT ... FOR UPDATE', async () => {
+    const emailA = createTestEmail();
+    const emailB = createTestEmail();
+
+    const userA = await prisma.user.create({
+      data: {
+        email: emailA,
+        displayName: 'Deadlock User A',
+        status: 'ACTIVE',
+      },
+    });
+    const userB = await prisma.user.create({
+      data: {
+        email: emailB,
+        displayName: 'Deadlock User B',
+        status: 'ACTIVE',
+      },
+    });
+
+    let bothLockedFirstRow!: () => void;
+    const waitBothFirstLocked = new Promise<void>((resolve) => {
+      bothLockedFirstRow = resolve;
+    });
+    let firstLockCount = 0;
+    let attemptCountA = 0;
+    let attemptCountB = 0;
+
+    const retryOpts = {
+      retry: {
+        maxAttempts: 4,
+        initialDelayMs: 10,
+        maxDelayMs: 80,
+      },
+    } as const;
+
+    const runSession = (firstId: string, secondId: string, isA: boolean) =>
+      transactionRunner.execute(async (context) => {
+        const tx = getTransactionClient(context);
+        if (isA) {
+          attemptCountA += 1;
+        } else {
+          attemptCountB += 1;
+        }
+
+        // Only synchronize on the very first attempt of each worker to create an AB-BA raw FOR UPDATE cycle.
+        const isFirstTry = (isA ? attemptCountA : attemptCountB) === 1;
+        await tx.$queryRaw`
+          SELECT "id" FROM "User" WHERE "id" = ${firstId} FOR UPDATE
+        `;
+
+        if (isFirstTry) {
+          firstLockCount += 1;
+          if (firstLockCount === 2) {
+            bothLockedFirstRow();
+          } else {
+            await waitBothFirstLocked;
+          }
+        }
+
+        // Opposite lock acquisition triggers real PG SQLSTATE 40P01 -> P2010 TransactionWriteConflict!
+        await tx.$queryRaw`
+          SELECT "id" FROM "User" WHERE "id" = ${secondId} FOR UPDATE
+        `;
+        await tx.user.update({
+          where: { id: firstId },
+          data: {
+            displayName: isA ? 'Updated A' : 'Updated B',
+          },
+        });
+        return firstId;
+      }, retryOpts);
+
+    const [resA, resB] = await Promise.all([
+      runSession(userA.id, userB.id, true),
+      runSession(userB.id, userA.id, false),
+    ]);
+
+    expect(resA).toBe(userA.id);
+    expect(resB).toBe(userB.id);
+    // At least one session encountered 40P01 on attempt 1 and succeeded via PrismaTransactionRunner retry!
+    expect(attemptCountA + attemptCountB).toBeGreaterThanOrEqual(3);
+
+    const finalA = await prisma.user.findUnique({ where: { id: userA.id } });
+    const finalB = await prisma.user.findUnique({ where: { id: userB.id } });
+    expect(finalA?.displayName).toBe('Updated A');
+    expect(finalB?.displayName).toBe('Updated B');
+  }, 15_000);
 });

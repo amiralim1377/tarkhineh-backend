@@ -44,21 +44,26 @@ export class PaymentOutboxDispatcherService {
     for (const event of claimed) {
       const eventNow = this.clock.now();
       try {
-        // Durable outbox publication hook (structured log + future broker/subscriber sink).
-        // Strongly consistent Order.paymentStatus updates already occurred atomically
-        // via ORDER_PAYMENT_CONTRACT in the originating transaction.
-        this.logger.info('Payment integration event dispatched', {
-          event: 'payment.outbox_event_dispatched',
-          outboxEventId: event.id,
-          eventType: event.eventType,
-          schemaVersion: event.schemaVersion,
-          organizationId: event.organizationId,
-          branchId: event.branchId,
-          orderId: event.orderId,
-          paymentId: event.paymentId,
-          aggregateType: event.aggregateType,
-          aggregateId: event.aggregateId,
-        });
+        // V1 local outbox sink: logs structured domain events durably and marks
+        // them dispatched locally. No external message broker or remote bus is
+        // integrated yet; strongly consistent cross-context Order updates occur
+        // atomically inside the originating database transaction via contracts.
+        this.logger.info(
+          'Payment integration event acknowledged by local V1 outbox log sink',
+          {
+            event: 'payment.outbox_event_dispatched',
+            sinkType: 'LOCAL_LOG_V1',
+            outboxEventId: event.id,
+            eventType: event.eventType,
+            schemaVersion: event.schemaVersion,
+            organizationId: event.organizationId,
+            branchId: event.branchId,
+            orderId: event.orderId,
+            paymentId: event.paymentId,
+            aggregateType: event.aggregateType,
+            aggregateId: event.aggregateId,
+          },
+        );
 
         await this.outboxRepository.markPublished(
           event.id,

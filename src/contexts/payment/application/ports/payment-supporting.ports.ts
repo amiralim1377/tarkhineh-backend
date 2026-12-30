@@ -4,7 +4,12 @@ import type { PaymentDomainEvent } from '../../domain/events/payment-domain-even
 import type {
   GatewayHealthStatus,
   MerchantAccountEnvironment,
+  PaymentActorType,
+  PaymentCallbackInboxStatus,
+  PaymentCurrency,
+  PaymentSettlementRecoveryStatus,
 } from '../../domain/types/payment.types.js';
+import type { PaymentInitiationOperation } from '../../domain/entities/payment-initiation-operation.entity.js';
 
 export const GATEWAY_HEALTH_REPOSITORY_PORT = Symbol(
   'GATEWAY_HEALTH_REPOSITORY_PORT',
@@ -14,6 +19,12 @@ export const PAYMENT_CALLBACK_INBOX_REPOSITORY_PORT = Symbol(
 );
 export const PAYMENT_OUTBOX_REPOSITORY_PORT = Symbol(
   'PAYMENT_OUTBOX_REPOSITORY_PORT',
+);
+export const PAYMENT_INITIATION_OPERATION_REPOSITORY_PORT = Symbol(
+  'PAYMENT_INITIATION_OPERATION_REPOSITORY_PORT',
+);
+export const PAYMENT_SETTLEMENT_RECOVERY_REPOSITORY_PORT = Symbol(
+  'PAYMENT_SETTLEMENT_RECOVERY_REPOSITORY_PORT',
 );
 export const PAYMENT_CONFIG_PORT = Symbol('PAYMENT_CONFIG_PORT');
 export const PAYMENT_AUTHORIZATION_PORT = Symbol('PAYMENT_AUTHORIZATION_PORT');
@@ -49,6 +60,138 @@ export interface GatewayHealthRepository {
   }): Promise<void>;
 }
 
+export class DuplicateInitiationOperationError extends Error {
+  constructor(
+    readonly organizationId: string,
+    readonly idempotencyKey: string,
+  ) {
+    super(
+      `Initiation operation with idempotency key "${idempotencyKey}" already exists in organization "${organizationId}".`,
+    );
+    this.name = DuplicateInitiationOperationError.name;
+  }
+}
+
+export class InitiationOperationConcurrencyConflictError extends Error {
+  constructor(readonly initiationId: string) {
+    super(
+      `PaymentInitiationOperation "${initiationId}" was modified concurrently.`,
+    );
+    this.name = InitiationOperationConcurrencyConflictError.name;
+  }
+}
+
+export interface PaymentInitiationOperationRepository {
+  findByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+    transactionContext?: TransactionContext,
+  ): Promise<PaymentInitiationOperation | null>;
+
+  findByIdempotencyKeyForUpdate(
+    organizationId: string,
+    idempotencyKey: string,
+    transactionContext: TransactionContext,
+  ): Promise<PaymentInitiationOperation | null>;
+
+  findByIdForUpdate(
+    id: string,
+    transactionContext: TransactionContext,
+  ): Promise<PaymentInitiationOperation | null>;
+
+  findByAttemptId(
+    attemptId: string,
+    transactionContext?: TransactionContext,
+  ): Promise<PaymentInitiationOperation | null>;
+
+  findStaleInProgressIds(
+    staleBefore: Date,
+    limit: number,
+  ): Promise<readonly string[]>;
+
+  save(
+    operation: PaymentInitiationOperation,
+    transactionContext?: TransactionContext,
+  ): Promise<void>;
+
+  update(
+    operation: PaymentInitiationOperation,
+    expectedVersion: number,
+    transactionContext?: TransactionContext,
+  ): Promise<void>;
+}
+
+export interface PaymentSettlementRecoveryRecord {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly attemptId: string;
+  readonly orderId: string;
+  readonly provider: string;
+  readonly merchantAccountId: string;
+  readonly providerTransactionId: string;
+  readonly providerReference: string | null;
+  readonly verifiedAmountInToman: number;
+  readonly verifiedCurrency: PaymentCurrency;
+  readonly verifiedAt: Date;
+  readonly actorType: PaymentActorType;
+  readonly actorUserId: string | null;
+  readonly status: PaymentSettlementRecoveryStatus;
+  readonly attempts: number;
+  readonly nextRetryAt: Date;
+  readonly failureCode: string | null;
+  readonly failureMessage: string | null;
+  readonly appliedAt: Date | null;
+}
+
+export interface PaymentSettlementRecoveryRepository {
+  recordPending(
+    input: {
+      readonly paymentId: string;
+      readonly attemptId: string;
+      readonly orderId: string;
+      readonly provider: string;
+      readonly merchantAccountId: string;
+      readonly providerTransactionId: string;
+      readonly providerReference: string | null;
+      readonly verifiedAmountInToman: number;
+      readonly verifiedCurrency: PaymentCurrency;
+      readonly verifiedAt: Date;
+      readonly actorType: PaymentActorType;
+      readonly actorUserId: string | null;
+      readonly failureCode?: string | null;
+      readonly failureMessage?: string | null;
+      readonly nextRetryAt: Date;
+      readonly now: Date;
+    },
+    transactionContext?: TransactionContext,
+  ): Promise<void>;
+
+  findDuePending(
+    now: Date,
+    limit: number,
+  ): Promise<readonly PaymentSettlementRecoveryRecord[]>;
+
+  findByAttemptId(
+    attemptId: string,
+    transactionContext?: TransactionContext,
+  ): Promise<PaymentSettlementRecoveryRecord | null>;
+
+  markApplied(
+    attemptId: string,
+    appliedAt: Date,
+    transactionContext?: TransactionContext,
+  ): Promise<void>;
+
+  markFailedRetry(input: {
+    readonly attemptId: string;
+    readonly failureCode: string;
+    readonly failureMessage?: string | null;
+    readonly nextRetryAt: Date;
+    readonly maxAttempts: number;
+    readonly now: Date;
+  }): Promise<void>;
+}
+
 export interface PaymentCallbackInboxRepository {
   tryRecord(input: {
     readonly provider: string;
@@ -58,7 +201,32 @@ export interface PaymentCallbackInboxRepository {
     readonly eventKind: 'CALLBACK' | 'WEBHOOK';
     readonly sanitizedSummary?: string | null;
     readonly now: Date;
-  }): Promise<{ readonly isDuplicate: boolean }>;
+  }): Promise<{
+    readonly id: string;
+    readonly isDuplicate: boolean;
+    readonly status: PaymentCallbackInboxStatus;
+  }>;
+
+  markProcessed(
+    input: {
+      readonly provider: string;
+      readonly merchantAccountId: string;
+      readonly deduplicationKey: string;
+      readonly processedAt: Date;
+    },
+    transactionContext?: TransactionContext,
+  ): Promise<void>;
+
+  markRetryableFailure(
+    input: {
+      readonly provider: string;
+      readonly merchantAccountId: string;
+      readonly deduplicationKey: string;
+      readonly errorCode: string;
+      readonly now: Date;
+    },
+    transactionContext?: TransactionContext,
+  ): Promise<void>;
 }
 
 export interface ClaimedOutboxEvent {
@@ -104,6 +272,8 @@ export interface PaymentOutboxRepository {
 export interface PaymentRuntimeConfig {
   readonly defaultTimeoutSeconds: number;
   readonly staleAttemptGraceSeconds: number;
+  readonly initiationLeaseSeconds: number;
+  readonly initiationReplayWindowSeconds: number;
   readonly callbackBaseUrl: string | null;
   readonly activeEnvironment: MerchantAccountEnvironment;
   readonly reconciliationIntervalMs: number;
@@ -168,13 +338,20 @@ export interface PaymentOrganizationBranchPort {
   findBranchesByOrganizationAndIds(
     organizationId: string,
     branchIds: readonly string[],
-  ): Promise<readonly { readonly id: string; readonly organizationId: string }[]>;
+  ): Promise<
+    readonly { readonly id: string; readonly organizationId: string }[]
+  >;
 }
 
 export interface PaymentOrderPort {
   findOrderPaymentSnapshot(
     orderId: string,
     transactionContext?: TransactionContext,
+  ): Promise<OrderPaymentSnapshot | null>;
+
+  findOrderPaymentSnapshotForUpdate(
+    orderId: string,
+    transactionContext: TransactionContext,
   ): Promise<OrderPaymentSnapshot | null>;
 
   recordOrderPaid(

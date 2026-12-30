@@ -5,22 +5,39 @@ import type {
   AvailableGatewaysReadModel,
   MerchantAccountReadModel,
   PaymentAttemptReadModel,
+  PaymentInitiationReplayMetadataReadModel,
   PaymentReadModel,
   PaymentRoutingPolicyReadModel,
   RefundReadModel,
 } from '../../../application/read-models/payment.read-models.js';
 
+export class PaymentInitiationMetadataResponseDto {
+  @ApiProperty() initiationId!: string;
+  @ApiProperty() status!: string;
+  @ApiPropertyOptional({ nullable: true }) finalAttemptId!: string | null;
+  @ApiProperty() replay!: boolean;
+
+  static from(
+    m: PaymentInitiationReplayMetadataReadModel,
+  ): PaymentInitiationMetadataResponseDto {
+    return Object.assign(new PaymentInitiationMetadataResponseDto(), m);
+  }
+}
+
 export class PaymentAttemptResponseDto {
   @ApiProperty() id!: string;
   @ApiProperty() paymentId!: string;
+  @ApiPropertyOptional({ nullable: true }) initiationId!: string | null;
   @ApiProperty() merchantAccountId!: string;
   @ApiProperty() provider!: string;
   @ApiProperty() attemptNumber!: number;
   @ApiProperty() status!: string;
   @ApiProperty() amountInToman!: number;
+  @ApiProperty() refundedExcessAmountInToman!: number;
   @ApiProperty() currency!: string;
   @ApiProperty() routingDecisionMode!: string;
-  @ApiPropertyOptional({ nullable: true }) providerTransactionId!: string | null;
+  @ApiPropertyOptional({ nullable: true }) providerTransactionId!:
+    string | null;
   @ApiPropertyOptional({ nullable: true }) providerReference!: string | null;
   @ApiPropertyOptional({ nullable: true }) redirectUrl!: string | null;
   @ApiPropertyOptional({ nullable: true }) initiatedAt!: Date | null;
@@ -57,6 +74,11 @@ export class PaymentResponseDto {
   @ApiPropertyOptional({ nullable: true }) succeededAt!: Date | null;
   @ApiPropertyOptional({ nullable: true }) succeededAttemptId!: string | null;
   @ApiProperty() lateSettlement!: boolean;
+  @ApiPropertyOptional({
+    type: PaymentInitiationMetadataResponseDto,
+    nullable: true,
+  })
+  initiation?: PaymentInitiationMetadataResponseDto | null;
   @ApiProperty({ type: [PaymentAttemptResponseDto] })
   attempts!: PaymentAttemptResponseDto[];
   @ApiProperty() version!: number;
@@ -66,6 +88,11 @@ export class PaymentResponseDto {
   static from(m: PaymentReadModel): PaymentResponseDto {
     return Object.assign(new PaymentResponseDto(), {
       ...m,
+      ...(m.initiation
+        ? {
+            initiation: PaymentInitiationMetadataResponseDto.from(m.initiation),
+          }
+        : {}),
       attempts: m.attempts.map((a) => PaymentAttemptResponseDto.from(a)),
     });
   }
@@ -169,7 +196,8 @@ export class RefundResponseDto {
   @ApiProperty() provider!: string;
   @ApiProperty() merchantAccountId!: string;
   @ApiProperty() providerTransactionId!: string;
-  @ApiPropertyOptional({ nullable: true }) providerRefundReference!: string | null;
+  @ApiPropertyOptional({ nullable: true }) providerRefundReference!:
+    string | null;
   @ApiProperty() sourceType!: string;
   @ApiPropertyOptional({ nullable: true }) sourceReferenceId!: string | null;
   @ApiProperty() amountInToman!: number;
@@ -185,7 +213,8 @@ export class RefundResponseDto {
   @ApiPropertyOptional({ nullable: true }) rejectionReason!: string | null;
   @ApiPropertyOptional({ nullable: true }) manualReference!: string | null;
   @ApiPropertyOptional({ nullable: true }) manualResolutionNote!: string | null;
-  @ApiPropertyOptional({ nullable: true }) manualResolvedByUserId!: string | null;
+  @ApiPropertyOptional({ nullable: true }) manualResolvedByUserId!:
+    string | null;
   @ApiProperty() executionAttempts!: number;
   @ApiProperty() reconcileAttempts!: number;
   @ApiPropertyOptional({ nullable: true }) failureCode!: string | null;

@@ -152,6 +152,16 @@ export const envSchema = z
       .int()
       .positive()
       .default(120),
+    PAYMENT_INITIATION_LEASE_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(120),
+    PAYMENT_INITIATION_REPLAY_WINDOW_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(7_776_000),
     PAYMENT_RECONCILIATION_INTERVAL_MS: z.coerce
       .number()
       .int()

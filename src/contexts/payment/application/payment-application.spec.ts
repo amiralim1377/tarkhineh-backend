@@ -24,6 +24,8 @@ import {
   PaymentCallbackInvalidError,
   PaymentGatewayNotRegisteredError,
   PaymentIdempotencyConflictError,
+  PaymentInitiationInProgressError,
+  PaymentOrderNotEligibleError,
   PaymentReconciliationRequiredError,
 } from './errors/payment-application.errors.js';
 import { PaymentRoutingService } from './services/payment-routing.service.js';
@@ -32,10 +34,15 @@ import { PaymentRefundExecutionService } from './services/payment-refund-executi
 import { MerchantAccount } from '../domain/entities/merchant-account.entity.js';
 import { PaymentRoutingPolicy } from '../domain/entities/payment-routing-policy.entity.js';
 import type { Payment } from '../domain/entities/payment.entity.js';
+import type { PaymentInitiationOperation } from '../domain/entities/payment-initiation-operation.entity.js';
 import type { Refund } from '../domain/entities/refund.entity.js';
 import {
   MERCHANT_ACCOUNT_ENVIRONMENT,
+  PAYMENT_CALLBACK_INBOX_STATUS,
+  PAYMENT_INITIATION_STATUS,
+  PAYMENT_SETTLEMENT_RECOVERY_STATUS,
   PAYMENT_STATUS,
+  REFUND_SOURCE_TYPE,
   REFUND_STATUS,
   ROUTING_SELECTION_MODE,
 } from '../domain/types/payment.types.js';
@@ -66,9 +73,14 @@ const logger = {
 const tokenFactory = {
   create: vi.fn().mockImplementation(() => ({
     rawToken: 'raw-cb-token',
-    tokenHash: 'e9081b74d9d50e0e0d4131c6c67db8bc0116c2c38f8cc6e7c6a9e771dc44601b',
+    tokenHash:
+      'e9081b74d9d50e0e0d4131c6c67db8bc0116c2c38f8cc6e7c6a9e771dc44601b',
   })),
-  hash: vi.fn().mockReturnValue('e9081b74d9d50e0e0d4131c6c67db8bc0116c2c38f8cc6e7c6a9e771dc44601b'),
+  hash: vi
+    .fn()
+    .mockReturnValue(
+      'e9081b74d9d50e0e0d4131c6c67db8bc0116c2c38f8cc6e7c6a9e771dc44601b',
+    ),
 };
 
 describe('EnvPaymentSecretResolver & GatewayRegistry', () => {
@@ -121,10 +133,31 @@ describe('Payment Application Workflows (Unit)', () => {
   function setupHarness() {
     const payments = new Map<string, Payment>();
     const refunds = new Map<string, Refund>();
-    const inboxKeys = new Set<string>();
+    const initiationOps = new Map<string, PaymentInitiationOperation>();
+    const recoveries = new Map<string, Record<string, unknown>>();
+    const inboxRecords = new Map<
+      string,
+      { id: string; status: string; attemptCount: number }
+    >();
     const outboxEvents: unknown[] = [];
     const orderPaidCalls: unknown[] = [];
     const orderRefundCalls: unknown[] = [];
+    const orderPaidThrowOnce = { value: false };
+    const preHttpIneligibleOnCall = { triggerOnSnapshotCall: 0 };
+    let snapshotCallCount = 0;
+    const mutableOrderState = {
+      orderStatus: 'PENDING' as
+        'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED',
+      paymentStatus: 'UNPAID' as
+        'UNPAID' | 'PAID' | 'REFUNDED' | 'PARTIALLY_REFUNDED',
+      cancellationCategory: null as
+        | 'BRANCH_REJECTED'
+        | 'CUSTOMER_REQUESTED'
+        | 'OPERATIONAL_FAILURE'
+        | 'SYSTEM_EXPIRED'
+        | null,
+      paymentEligible: true,
+    };
 
     const acc1 = MerchantAccount.create({
       id: new UniqueId('acct-1'),
@@ -183,6 +216,8 @@ describe('Payment Application Workflows (Unit)', () => {
       getConfig: () => ({
         defaultTimeoutSeconds: 900,
         staleAttemptGraceSeconds: 120,
+        initiationLeaseSeconds: 60,
+        initiationReplayWindowSeconds: 86_400,
         callbackBaseUrl: 'http://localhost:3000',
         activeEnvironment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
         reconciliationIntervalMs: 30_000,
@@ -200,6 +235,8 @@ describe('Payment Application Workflows (Unit)', () => {
       findById: async (id: string) => payments.get(id) ?? null,
       findByIdForUpdate: async (id: string) => payments.get(id) ?? null,
       findByOrderId: async (orderId: string) =>
+        [...payments.values()].find((p) => p.orderId === orderId) ?? null,
+      findByOrderIdForUpdate: async (orderId: string) =>
         [...payments.values()].find((p) => p.orderId === orderId) ?? null,
       findActiveByOrderId: async (orderId: string) =>
         [...payments.values()].find(
@@ -222,12 +259,15 @@ describe('Payment Application Workflows (Unit)', () => {
       findByProviderTransaction: async () => null,
       findByIdempotencyKey: async (orgId: string, key: string) =>
         [...payments.values()].find(
-          (p) => p.organizationId === orgId && p.idempotencyKey.value === key,
+          (p) => p.organizationId === orgId && p.idempotencyKey?.value === key,
         ) ?? null,
       findUnknownAttemptCandidates: async () => [],
       findStaleInFlightAttemptCandidates: async () => [],
       findExpiredPendingPaymentIds: async () => [],
-      listPage: async () => ({ items: [...payments.values()], totalItems: payments.size }),
+      listPage: async () => ({
+        items: [...payments.values()],
+        totalItems: payments.size,
+      }),
       save: async (p: Payment) => {
         payments.set(p.id, p);
       },
@@ -243,15 +283,52 @@ describe('Payment Application Workflows (Unit)', () => {
         [...refunds.values()].find(
           (r) => r.organizationId === orgId && r.idempotencyKey.value === key,
         ) ?? null,
-      findBySource: async () => null,
+      findBySource: async (
+        paymentId: string,
+        sourceType: string,
+        sourceReferenceId: string,
+      ) =>
+        [...refunds.values()].find(
+          (r) =>
+            r.paymentId === paymentId &&
+            r.sourceType === sourceType &&
+            r.sourceReferenceId === sourceReferenceId,
+        ) ?? null,
       findByPaymentId: async (paymentId: string) =>
         [...refunds.values()].filter((r) => r.paymentId === paymentId),
-      sumCapacityReservingAmountForPayment: async (paymentId: string) =>
+      sumCapacityReservingAmountForPayment: async (
+        paymentId: string,
+        _tx?: unknown,
+        excludeId?: string,
+      ) =>
         [...refunds.values()]
-          .filter((r) => r.paymentId === paymentId && r.reservesCapacity())
+          .filter(
+            (r) =>
+              r.paymentId === paymentId &&
+              r.id !== excludeId &&
+              r.sourceType !== REFUND_SOURCE_TYPE.EXCESS_PAYMENT &&
+              r.reservesCapacity(),
+          )
+          .reduce((acc, r) => acc + r.amount.toBigInt(), 0n),
+      sumCapacityReservingAmountForAttempt: async (
+        attemptId: string,
+        _tx?: unknown,
+        excludeId?: string,
+      ) =>
+        [...refunds.values()]
+          .filter(
+            (r) =>
+              r.paymentAttemptId === attemptId &&
+              r.id !== excludeId &&
+              r.sourceType === REFUND_SOURCE_TYPE.EXCESS_PAYMENT &&
+              r.reservesCapacity(),
+          )
           .reduce((acc, r) => acc + r.amount.toBigInt(), 0n),
       findUnknownRefundIdsDueForReconciliation: async () => [],
-      listPage: async () => ({ items: [...refunds.values()], totalItems: refunds.size }),
+      listPage: async () => ({
+        items: [...refunds.values()],
+        totalItems: refunds.size,
+      }),
       save: async (r: Refund) => {
         refunds.set(r.id, r);
       },
@@ -260,11 +337,60 @@ describe('Payment Application Workflows (Unit)', () => {
       },
     };
 
+    const initiationOpRepo = {
+      findByIdempotencyKey: async (orgId: string, key: string) =>
+        [...initiationOps.values()].find(
+          (o) => o.organizationId === orgId && o.idempotencyKey.value === key,
+        ) ?? null,
+      findByIdempotencyKeyForUpdate: async (orgId: string, key: string) =>
+        [...initiationOps.values()].find(
+          (o) => o.organizationId === orgId && o.idempotencyKey.value === key,
+        ) ?? null,
+      findByIdForUpdate: async (id: string) => initiationOps.get(id) ?? null,
+      findByAttemptId: async (attemptId: string) =>
+        [...initiationOps.values()].find(
+          (o) => o.finalAttemptId === attemptId,
+        ) ?? null,
+      findStaleInProgressIds: async () => [],
+      save: async (op: PaymentInitiationOperation) => {
+        initiationOps.set(op.id, op);
+      },
+      update: async (op: PaymentInitiationOperation) => {
+        initiationOps.set(op.id, op);
+      },
+    };
+
+    const settlementRecoveryRepo = {
+      recordPending: async (input: Record<string, unknown>) => {
+        recoveries.set(input.attemptId as string, {
+          ...input,
+          status: PAYMENT_SETTLEMENT_RECOVERY_STATUS.PENDING_APPLY,
+          attempts: 1,
+        });
+      },
+      findDuePending: async () => [],
+      findByAttemptId: async (attemptId: string) =>
+        (recoveries.get(attemptId) as never) ?? null,
+      markApplied: async (attemptId: string, appliedAt: Date) => {
+        const cur = recoveries.get(attemptId);
+        if (cur) {
+          recoveries.set(attemptId, {
+            ...cur,
+            status: PAYMENT_SETTLEMENT_RECOVERY_STATUS.APPLIED,
+            appliedAt,
+          });
+        }
+      },
+      markFailedRetry: async () => {},
+    };
+
     const accountRepo = {
-      findById: async (id: string) => [acc1, acc2].find((a) => a.id === id) ?? null,
+      findById: async (id: string) =>
+        [acc1, acc2].find((a) => a.id === id) ?? null,
       findByIds: async (_orgId: string, ids: readonly string[]) =>
         [acc1, acc2].filter((a) => ids.includes(a.id)),
       findByOrganization: async () => [acc1, acc2],
+      hasTransactions: async () => false,
       save: async () => {},
       update: async () => {},
     };
@@ -288,30 +414,80 @@ describe('Payment Application Workflows (Unit)', () => {
     };
     const inboxRepo = {
       tryRecord: async (input: { deduplicationKey: string }) => {
-        if (inboxKeys.has(input.deduplicationKey)) {
-          return { isDuplicate: true };
+        const existing = inboxRecords.get(input.deduplicationKey);
+        if (existing) {
+          existing.attemptCount += 1;
+          return {
+            id: existing.id,
+            isDuplicate: true,
+            status: existing.status,
+          };
         }
-        inboxKeys.add(input.deduplicationKey);
-        return { isDuplicate: false };
+        const rec = {
+          id: `inbox-${inboxRecords.size + 1}`,
+          status: PAYMENT_CALLBACK_INBOX_STATUS.RECEIVED,
+          attemptCount: 1,
+        };
+        inboxRecords.set(input.deduplicationKey, rec);
+        return {
+          id: rec.id,
+          isDuplicate: false,
+          status: rec.status,
+        };
+      },
+      markProcessed: async (input: { deduplicationKey: string }) => {
+        const existing = inboxRecords.get(input.deduplicationKey);
+        if (existing) {
+          existing.status = PAYMENT_CALLBACK_INBOX_STATUS.PROCESSED;
+        }
+      },
+      markRetryableFailure: async (input: { deduplicationKey: string }) => {
+        const existing = inboxRecords.get(input.deduplicationKey);
+        if (
+          existing &&
+          existing.status !== PAYMENT_CALLBACK_INBOX_STATUS.PROCESSED
+        ) {
+          existing.status = PAYMENT_CALLBACK_INBOX_STATUS.FAILED_RETRYABLE;
+        }
       },
     };
+    const makeOrderSnapshot = (orderId: string) => ({
+      orderId,
+      orderNumber: 'ORD-1',
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      customerId: 'cust-1',
+      pricingQuoteId: 'quote-1',
+      orderStatus: mutableOrderState.orderStatus,
+      paymentStatus: mutableOrderState.paymentStatus,
+      cancellationCategory: mutableOrderState.cancellationCategory,
+      orderPayableAmountInToman: 300_000,
+      gatewayFeeAmountInToman: 0,
+      payableAmountInToman: 300_000,
+      currency: 'TOMAN' as const,
+      paymentEligible: mutableOrderState.paymentEligible,
+      orderVersion: 1,
+    });
     const orderPort = {
-      findOrderPaymentSnapshot: async (orderId: string) => ({
-        orderId,
-        orderNumber: 'ORD-1',
-        organizationId: 'org-1',
-        branchId: 'branch-1',
-        customerId: 'cust-1',
-        pricingQuoteId: 'quote-1',
-        orderStatus: 'PENDING' as const,
-        paymentStatus: 'UNPAID' as const,
-        orderPayableAmountInToman: 300_000,
-        gatewayFeeAmountInToman: 0,
-        payableAmountInToman: 300_000,
-        currency: 'TOMAN' as const,
-        paymentEligible: true,
-        orderVersion: 1,
-      }),
+      findOrderPaymentSnapshot: async (orderId: string) => {
+        snapshotCallCount += 1;
+        if (
+          preHttpIneligibleOnCall.triggerOnSnapshotCall > 0 &&
+          snapshotCallCount === preHttpIneligibleOnCall.triggerOnSnapshotCall
+        ) {
+          mutableOrderState.orderStatus = 'CANCELLED';
+          mutableOrderState.cancellationCategory = 'CUSTOMER_REQUESTED';
+          mutableOrderState.paymentEligible = false;
+        }
+        return makeOrderSnapshot(orderId);
+      },
+      findOrderPaymentSnapshotForUpdate: async (orderId: string) => {
+        if (orderPaidThrowOnce.value) {
+          orderPaidThrowOnce.value = false;
+          throw new Error('TRANSIENT_DB_FAILURE');
+        }
+        return makeOrderSnapshot(orderId);
+      },
       recordOrderPaid: async (input: unknown) => {
         orderPaidCalls.push(input);
       },
@@ -338,11 +514,15 @@ describe('Payment Application Workflows (Unit)', () => {
       clock,
     );
     const settlementService = new PaymentSettlementService(
-      paymentRepo,
-      accountRepo,
-      healthRepo,
-      outboxRepo,
-      orderPort,
+      paymentRepo as never,
+      refundRepo as never,
+      accountRepo as never,
+      healthRepo as never,
+      outboxRepo as never,
+      inboxRepo as never,
+      initiationOpRepo as never,
+      settlementRecoveryRepo as never,
+      orderPort as never,
       registry,
       secretResolver,
       configPort,
@@ -351,11 +531,11 @@ describe('Payment Application Workflows (Unit)', () => {
       logger,
     );
     const refundExecService = new PaymentRefundExecutionService(
-      refundRepo,
-      paymentRepo,
-      accountRepo,
-      outboxRepo,
-      orderPort,
+      refundRepo as never,
+      paymentRepo as never,
+      accountRepo as never,
+      outboxRepo as never,
+      orderPort as never,
       registry,
       secretResolver,
       txRunner,
@@ -366,15 +546,23 @@ describe('Payment Application Workflows (Unit)', () => {
     return {
       fakeGateway,
       authPort,
+      mutableOrderState,
+      orderPaidThrowOnce,
+      preHttpIneligibleOnCall,
+      initiationOps,
+      recoveries,
+      refunds,
       outboxEvents,
       orderPaidCalls,
       orderRefundCalls,
       initiateHandler: new InitiatePaymentHandler(
-        paymentRepo,
-        orderPort,
-        outboxRepo,
+        paymentRepo as never,
+        orderPort as never,
+        outboxRepo as never,
         registry,
         secretResolver,
+        initiationOpRepo as never,
+        settlementRecoveryRepo as never,
         configPort,
         tokenFactory,
         txRunner,
@@ -384,11 +572,12 @@ describe('Payment Application Workflows (Unit)', () => {
         settlementService,
       ),
       callbackHandler: new ProcessPaymentCallbackHandler(
-        paymentRepo,
-        accountRepo,
-        inboxRepo,
+        paymentRepo as never,
+        accountRepo as never,
+        inboxRepo as never,
         registry,
         secretResolver,
+        settlementRecoveryRepo as never,
         clock,
         settlementService,
       ),
@@ -598,5 +787,150 @@ describe('Payment Application Workflows (Unit)', () => {
     );
     expect(approved.status).toBe(REFUND_STATUS.SUCCEEDED);
     expect(h.orderRefundCalls).toHaveLength(1);
+  });
+
+  it('revalidates Order eligibility inside TX for reused failed Payment, fallback candidates, and pre-HTTP cancellations', async () => {
+    const h = setupHarness();
+    // First attempt on acct-1 fails definitively, acct-2 succeeds in setup, so force BOTH to fail initially to leave PENDING idle Payment.
+    h.fakeGateway.setScenario('acct-1', {
+      initiateOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'ERR_1',
+        failureMessage: 'Down 1',
+      },
+    });
+    h.fakeGateway.setScenario('acct-2', {
+      initiateOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'ERR_2',
+        failureMessage: 'Down 2',
+      },
+    });
+
+    const first = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-recheck',
+        idempotencyKey: 'idem-recheck-1',
+      }),
+    );
+    expect(first.attempts).toHaveLength(2);
+    expect(first.status).toBe(PAYMENT_STATUS.PENDING);
+    expect(first.initiation?.status).toBe(PAYMENT_INITIATION_STATUS.FAILED);
+
+    // Order gets cancelled BEFORE second initiation attempt reuses the existing Payment.
+    h.mutableOrderState.orderStatus = 'CANCELLED';
+    h.mutableOrderState.cancellationCategory = 'CUSTOMER_REQUESTED';
+    h.mutableOrderState.paymentEligible = false;
+
+    await expect(
+      h.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: 'cust-1',
+          orderId: 'order-recheck',
+          idempotencyKey: 'idem-recheck-2',
+        }),
+      ),
+    ).rejects.toThrow(PaymentOrderNotEligibleError);
+  });
+
+  it('replays failed multi-attempt initiation without creating new attempts and blocks IN_PROGRESS concurrency', async () => {
+    const h = setupHarness();
+    h.fakeGateway.setScenario('acct-1', {
+      initiateOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'ERR_1',
+        failureMessage: 'Down 1',
+      },
+    });
+    h.fakeGateway.setScenario('acct-2', {
+      initiateOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'ERR_2',
+        failureMessage: 'Down 2',
+      },
+    });
+
+    const initial = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-replay-fail',
+        idempotencyKey: 'idem-fail-op',
+      }),
+    );
+    expect(initial.attempts).toHaveLength(2);
+
+    const replay = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-replay-fail',
+        idempotencyKey: 'idem-fail-op',
+      }),
+    );
+    expect(replay.attempts).toHaveLength(2);
+    expect(replay.initiation?.replay).toBe(true);
+    expect(replay.initiation?.finalAttemptId).toBe(initial.attempts[1]!.id);
+  });
+
+  it('aborts before gateway HTTP when Order becomes ineligible after Phase 1 and allows retry of FAILED_RETRYABLE callbacks', async () => {
+    const h = setupHarness();
+
+    // Test callback FAILED_RETRYABLE recovery: simulate transient Phase 3 settlement failure -> retry succeeds and marks PROCESSED.
+    const initiated = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-cb-retry',
+        idempotencyKey: 'idem-cb-retry',
+      }),
+    );
+    const attempt = initiated.attempts[0]!;
+    const txId = attempt.providerTransactionId!;
+    const validSig = createHmac('sha256', 'hmac-secret')
+      .update(`${attempt.id}:${txId}:evt-retry-1`)
+      .digest('hex');
+
+    // Inject transient failure inside verifyOrInquireAttempt DB phase.
+    h.orderPaidThrowOnce.value = true;
+
+    await expect(
+      h.callbackHandler.execute(
+        new ProcessPaymentCallbackCommand({
+          provider: 'FAKE',
+          attemptId: attempt.id,
+          headers: { 'x-fake-signature': validSig },
+          query: {},
+          body: { attemptId: attempt.id, txId, eventId: 'evt-retry-1' },
+        }),
+      ),
+    ).rejects.toThrow('TRANSIENT_DB_FAILURE');
+
+    // Second delivery with SAME deduplication key must NOT be dropped because inbox status is FAILED_RETRYABLE!
+    const settled = await h.callbackHandler.execute(
+      new ProcessPaymentCallbackCommand({
+        provider: 'FAKE',
+        attemptId: attempt.id,
+        headers: { 'x-fake-signature': validSig },
+        query: {},
+        body: { attemptId: attempt.id, txId, eventId: 'evt-retry-1' },
+      }),
+    );
+    expect(settled.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    expect(h.orderPaidCalls).toHaveLength(1);
+
+    // Best-effort pre-HTTP check: Order becomes ineligible right after Phase 1 commit -> aborts without gateway HTTP dispatch!
+    const hPre = setupHarness();
+    const initSpy = vi.spyOn(hPre.fakeGateway, 'initiatePayment');
+    // Call 1 = pre-flight findOrderPaymentSnapshot; Call 2 = pre-HTTP findOrderPaymentSnapshot!
+    hPre.preHttpIneligibleOnCall.triggerOnSnapshotCall = 2;
+    await expect(
+      hPre.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: 'cust-1',
+          orderId: 'order-pre-http-cancel',
+          idempotencyKey: 'idem-pre-http',
+        }),
+      ),
+    ).rejects.toThrow(PaymentOrderNotEligibleError);
+    expect(initSpy).not.toHaveBeenCalled();
   });
 });

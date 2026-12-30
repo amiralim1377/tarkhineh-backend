@@ -21,9 +21,29 @@ enum PaymentAttemptStatus {
   VERIFY_PENDING
   UNKNOWN
   SUCCEEDED
+  EXCESS_SETTLED
   FAILED
   CANCELLED
   EXPIRED
+}
+
+enum PaymentInitiationStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  REQUIRES_RECONCILIATION
+}
+
+enum PaymentCallbackInboxStatus {
+  RECEIVED
+  PROCESSED
+  FAILED_RETRYABLE
+}
+
+enum PaymentSettlementRecoveryStatus {
+  PENDING_APPLY
+  APPLIED
+  MANUAL_REVIEW_REQUIRED
 }
 
 enum RefundStatus {
@@ -41,6 +61,8 @@ enum RefundStatus {
 enum RefundSourceType {
   MANUAL_REQUEST
   ORDER_BRANCH_REJECTION
+  CANCELLED_ORDER_SETTLEMENT
+  EXCESS_PAYMENT
 }
 
 enum MerchantAccountOwnerType {
@@ -205,8 +227,8 @@ model Payment {
   payableAmountInToman       BigInt
   refundedAmountInToman      BigInt          @default(0)
   status                     PaymentStatus   @default(PENDING)
-  idempotencyKey             String
-  requestFingerprint         String
+  idempotencyKey             String?
+  requestFingerprint         String?
   expiresAt                  DateTime
   succeededAt                DateTime?
   succeededAttemptId         String?
@@ -215,12 +237,12 @@ model Payment {
   updatedAt                  DateTime        @updatedAt
   version                    Int             @default(1)
 
-  attempts      PaymentAttempt[]
-  statusHistory PaymentStatusHistory[]
-  refunds       Refund[]
+  initiationOperations PaymentInitiationOperation[]
+  attempts             PaymentAttempt[]
+  statusHistory        PaymentStatusHistory[]
+  refunds              Refund[]
 
-  @@unique([organizationId, idempotencyKey], map: "payments_org_idempotency_key")
-  @@unique([orderId], map: "payments_active_order_key", where: raw("\"status\" NOT IN ('FAILED', 'CANCELLED', 'EXPIRED')"))
+  @@unique([orderId], map: "payments_order_key")
   @@index([orderId, createdAt(sort: Desc)])
   @@index([organizationId, branchId, status, createdAt(sort: Desc)])
   @@index([customerId, createdAt(sort: Desc)])
@@ -228,15 +250,47 @@ model Payment {
   @@map("payments")
 }
 
+model PaymentInitiationOperation {
+  id                 String                  @id
+  organizationId     String
+  orderId            String
+  customerId         String
+  paymentId          String
+  idempotencyKey     String
+  requestFingerprint String
+  fingerprintVersion Int                     @default(2)
+  status             PaymentInitiationStatus @default(IN_PROGRESS)
+  finalAttemptId     String?
+  lastOutcomeCode    String?
+  leaseOwner         String?
+  leaseExpiresAt     DateTime?
+  completedAt        DateTime?
+  replayExpiresAt    DateTime
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  version            Int                     @default(1)
+
+  payment  Payment          @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  attempts PaymentAttempt[]
+
+  @@unique([organizationId, idempotencyKey], map: "payment_init_idem_org_key")
+  @@index([paymentId, createdAt(sort: Desc)])
+  @@index([status, leaseExpiresAt])
+  @@index([replayExpiresAt])
+  @@map("payment_initiation_idempotency")
+}
+
 model PaymentAttempt {
   id                    String               @id
   paymentId             String
+  initiationId          String?
   merchantAccountId     String
   provider              String
   attemptNumber         Int
   status                PaymentAttemptStatus @default(CREATED)
   currency              PaymentCurrency      @default(TOMAN)
   amountInToman         BigInt
+  refundedAmountInToman BigInt               @default(0)
   routingDecisionMode   RoutingDecisionMode
   callbackTokenHash     String
   providerTransactionId String?
@@ -256,14 +310,17 @@ model PaymentAttempt {
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
-  payment         Payment         @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  merchantAccount MerchantAccount @relation(fields: [merchantAccountId], references: [id], onDelete: Restrict)
-  refunds         Refund[]
+  payment            Payment                     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  initiation         PaymentInitiationOperation? @relation(fields: [initiationId], references: [id], onDelete: Restrict)
+  merchantAccount    MerchantAccount             @relation(fields: [merchantAccountId], references: [id], onDelete: Restrict)
+  refunds            Refund[]
+  settlementRecovery PaymentSettlementRecovery?
 
   @@unique([paymentId, attemptNumber])
   @@unique([paymentId], map: "payment_attempts_active_payment_key", where: raw("\"status\" IN ('CREATED', 'INITIATION_PENDING', 'AWAITING_CUSTOMER', 'VERIFY_PENDING', 'UNKNOWN')"))
   @@unique([paymentId], map: "payment_attempts_succeeded_payment_key", where: raw("\"status\" = 'SUCCEEDED'"))
   @@unique([provider, merchantAccountId, providerTransactionId], map: "payment_attempts_provider_tx_key", where: raw("\"providerTransactionId\" IS NOT NULL"))
+  @@index([initiationId, attemptNumber])
   @@index([status, nextReconcileAt])
   @@index([status, updatedAt])
   @@index([merchantAccountId, createdAt(sort: Desc)])
@@ -361,18 +418,54 @@ model RefundStatusHistory {
 }
 
 model PaymentCallbackInbox {
-  id                String   @id @default(cuid())
+  id                String                     @id @default(cuid())
   provider          String
   merchantAccountId String
   paymentAttemptId  String?
   deduplicationKey  String
   eventKind         String
+  status            PaymentCallbackInboxStatus @default(RECEIVED)
+  attemptCount      Int                        @default(1)
   sanitizedSummary  String?
-  receivedAt        DateTime @default(now())
+  lastErrorCode     String?
+  receivedAt        DateTime                   @default(now())
+  processedAt       DateTime?
+  updatedAt         DateTime                   @updatedAt
 
   @@unique([provider, merchantAccountId, deduplicationKey], map: "payment_callback_inbox_dedup_key")
   @@index([paymentAttemptId, receivedAt(sort: Desc)])
+  @@index([status, updatedAt])
   @@map("payment_callback_inbox")
+}
+
+model PaymentSettlementRecovery {
+  id                    String                          @id
+  paymentId             String
+  attemptId             String                          @unique
+  orderId               String
+  provider              String
+  merchantAccountId     String
+  providerTransactionId String
+  providerReference     String?
+  verifiedAmountInToman BigInt
+  verifiedCurrency      PaymentCurrency                 @default(TOMAN)
+  verifiedAt            DateTime
+  actorType             PaymentActorType
+  actorUserId           String?
+  status                PaymentSettlementRecoveryStatus @default(PENDING_APPLY)
+  attempts              Int                             @default(0)
+  nextRetryAt           DateTime                        @default(now())
+  failureCode           String?
+  failureMessage        String?
+  appliedAt             DateTime?
+  createdAt             DateTime                        @default(now())
+  updatedAt             DateTime                        @updatedAt
+
+  paymentAttempt PaymentAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRetryAt, createdAt])
+  @@index([paymentId])
+  @@map("payment_settlement_recoveries")
 }
 
 model PaymentOutboxEvent {

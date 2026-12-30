@@ -1,4 +1,4 @@
-import { Inject } from '@nestjs/common';
+import { Inject, Optional } from '@nestjs/common';
 import { CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 
 import {
@@ -14,6 +14,7 @@ import {
   type TransactionRunner,
 } from '../../../../../shared/application/ports/transaction-runner.port.js';
 import { OrderCancellationNotAllowedError } from '../../../domain/errors/order-cancellation-not-allowed.error.js';
+import { ORDER_CANCELLATION_CATEGORY } from '../../../domain/types/order-cancellation-category.type.js';
 import { ORDER_LIFECYCLE_ACTOR_TYPE } from '../../../domain/types/order-lifecycle-actor-type.type.js';
 import { ORDER_STATUS } from '../../../domain/types/order-status.type.js';
 import { OrderNotFoundError } from '../../errors/order-not-found.error.js';
@@ -38,12 +39,17 @@ import {
 } from '../../ports/order.repository.port.js';
 import type { OrderDetailReadModel } from '../../read-models/order.read-model.js';
 import { persistOrderTransition } from '../order-lifecycle.helper.js';
+import {
+  PAYMENT_BRANCH_REJECTION_CONTRACT,
+  type PaymentBranchRejectionContract,
+} from '../../../../payment/contracts/payment-branch-rejection.contract.js';
 import { CancelOrderByCustomerCommand } from './cancel-order-by-customer.command.js';
 
 @CommandHandler(CancelOrderByCustomerCommand)
-export class CancelOrderByCustomerHandler
-  implements ICommandHandler<CancelOrderByCustomerCommand, OrderDetailReadModel>
-{
+export class CancelOrderByCustomerHandler implements ICommandHandler<
+  CancelOrderByCustomerCommand,
+  OrderDetailReadModel
+> {
   constructor(
     @Inject(ORDER_REPOSITORY_PORT)
     private readonly orderRepository: OrderRepository,
@@ -59,6 +65,9 @@ export class CancelOrderByCustomerHandler
     private readonly clock: Clock,
     @Inject(LOGGER_PORT)
     private readonly logger: LoggerPort,
+    @Optional()
+    @Inject(PAYMENT_BRANCH_REJECTION_CONTRACT)
+    private readonly paymentCancellationContract?: PaymentBranchRejectionContract,
   ) {}
 
   async execute(
@@ -127,6 +136,25 @@ export class CancelOrderByCustomerHandler
         }),
       notificationEvent: 'ORDER_CANCELLED',
       cancellationReason: validatedReason,
+      afterUpdateInTransaction: this.paymentCancellationContract
+        ? async (latest, tx, ts) => {
+            await this.paymentCancellationContract!.onOrderCancelled(
+              {
+                organizationId: latest.organizationId,
+                branchId: latest.branchId,
+                orderId: latest.id,
+                isPaid: latest.isPaid(),
+                cancelledByActorType: ORDER_LIFECYCLE_ACTOR_TYPE.CUSTOMER,
+                cancelledByUserId: normalizedCustomerId,
+                cancellationCategory:
+                  ORDER_CANCELLATION_CATEGORY.CUSTOMER_REQUESTED,
+                reason: validatedReason,
+                occurredAt: ts,
+              },
+              tx,
+            );
+          }
+        : undefined,
     });
   }
 }

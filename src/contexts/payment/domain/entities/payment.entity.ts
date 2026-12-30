@@ -5,7 +5,6 @@ import {
   PaymentAlreadySettledError,
   PaymentAttemptBlockedError,
   PaymentExpiredError,
-  PaymentSettlementMismatchError,
   PaymentStateTransitionNotAllowedError,
 } from '../errors/payment-domain.errors.js';
 import { PAYMENT_ERROR_CODE } from '../errors/payment-error-code.js';
@@ -44,8 +43,8 @@ export interface CreatePaymentInput {
   readonly pricingQuoteId: string;
   readonly orderPayableAmount: PaymentMoney;
   readonly gatewayFeeAmount?: PaymentMoney;
-  readonly idempotencyKey: IdempotencyKey;
-  readonly requestFingerprint: string;
+  readonly idempotencyKey?: IdempotencyKey | null;
+  readonly requestFingerprint?: string | null;
   readonly expiresAt: Date;
   readonly now: Date;
 }
@@ -62,8 +61,8 @@ export interface ReconstitutePaymentInput {
   readonly payableAmount: PaymentMoney;
   readonly refundedAmount: PaymentMoney;
   readonly status: PaymentStatus;
-  readonly idempotencyKey: IdempotencyKey;
-  readonly requestFingerprint: string;
+  readonly idempotencyKey: IdempotencyKey | null;
+  readonly requestFingerprint: string | null;
   readonly deadline: PaymentDeadline;
   readonly succeededAt: Date | null;
   readonly succeededAttemptId: string | null;
@@ -86,9 +85,9 @@ export class Payment extends Entity<UniqueId> {
   private readonly _payableAmount: PaymentMoney;
   private _refundedAmount: PaymentMoney;
   private _status: PaymentStatus;
-  private readonly _idempotencyKey: IdempotencyKey;
-  private readonly _requestFingerprint: string;
-  private readonly _deadline: PaymentDeadline;
+  private readonly _idempotencyKey: IdempotencyKey | null;
+  private readonly _requestFingerprint: string | null;
+  private _deadline: PaymentDeadline;
   private _succeededAt: Date | null;
   private _succeededAttemptId: string | null;
   private _lateSettlement: boolean;
@@ -167,12 +166,14 @@ export class Payment extends Entity<UniqueId> {
       payableAmount,
       refundedAmount: PaymentMoney.zero(payableAmount.currency),
       status: PAYMENT_STATUS.PENDING,
-      idempotencyKey: input.idempotencyKey,
-      requestFingerprint: normalizeRequiredPaymentText(
-        input.requestFingerprint,
-        'requestFingerprint',
-        128,
-      ),
+      idempotencyKey: input.idempotencyKey ?? null,
+      requestFingerprint: input.requestFingerprint
+        ? normalizeRequiredPaymentText(
+            input.requestFingerprint,
+            'requestFingerprint',
+            128,
+          )
+        : null,
       deadline,
       succeededAt: null,
       succeededAttemptId: null,
@@ -242,8 +243,70 @@ export class Payment extends Entity<UniqueId> {
     return new Payment(input);
   }
 
+  reopenForNewAttempt(input: {
+    readonly expiresAt: Date;
+    readonly actorType: PaymentActorType;
+    readonly actorUserId?: string | null;
+    readonly reason?: string | null;
+    readonly now: Date;
+  }): void {
+    const now = assertValidPaymentTimestamp(input.now, 'now');
+
+    if (this.isSettled()) {
+      throw new PaymentAlreadySettledError(this.id);
+    }
+
+    const blockingAttempt = this.findActiveOrUnknownAttempt();
+    if (blockingAttempt) {
+      throw new PaymentAttemptBlockedError(this.id, blockingAttempt.status);
+    }
+
+    if (
+      this._status !== PAYMENT_STATUS.FAILED &&
+      this._status !== PAYMENT_STATUS.CANCELLED &&
+      this._status !== PAYMENT_STATUS.EXPIRED
+    ) {
+      throw new PaymentStateTransitionNotAllowedError(
+        this._status,
+        PAYMENT_STATUS.PENDING,
+        `Payment "${this.id}" cannot be reopened from "${this._status}" status.`,
+      );
+    }
+
+    const nextDeadline = PaymentDeadline.create(input.expiresAt, now);
+    const fromStatus = this._status;
+    const reason =
+      normalizeOptionalPaymentText(input.reason, 'reason', 500) ??
+      'PAYMENT_REOPENED_FOR_NEW_ATTEMPT';
+
+    this._deadline = nextDeadline;
+    this.transitionStatus(
+      PAYMENT_STATUS.PENDING,
+      input.actorType,
+      input.actorUserId ?? null,
+      reason,
+      now,
+    );
+
+    this._domainEvents.push({
+      eventType: 'payment.reopened',
+      schemaVersion: 1,
+      occurredAt: now,
+      organizationId: this._organizationId,
+      branchId: this._branchId,
+      orderId: this._orderId,
+      paymentId: this.id,
+      aggregateType: 'Payment',
+      aggregateId: this.id,
+      fromStatus,
+      reason,
+      expiresAt: nextDeadline.expiresAt,
+    });
+  }
+
   startAttempt(input: {
     readonly attemptId?: UniqueId;
+    readonly initiationId?: string | null;
     readonly merchantAccountId: string;
     readonly provider: GatewayProviderCode;
     readonly routingDecisionMode: RoutingDecisionMode;
@@ -276,6 +339,7 @@ export class Payment extends Entity<UniqueId> {
     const attempt = PaymentAttempt.create({
       id: input.attemptId,
       paymentId: this.id,
+      initiationId: input.initiationId ?? null,
       merchantAccountId: input.merchantAccountId,
       provider: input.provider,
       attemptNumber,
@@ -348,18 +412,73 @@ export class Payment extends Entity<UniqueId> {
     readonly evidence: VerifiedSettlementEvidence;
     readonly actorType: PaymentActorType;
     readonly actorUserId?: string | null;
-  }): { readonly becameSettled: boolean; readonly lateSettlement: boolean } {
+  }): {
+    readonly becameSettled: boolean;
+    readonly excessSettled: boolean;
+    readonly lateSettlement: boolean;
+  } {
     const attempt = this.requireAttempt(input.attemptId);
+    const verifiedAt = assertValidPaymentTimestamp(
+      input.evidence.verifiedAt,
+      'verifiedAt',
+    );
 
     if (this.isSettled()) {
       if (this._succeededAttemptId === attempt.id) {
-        // Idempotent replay of the winning settlement verification.
+        // Idempotent replay of the winning authoritative settlement verification.
         attempt.markSucceeded(input.evidence, attempt.lateSettlement);
-        return { becameSettled: false, lateSettlement: this._lateSettlement };
+        return {
+          becameSettled: false,
+          excessSettled: false,
+          lateSettlement: this._lateSettlement,
+        };
       }
-      throw new PaymentSettlementMismatchError(
-        `Payment "${this.id}" is already settled by attempt "${this._succeededAttemptId}".`,
-      );
+
+      if (attempt.status === PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED) {
+        // Idempotent replay of an already recorded excess capture verification.
+        attempt.markExcessSettled(input.evidence, attempt.lateSettlement);
+        return {
+          becameSettled: false,
+          excessSettled: false,
+          lateSettlement: attempt.lateSettlement,
+        };
+      }
+
+      const attemptLate =
+        attempt.status === PAYMENT_ATTEMPT_STATUS.EXPIRED ||
+        attempt.status === PAYMENT_ATTEMPT_STATUS.FAILED ||
+        attempt.status === PAYMENT_ATTEMPT_STATUS.CANCELLED ||
+        this._deadline.isExpired(verifiedAt);
+
+      attempt.markExcessSettled(input.evidence, attemptLate);
+      this._updatedAt = verifiedAt;
+
+      this._domainEvents.push({
+        eventType: 'payment.excess_settled',
+        schemaVersion: 1,
+        occurredAt: verifiedAt,
+        organizationId: this._organizationId,
+        branchId: this._branchId,
+        orderId: this._orderId,
+        paymentId: this.id,
+        aggregateType: 'Payment',
+        aggregateId: this.id,
+        attemptId: attempt.id,
+        authoritativeSucceededAttemptId: this._succeededAttemptId!,
+        provider: attempt.provider.value,
+        merchantAccountId: attempt.merchantAccountId,
+        providerTransactionId:
+          input.evidence.transactionRef.providerTransactionId,
+        amountInToman: attempt.amount.amountInToman,
+        currency: attempt.currency,
+        lateSettlement: attemptLate,
+      });
+
+      return {
+        becameSettled: false,
+        excessSettled: true,
+        lateSettlement: attemptLate,
+      };
     }
 
     const lateSettlement =
@@ -379,10 +498,6 @@ export class Payment extends Entity<UniqueId> {
     }
 
     attempt.markSucceeded(input.evidence, lateSettlement);
-    const verifiedAt = assertValidPaymentTimestamp(
-      input.evidence.verifiedAt,
-      'verifiedAt',
-    );
     this._succeededAt = verifiedAt;
     this._succeededAttemptId = attempt.id;
     this._lateSettlement = lateSettlement;
@@ -408,13 +523,14 @@ export class Payment extends Entity<UniqueId> {
       attemptId: attempt.id,
       provider: attempt.provider.value,
       merchantAccountId: attempt.merchantAccountId,
-      providerTransactionId: input.evidence.transactionRef.providerTransactionId,
+      providerTransactionId:
+        input.evidence.transactionRef.providerTransactionId,
       amountInToman: this._payableAmount.amountInToman,
       currency: this._payableAmount.currency,
       lateSettlement,
     });
 
-    return { becameSettled: true, lateSettlement };
+    return { becameSettled: true, excessSettled: false, lateSettlement };
   }
 
   recordAttemptFailed(input: {
@@ -781,6 +897,31 @@ export class Payment extends Entity<UniqueId> {
     );
   }
 
+  /**
+   * Bucket 2 accounting: updates the specific EXCESS_SETTLED attempt's refund
+   * total without touching Payment.refundedAmount, Payment.status, or Order.paymentStatus.
+   */
+  applyExcessRefundCompleted(input: {
+    readonly attemptId: string;
+    readonly refundedDelta: PaymentMoney;
+    readonly now: Date;
+  }): void {
+    const attempt = this.requireAttempt(input.attemptId);
+    attempt.applyExcessRefundCompleted({
+      refundedDelta: input.refundedDelta,
+      now: input.now,
+    });
+    this._updatedAt = assertValidPaymentTimestamp(input.now, 'now');
+  }
+
+  getExcessSettledAttempts(): readonly PaymentAttempt[] {
+    return Object.freeze(
+      this._attempts.filter(
+        (attempt) => attempt.status === PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED,
+      ),
+    );
+  }
+
   isSettled(): boolean {
     return (
       this._status === PAYMENT_STATUS.SUCCEEDED ||
@@ -801,13 +942,16 @@ export class Payment extends Entity<UniqueId> {
       return null;
     }
     return (
-      this._attempts.find((attempt) => attempt.id === this._succeededAttemptId) ??
-      null
+      this._attempts.find(
+        (attempt) => attempt.id === this._succeededAttemptId,
+      ) ?? null
     );
   }
 
   findActiveOrUnknownAttempt(): PaymentAttempt | null {
-    return this._attempts.find((attempt) => attempt.isActiveOrUnknown()) ?? null;
+    return (
+      this._attempts.find((attempt) => attempt.isActiveOrUnknown()) ?? null
+    );
   }
 
   findLatestAttempt(): PaymentAttempt | null {
@@ -905,11 +1049,11 @@ export class Payment extends Entity<UniqueId> {
     return this._status;
   }
 
-  get idempotencyKey(): IdempotencyKey {
+  get idempotencyKey(): IdempotencyKey | null {
     return this._idempotencyKey;
   }
 
-  get requestFingerprint(): string {
+  get requestFingerprint(): string | null {
     return this._requestFingerprint;
   }
 

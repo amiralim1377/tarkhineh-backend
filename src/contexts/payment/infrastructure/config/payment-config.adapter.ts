@@ -15,10 +15,18 @@ export class PaymentConfigAdapter implements PaymentConfigPort {
     const nodeEnv = this.configService.get<string>('NODE_ENV') ?? 'development';
     return {
       defaultTimeoutSeconds:
-        this.configService.get<number>('PAYMENT_DEFAULT_TIMEOUT_SECONDS') ?? 900,
+        this.configService.get<number>('PAYMENT_DEFAULT_TIMEOUT_SECONDS') ??
+        900,
       staleAttemptGraceSeconds:
         this.configService.get<number>('PAYMENT_STALE_ATTEMPT_GRACE_SECONDS') ??
         120,
+      initiationLeaseSeconds:
+        this.configService.get<number>('PAYMENT_INITIATION_LEASE_SECONDS') ??
+        120,
+      initiationReplayWindowSeconds:
+        this.configService.get<number>(
+          'PAYMENT_INITIATION_REPLAY_WINDOW_SECONDS',
+        ) ?? 7_776_000,
       callbackBaseUrl:
         this.configService.get<string>('PAYMENT_CALLBACK_BASE_URL') ??
         this.configService.get<string>('API_PUBLIC_URL') ??
@@ -37,14 +45,14 @@ export class PaymentConfigAdapter implements PaymentConfigPort {
         this.configService.get<number>('PAYMENT_OUTBOX_DISPATCH_INTERVAL_MS') ??
         15_000,
       healthDegradedThreshold:
-        this.configService.get<number>('PAYMENT_HEALTH_DEGRADED_THRESHOLD') ?? 2,
+        this.configService.get<number>('PAYMENT_HEALTH_DEGRADED_THRESHOLD') ??
+        2,
       healthUnhealthyThreshold:
         this.configService.get<number>('PAYMENT_HEALTH_UNHEALTHY_THRESHOLD') ??
         5,
       healthCircuitOpenDurationSeconds:
-        this.configService.get<number>(
-          'PAYMENT_HEALTH_CIRCUIT_OPEN_SECONDS',
-        ) ?? 60,
+        this.configService.get<number>('PAYMENT_HEALTH_CIRCUIT_OPEN_SECONDS') ??
+        60,
     };
   }
 

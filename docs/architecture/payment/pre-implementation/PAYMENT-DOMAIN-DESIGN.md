@@ -224,21 +224,21 @@ Payment remains **one unified Bounded Context** (`src/contexts/payment/`). Logic
 | Positive integer Toman, `0 <= n <= Number.MAX_SAFE_INTEGER`, no floats | `PaymentMoney` VO + DB `BigInt` + `CHECK` constraints (documented; BigInt columns) |
 | Client never supplies authoritative payment amount | Presentation DTO (`forbidNonWhitelisted: true`, no `amount` field) + Application loads `OrderPaymentSnapshot` |
 | One `PaymentAttempt` collects full `payableAmount` via one `provider` + `merchantAccountId` | `Payment.startAttempt` + `PaymentAttempt` immutable fields |
-| At most one active/unknown `Payment` per Order | Application check + DB partial unique index `payments_active_order_key` (`WHERE status NOT IN ('FAILED','CANCELLED','EXPIRED')`) |
-| At most one settled/refunded `Payment` per Order | `payments_active_order_key` (covers `SUCCEEDED`, `PARTIALLY_REFUNDED`, `REFUNDED`) |
+| One `Payment` obligation per Order | Application check + DB unconditional unique index `payments_order_key` (`UNIQUE("orderId")`); failed/cancelled/expired Payments reopen safely via `Payment.reopenForNewAttempt` |
 | At most one active/unknown `PaymentAttempt` per `Payment` | `Payment.startAttempt` + DB partial unique index `payment_attempts_active_payment_key` (`WHERE status IN ('CREATED','INITIATION_PENDING','AWAITING_CUSTOMER','VERIFY_PENDING','UNKNOWN')`) |
-| At most one `SUCCEEDED` `PaymentAttempt` per `Payment` | `Payment.recordAttemptSucceeded` + DB partial unique index `payment_attempts_succeeded_payment_key` (`WHERE status = 'SUCCEEDED'`) |
+| At most one `SUCCEEDED` `PaymentAttempt` per `Payment` | `Payment.recordAttemptSucceeded` + `payments.succeededAttemptId` + DB partial unique index `payment_attempts_succeeded_payment_key` (`WHERE status = 'SUCCEEDED'`); independent late second captures record `EXCESS_SETTLED` |
 | Unique `providerTransactionId` per `(provider, merchantAccountId)` | DB partial unique index `payment_attempts_provider_tx_key` (`WHERE "providerTransactionId" IS NOT NULL`) |
-| Duplicate client requests with same idempotency key replay result or conflict on fingerprint mismatch | `IdempotencyKey` + SHA-256 `requestFingerprint` + DB partial unique index `(organizationId, idempotencyKey)` on `payments` and `refunds` |
-| Different idempotency keys targeting same Order never create two active Payments | `payments_active_order_key` + `SELECT ... FOR UPDATE` on `Order`/existing `Payment` + handling `P2002` |
-| `UNKNOWN` blocks retries, fallback, customer reselection, cancellation, expiry | `Payment` aggregate guards + `PaymentAttempt` invariant |
-| Settlement requires server-to-server verification matching amount/currency/provider/account | `PaymentSettlementService` + `Payment.recordAttemptSucceeded` |
+| Operation-level initiation idempotency across multiple fallback Attempts | `PaymentInitiationOperation` (`payment_initiation_idempotency`) + `PaymentAttempt.initiationId` + V2/V1 fingerprint comparison + DB unique `(organizationId, idempotencyKey)` |
+| Different idempotency keys targeting same Order never violate one-Payment-per-Order | Canonical lock DAG `orders FOR UPDATE` → `payments_order_key` + `SELECT ... FOR UPDATE` on `Order` / `Payment` + `P2002` handling |
+| `UNKNOWN` blocks retries, fallback, customer reselection, cancellation, expiry, and reopening | `Payment` aggregate guards + `PaymentAttempt` invariant + `REQUIRES_RECONCILIATION` initiation lease recovery |
+| Settlement requires server-to-server verification matching amount/currency/provider/account | `PaymentSettlementService` + `Payment.recordAttemptSucceeded` + durable `payment_settlement_recoveries` fallback if Phase-3 DB commit is interrupted |
 | Refund approval precedes money movement | `Refund.startExecution` / `Refund.requireManualHandling` require `status === APPROVED && approvedByUserId != null` + Authorization check |
-| Sum of committed refunds never exceeds `payment.payableAmount` | `SELECT ... FOR UPDATE` on parent `Payment` row inside `TransactionRunner` transaction + Domain capacity check |
-| Branch rejection of paid Order creates exactly one `Refund` request | `PaymentBranchRejectionService` + DB unique constraint `refunds_source_key` on `(paymentId, sourceType, sourceReferenceId)` (`WHERE "sourceReferenceId" IS NOT NULL`) |
-| No DB transaction held open during external gateway HTTP call | Strict 3-phase orchestration: short TX (persist intent) → HTTP call outside TX → short TX (persist outcome + outbox + Order sync) |
-| Secrets never stored in DB, returned in API, or logged | `CredentialSecretRef` allowlist + `EnvPaymentSecretResolver` (`PAYMENT_CREDENTIAL_*` prefix) + response DTO omission + Pino redaction paths |
-| Callback/webhook deduplication | `payment_callback_inbox` unique constraint `(provider, merchantAccountId, deduplicationKey)` |
+| Two isolated refund accounting buckets never cross | `RefundCapacityPolicy`: Bucket 1 (`payment.payableAmount` minus non-`EXCESS_PAYMENT` refunds) vs Bucket 2 (`excessAttempt.amount` minus `EXCESS_PAYMENT` refunds for that attempt) under `orders → payments → refunds` lock order |
+| Cancelled Order with settled Payment creates at most one Refund request per policy | `OrderCancellationCategory` (`BRANCH_REJECTED \| CUSTOMER_REQUESTED \| OPERATIONAL_FAILURE \| SYSTEM_EXPIRED`) + `PaymentBranchRejectionContract.onOrderCancelled` + `CancelledOrderRefundPolicy` + partial unique `refunds_source_key` (`WHERE "sourceReferenceId" IS NOT NULL`) |
+| No DB transaction held open during external gateway HTTP call | Strict 3-phase orchestration: short TX (persist intent) → HTTP call outside TX → short TX (persist outcome + outbox + Order sync); Strategy A makes committed Phase 1 authoritative |
+| Cross-context deadlock freedom & raw SQL retry safety | Canonical global lock DAG (`orders → payments → payment_initiation_idempotency → payment_attempts → refunds → outbox`) + `PrismaTransactionRunner` matching both `P2034` and raw `P2010` (`TransactionWriteConflict`) with fresh TX aggregate reload |
+| Secrets never stored in DB, returned in API, or logged | `CredentialSecretRef` allowlist (immutable once transactions exist via `MerchantAccountCredentialRefLockedError`) + `EnvPaymentSecretResolver` + redacted replay URLs + Pino redaction paths |
+| Callback/webhook deduplication with failure recovery | `payment_callback_inbox` (`RECEIVED \| PROCESSED \| FAILED_RETRYABLE`) — only marks `PROCESSED` inside Phase-3 settlement TX |
 
 ---
 
@@ -274,15 +274,16 @@ OrderModule  ──imports──▶  PaymentModule  ──imports──▶  Orde
 
 - **`OrderPaymentContractModule`** (new minimal module in `src/contexts/order/`):
   - Exports `ORDER_PAYMENT_CONTRACT` (`src/contexts/order/contracts/order-payment.contract.ts`):
-    - `findOrderPaymentSnapshot(orderId, tx?)` → `OrderPaymentSnapshot | null` (includes `orderId`, `organizationId`, `branchId`, `customerId`, `pricingQuoteId`, `orderStatus`, `paymentStatus`, `orderPayableAmountInToman`, `gatewayFeeAmountInToman: 0`, `payableAmountInToman`, `currency: 'TOMAN'`, `paymentEligible`, `orderVersion`)
+    - `findOrderPaymentSnapshot(orderId, tx?)` and `findOrderPaymentSnapshotForUpdate(orderId, tx)` → `OrderPaymentSnapshot | null` (includes `orderId`, `organizationId`, `branchId`, `customerId`, `pricingQuoteId`, `orderStatus`, `paymentStatus`, `cancellationCategory`, `orderPayableAmountInToman`, `gatewayFeeAmountInToman: 0`, `payableAmountInToman`, `currency: 'TOMAN'`, `paymentEligible`, `orderVersion`)
     - `recordOrderPaid(input, tx)` → updates `Order.paymentStatus = PAID`, `Order.paidAt = settledAt` idempotently (does **NOT** change `Order.status`!)
-    - `recordOrderRefundStatus(input, tx)` → updates `Order.paymentStatus = PARTIALLY_REFUNDED | REFUNDED` idempotently
+    - `recordOrderRefundStatus(input, tx)` → updates `Order.paymentStatus = PARTIALLY_REFUNDED | REFUNDED` idempotently (for authoritative Bucket 1 refunds; `EXCESS_PAYMENT` Bucket 2 refunds never alter `Order.paymentStatus`)
   - Payment **never** accesses `prisma.order` directly or imports `Order` entity.
 - **`PaymentBranchRejectionContract`** (exported by `PaymentModule`):
   - `src/contexts/payment/contracts/payment-branch-rejection.contract.ts`
-  - `createRefundRequestForBranchRejection(input, tx)` → called by `CancelOrderByStaffHandler` inside the **same `TransactionRunner` transaction** whenever a staff cancellation cancels an Order with `paymentStatus` in `{'PAID', 'PARTIALLY_REFUNDED'}`.
-  - Creates **exactly one** `Refund` in `REQUESTED` status (`sourceType = 'ORDER_BRANCH_REJECTION'`, `sourceReferenceId = orderId`), idempotently returning the existing refund if already created.
-  - **Open Decision (`OPEN-16`):** Exact refund amount for Branch rejection (full vs. partial) is unresolved. Isolated behind `BranchRejectionRefundPolicy` (default reversible mode: full remaining refundable amount, explicitly labeled as provisional pending manager approval and product ratification — zero money moves until manager approves!).
+  - `onOrderCancelled(input, tx)` → called by `CancelOrderByStaffHandler` and `CancelOrderByCustomerHandler` inside the **same `TransactionRunner` transaction**:
+    - Explicitly separates `cancellationCategory` (`BRANCH_REJECTED | CUSTOMER_REQUESTED | OPERATIONAL_FAILURE | SYSTEM_EXPIRED | LEGACY_UNCLASSIFIED`) from cancellation actor (`STAFF` no longer implies `BRANCH_REJECTED`).
+    - When `isPaid` is true: creates **exactly one** `Refund` in `REQUESTED` status per `CancelledOrderRefundPolicy` (preserving `OPEN-05` & `OPEN-16` as open business rules, awaiting Organization manager approval).
+    - When Order is cancelled before payment confirmation and a verified provider settlement later arrives, `PaymentSettlementService` evaluates `CancelledOrderRefundPolicy` inside Phase 3 under canonical lock order (`orders → payments → ... → refunds`) so late-settled funds are never stranded.
 - **Gateway Fee Representation (`OPEN-12`):**
   - Existing `PriceQuoteContractView` and `OrderPricingBreakdown` do not contain a gateway fee.
   - `Payment` explicitly carries `orderPayableAmountInToman`, `gatewayFeeInToman` (`0` until `OPEN-12` is ratified), and `payableAmountInToman`. No formula is invented; `Order.finalTotalInToman` is never modified silently.
@@ -298,10 +299,10 @@ Because Stage 1 confirmed Tarkhineh has **no** general domain-event bus or gener
 - `Payment` and `Refund` collect in-memory domain events via `pullDomainEvents()` (matching `Order` convention).
 - Every state-changing Payment/Refund transaction atomically inserts corresponding rows into **`payment_outbox_events`** (`eventId`, `eventType`, `schemaVersion = 1`, `aggregateType`, `aggregateId`, `organizationId`, `branchId`, `orderId`, `paymentId`, `payload` — sanitized, zero secrets/PII, `status = PENDING`, `occurredAt`).
 - Event types emitted:
-  - `payment.created`, `payment.attempt_created`, `payment.attempt_failed`, `payment.requires_reconciliation`, `payment.succeeded` (includes `lateSettlement`), `payment.failed`, `payment.cancelled`, `payment.expired`
+  - `payment.created`, `payment.reopened`, `payment.attempt_created`, `payment.attempt_failed`, `payment.requires_reconciliation`, `payment.succeeded` (includes `lateSettlement`), `payment.excess_settled`, `payment.failed`, `payment.cancelled`, `payment.expired`
   - `refund.requested`, `refund.approved`, `refund.rejected`, `refund.cancelled`, `refund.processing`, `refund.unknown`, `refund.manual_action_required`, `refund.succeeded`, `refund.failed`
-- A BullMQ recurring job (`PaymentOutboxDispatcherScheduler` / `Processor`) claims due `PENDING` rows with lease locking (`lockedBy`, `lockedUntil`), publishes to structured logger / registered in-process consumers (extensible to broker later), and marks `PUBLISHED` (or retries with exponential backoff up to max attempts → `DEAD`).
-- Strongly consistent `Order.paymentStatus` updates happen synchronously inside the settlement/refund DB transaction via `ORDER_PAYMENT_CONTRACT`, while `payment_outbox_events` provides durable at-least-once event records for any downstream async subscribers.
+- A BullMQ recurring job (`PaymentOutboxDispatcherScheduler` / `Processor`) claims due `PENDING` rows with lease locking (`lockedBy`, `lockedUntil`), records local structured delivery via `LOCAL_LOG_V1` (`PaymentOutboxDispatcherService`), and marks `PUBLISHED` (meaning dispatched to V1 local structured log sink — **no external broker or cross-context async consumer exists in V1**).
+- Strongly consistent `Order` & `Refund` integration updates happen synchronously inside PostgreSQL transactions (`ORDER_PAYMENT_CONTRACT` / `PAYMENT_BRANCH_REJECTION_CONTRACT`), while `payment_outbox_events` provides durable local dispatch telemetry and an extension seam for future external message brokers.
 
 ---
 

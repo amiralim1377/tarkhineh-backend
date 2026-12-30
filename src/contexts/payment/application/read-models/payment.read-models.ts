@@ -5,6 +5,7 @@ import type {
   MerchantAccountStatus,
   PaymentAttemptStatus,
   PaymentCurrency,
+  PaymentInitiationStatus,
   PaymentStatus,
   RefundSourceType,
   RefundStatus,
@@ -18,11 +19,13 @@ import type {
 export interface PaymentAttemptReadModel {
   readonly id: string;
   readonly paymentId: string;
+  readonly initiationId: string | null;
   readonly merchantAccountId: string;
   readonly provider: string;
   readonly attemptNumber: number;
   readonly status: PaymentAttemptStatus;
   readonly amountInToman: number;
+  readonly refundedExcessAmountInToman: number;
   readonly currency: PaymentCurrency;
   readonly routingDecisionMode: RoutingDecisionMode;
   readonly providerTransactionId: string | null;
@@ -38,6 +41,13 @@ export interface PaymentAttemptReadModel {
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+export interface PaymentInitiationReplayMetadataReadModel {
+  readonly initiationId: string;
+  readonly status: PaymentInitiationStatus;
+  readonly finalAttemptId: string | null;
+  readonly replay: boolean;
 }
 
 export interface PaymentReadModel {
@@ -58,6 +68,7 @@ export interface PaymentReadModel {
   readonly succeededAt: Date | null;
   readonly succeededAttemptId: string | null;
   readonly lateSettlement: boolean;
+  readonly initiation?: PaymentInitiationReplayMetadataReadModel | null;
   readonly attempts: readonly PaymentAttemptReadModel[];
   readonly version: number;
   readonly createdAt: Date;

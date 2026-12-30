@@ -74,10 +74,10 @@ export class CreateMerchantAccountCommand {
 }
 
 @CommandHandler(CreateMerchantAccountCommand)
-export class CreateMerchantAccountHandler
-  implements
-    ICommandHandler<CreateMerchantAccountCommand, MerchantAccountReadModel>
-{
+export class CreateMerchantAccountHandler implements ICommandHandler<
+  CreateMerchantAccountCommand,
+  MerchantAccountReadModel
+> {
   constructor(
     @Inject(MERCHANT_ACCOUNT_REPOSITORY_PORT)
     private readonly merchantAccountRepository: MerchantAccountRepository,
@@ -178,10 +178,10 @@ export class UpdateMerchantAccountCommand {
 }
 
 @CommandHandler(UpdateMerchantAccountCommand)
-export class UpdateMerchantAccountHandler
-  implements
-    ICommandHandler<UpdateMerchantAccountCommand, MerchantAccountReadModel>
-{
+export class UpdateMerchantAccountHandler implements ICommandHandler<
+  UpdateMerchantAccountCommand,
+  MerchantAccountReadModel
+> {
   constructor(
     @Inject(MERCHANT_ACCOUNT_REPOSITORY_PORT)
     private readonly merchantAccountRepository: MerchantAccountRepository,
@@ -231,6 +231,8 @@ export class UpdateMerchantAccountHandler
       }
     }
 
+    const hasTransactions =
+      await this.merchantAccountRepository.hasTransactions(account.id);
     const expectedVersion = account.version;
     account.update({
       displayName: command.input.displayName,
@@ -238,6 +240,7 @@ export class UpdateMerchantAccountHandler
         command.input.credentialSecretRef !== undefined
           ? CredentialSecretRef.create(command.input.credentialSecretRef)
           : undefined,
+      hasExistingTransactions: hasTransactions,
       branchEligibilityMode: command.input.branchEligibilityMode,
       allowedBranchIds: command.input.allowedBranchIds,
       status: command.input.status,
@@ -277,10 +280,10 @@ export class DeactivateMerchantAccountCommand {
 }
 
 @CommandHandler(DeactivateMerchantAccountCommand)
-export class DeactivateMerchantAccountHandler
-  implements
-    ICommandHandler<DeactivateMerchantAccountCommand, MerchantAccountReadModel>
-{
+export class DeactivateMerchantAccountHandler implements ICommandHandler<
+  DeactivateMerchantAccountCommand,
+  MerchantAccountReadModel
+> {
   constructor(
     @Inject(MERCHANT_ACCOUNT_REPOSITORY_PORT)
     private readonly merchantAccountRepository: MerchantAccountRepository,
@@ -351,13 +354,10 @@ export class ConfigureOrganizationRoutingPolicyCommand {
 }
 
 @CommandHandler(ConfigureOrganizationRoutingPolicyCommand)
-export class ConfigureOrganizationRoutingPolicyHandler
-  implements
-    ICommandHandler<
-      ConfigureOrganizationRoutingPolicyCommand,
-      PaymentRoutingPolicyReadModel
-    >
-{
+export class ConfigureOrganizationRoutingPolicyHandler implements ICommandHandler<
+  ConfigureOrganizationRoutingPolicyCommand,
+  PaymentRoutingPolicyReadModel
+> {
   constructor(
     @Inject(PAYMENT_ROUTING_POLICY_REPOSITORY_PORT)
     private readonly policyRepository: PaymentRoutingPolicyRepository,
@@ -465,13 +465,10 @@ export class ConfigureBranchRoutingPolicyCommand {
 }
 
 @CommandHandler(ConfigureBranchRoutingPolicyCommand)
-export class ConfigureBranchRoutingPolicyHandler
-  implements
-    ICommandHandler<
-      ConfigureBranchRoutingPolicyCommand,
-      PaymentRoutingPolicyReadModel
-    >
-{
+export class ConfigureBranchRoutingPolicyHandler implements ICommandHandler<
+  ConfigureBranchRoutingPolicyCommand,
+  PaymentRoutingPolicyReadModel
+> {
   constructor(
     @Inject(PAYMENT_ROUTING_POLICY_REPOSITORY_PORT)
     private readonly policyRepository: PaymentRoutingPolicyRepository,

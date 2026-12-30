@@ -12,12 +12,20 @@ import {
   TRANSACTION_RUNNER,
   type TransactionRunner,
 } from '../../../../shared/application/ports/transaction-runner.port.js';
-import { PAYMENT_ACTOR_TYPE } from '../../domain/types/payment.types.js';
+import {
+  PAYMENT_ACTOR_TYPE,
+  PAYMENT_ATTEMPT_STATUS,
+  PAYMENT_INITIATION_STATUS,
+} from '../../domain/types/payment.types.js';
 import {
   PAYMENT_CONFIG_PORT,
+  PAYMENT_INITIATION_OPERATION_REPOSITORY_PORT,
   PAYMENT_OUTBOX_REPOSITORY_PORT,
+  PAYMENT_SETTLEMENT_RECOVERY_REPOSITORY_PORT,
   type PaymentConfigPort,
+  type PaymentInitiationOperationRepository,
   type PaymentOutboxRepository,
+  type PaymentSettlementRecoveryRepository,
 } from '../ports/payment-supporting.ports.js';
 import {
   PAYMENT_REPOSITORY_PORT,
@@ -31,6 +39,14 @@ import { PaymentRefundExecutionService } from './payment-refund-execution.servic
 import { PaymentSettlementService } from './payment-settlement.service.js';
 
 const RECONCILIATION_BATCH_SIZE = 50;
+const RECONCILIATION_TX_RETRY_OPTIONS = {
+  retry: {
+    maxAttempts: 3,
+    initialDelayMs: 20,
+    maxDelayMs: 200,
+  },
+} as const;
+const MAX_RECOVERY_ATTEMPTS = 8;
 
 @Injectable()
 export class PaymentReconciliationService {
@@ -41,6 +57,10 @@ export class PaymentReconciliationService {
     private readonly refundRepository: RefundRepository,
     @Inject(PAYMENT_OUTBOX_REPOSITORY_PORT)
     private readonly outboxRepository: PaymentOutboxRepository,
+    @Inject(PAYMENT_INITIATION_OPERATION_REPOSITORY_PORT)
+    private readonly initiationOperationRepository: PaymentInitiationOperationRepository,
+    @Inject(PAYMENT_SETTLEMENT_RECOVERY_REPOSITORY_PORT)
+    private readonly settlementRecoveryRepository: PaymentSettlementRecoveryRepository,
     @Inject(PAYMENT_CONFIG_PORT)
     private readonly configPort: PaymentConfigPort,
     @Inject(TRANSACTION_RUNNER)
@@ -54,6 +74,8 @@ export class PaymentReconciliationService {
   ) {}
 
   async runReconciliationBatch(): Promise<{
+    readonly appliedRecoveries: number;
+    readonly escalatedInitiations: number;
     readonly escalatedAttempts: number;
     readonly reconciledAttempts: number;
     readonly reconciledRefunds: number;
@@ -63,6 +85,166 @@ export class PaymentReconciliationService {
     const staleBefore = new Date(
       now.getTime() - config.staleAttemptGraceSeconds * 1000,
     );
+
+    // Step 0: Drain durable Phase-3 settlement recoveries (verified at gateway, DB apply interrupted).
+    let appliedRecoveries = 0;
+    const dueRecoveries =
+      await this.settlementRecoveryRepository.findDuePending(
+        now,
+        RECONCILIATION_BATCH_SIZE,
+      );
+    for (const recovery of dueRecoveries) {
+      try {
+        await this.settlementService.applyPendingRecovery(recovery);
+        appliedRecoveries += 1;
+      } catch (error) {
+        await this.settlementRecoveryRepository.markFailedRetry({
+          attemptId: recovery.attemptId,
+          failureCode:
+            error instanceof Error ? error.name : 'SETTLEMENT_RECOVERY_FAILED',
+          failureMessage: error instanceof Error ? error.message : null,
+          nextRetryAt: new Date(
+            now.getTime() + 60_000 * 2 ** Math.min(recovery.attempts, 6),
+          ),
+          maxAttempts: MAX_RECOVERY_ATTEMPTS,
+          now,
+        });
+        this.logger.error('Failed applying pending settlement recovery', {
+          event: 'payment.reconciliation_recovery_failed',
+          paymentId: recovery.paymentId,
+          attemptId: recovery.attemptId,
+          errorType: error instanceof Error ? error.name : 'UnknownError',
+        });
+      }
+    }
+
+    // Step 1a: Escalate stale IN_PROGRESS initiation operations whose lease expired.
+    let escalatedInitiations = 0;
+    const staleOpIds =
+      await this.initiationOperationRepository.findStaleInProgressIds(
+        now,
+        RECONCILIATION_BATCH_SIZE,
+      );
+    for (const opId of staleOpIds) {
+      try {
+        const escalatedOp = await this.transactionRunner.execute(async (tx) => {
+          const lockedOp =
+            await this.initiationOperationRepository.findByIdForUpdate(
+              opId,
+              tx,
+            );
+          if (
+            !lockedOp ||
+            lockedOp.status !== PAYMENT_INITIATION_STATUS.IN_PROGRESS ||
+            !lockedOp.isLeaseExpired(now)
+          ) {
+            return false;
+          }
+          const lockedPayment = await this.paymentRepository.findByIdForUpdate(
+            lockedOp.paymentId,
+            tx,
+          );
+          const expectedOpVersion = lockedOp.version;
+          const attempt =
+            lockedPayment && lockedOp.finalAttemptId
+              ? (lockedPayment.attempts.find(
+                  (item) => item.id === lockedOp.finalAttemptId,
+                ) ?? null)
+              : null;
+
+          if (!attempt) {
+            lockedOp.markFailed({
+              failureCode: 'STALE_INITIATION_NO_ATTEMPT',
+              now,
+            });
+            await this.initiationOperationRepository.update(
+              lockedOp,
+              expectedOpVersion,
+              tx,
+            );
+            return true;
+          }
+
+          if (
+            attempt.status === PAYMENT_ATTEMPT_STATUS.SUCCEEDED ||
+            attempt.status === PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED ||
+            attempt.status === PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER
+          ) {
+            lockedOp.markCompleted({
+              finalAttemptId: attempt.id,
+              outcomeCode: attempt.status,
+              now,
+            });
+            await this.initiationOperationRepository.update(
+              lockedOp,
+              expectedOpVersion,
+              tx,
+            );
+            return false;
+          }
+
+          if (attempt.status === PAYMENT_ATTEMPT_STATUS.FAILED) {
+            lockedOp.markFailed({
+              finalAttemptId: attempt.id,
+              failureCode: attempt.failureCode ?? 'ATTEMPT_FAILED_DEFINITIVE',
+              now,
+            });
+            await this.initiationOperationRepository.update(
+              lockedOp,
+              expectedOpVersion,
+              tx,
+            );
+            return false;
+          }
+
+          if (
+            lockedPayment &&
+            (attempt.status === 'INITIATION_PENDING' ||
+              attempt.status === 'VERIFY_PENDING')
+          ) {
+            const expectedPaymentVersion = lockedPayment.version;
+            lockedPayment.recordAttemptUnknown({
+              attemptId: attempt.id,
+              reasonCode: 'STALE_INITIATION_LEASE_EXPIRED',
+              reasonMessage:
+                'Initiation lease expired; escalated to unknown for reconciliation.',
+              nextReconcileAt: now,
+              actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+              now,
+            });
+            const events = lockedPayment.pullDomainEvents();
+            await this.paymentRepository.update(
+              lockedPayment,
+              expectedPaymentVersion,
+              tx,
+            );
+            await this.outboxRepository.enqueue(events, tx);
+          }
+
+          lockedOp.markRequiresReconciliation({
+            finalAttemptId: attempt.id,
+            reasonCode: 'STALE_INITIATION_LEASE_EXPIRED',
+            now,
+          });
+          await this.initiationOperationRepository.update(
+            lockedOp,
+            expectedOpVersion,
+            tx,
+          );
+          return true;
+        }, RECONCILIATION_TX_RETRY_OPTIONS);
+
+        if (escalatedOp) {
+          escalatedInitiations += 1;
+        }
+      } catch (error) {
+        this.logger.error('Failed escalating stale initiation operation', {
+          event: 'payment.reconciliation_initiation_escalate_failed',
+          initiationId: opId,
+          errorType: error instanceof Error ? error.name : 'UnknownError',
+        });
+      }
+    }
 
     let escalatedAttempts = 0;
     const staleCandidates =
@@ -92,7 +274,8 @@ export class PaymentReconciliationService {
           // Only escalate AWAITING_CUSTOMER when payment deadline + grace has elapsed.
           if (
             attempt.status === 'AWAITING_CUSTOMER' &&
-            locked.expiresAt.getTime() + config.staleAttemptGraceSeconds * 1000 >
+            locked.expiresAt.getTime() +
+              config.staleAttemptGraceSeconds * 1000 >
               now.getTime()
           ) {
             return false;
@@ -111,8 +294,32 @@ export class PaymentReconciliationService {
           const events = locked.pullDomainEvents();
           await this.paymentRepository.update(locked, expectedVersion, tx);
           await this.outboxRepository.enqueue(events, tx);
+
+          if (attempt.initiationId) {
+            const lockedOp =
+              await this.initiationOperationRepository.findByIdForUpdate(
+                attempt.initiationId,
+                tx,
+              );
+            if (
+              lockedOp &&
+              lockedOp.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS
+            ) {
+              const expectedOpVersion = lockedOp.version;
+              lockedOp.markRequiresReconciliation({
+                finalAttemptId: attempt.id,
+                reasonCode: 'STALE_IN_FLIGHT_ATTEMPT',
+                now,
+              });
+              await this.initiationOperationRepository.update(
+                lockedOp,
+                expectedOpVersion,
+                tx,
+              );
+            }
+          }
           return true;
-        });
+        }, RECONCILIATION_TX_RETRY_OPTIONS);
 
         if (escalated) {
           escalatedAttempts += 1;
@@ -170,6 +377,12 @@ export class PaymentReconciliationService {
       }
     }
 
-    return { escalatedAttempts, reconciledAttempts, reconciledRefunds };
+    return {
+      appliedRecoveries,
+      escalatedInitiations,
+      escalatedAttempts,
+      reconciledAttempts,
+      reconciledRefunds,
+    };
   }
 }

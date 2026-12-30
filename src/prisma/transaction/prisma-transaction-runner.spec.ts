@@ -247,6 +247,67 @@ describe('PrismaTransactionRunner', () => {
       expect(transactionMock).toHaveBeenCalledOnce();
     });
 
+    it('should retry when a raw SQL P2010 carries TransactionWriteConflict (40P01 / 40001)', async () => {
+      const rawDeadlockError = new Prisma.PrismaClientKnownRequestError(
+        'Raw query failed. Code: `40P01`.',
+        {
+          code: 'P2010',
+          clientVersion: '7.10.1',
+          meta: {
+            driverAdapterError: {
+              cause: {
+                kind: 'TransactionWriteConflict',
+                originalCode: '40P01',
+              },
+            },
+          },
+        },
+      );
+
+      let attempt = 0;
+      transactionMock.mockImplementation(async (callback) => {
+        attempt += 1;
+        const result = await callback(transactionClient);
+        if (attempt < 2) {
+          throw rawDeadlockError;
+        }
+        return result;
+      });
+
+      const operation = vi.fn(async (): Promise<string> => 'recovered');
+      const result = await sut.execute(operation, createRetryOptions());
+
+      expect(result).toBe('recovered');
+      expect(transactionMock).toHaveBeenCalledTimes(2);
+      expect(operation).toHaveBeenCalledTimes(2);
+    });
+
+    it('should not retry a P2010 error when driverAdapterError is not a write conflict', async () => {
+      const nonConflictRawError = new Prisma.PrismaClientKnownRequestError(
+        'Raw query failed. Code: `22P02`.',
+        {
+          code: 'P2010',
+          clientVersion: '7.10.1',
+          meta: {
+            driverAdapterError: {
+              cause: {
+                kind: 'InvalidInputValue',
+                originalCode: '22P02',
+              },
+            },
+          },
+        },
+      );
+
+      transactionMock.mockRejectedValue(nonConflictRawError);
+
+      await expect(
+        sut.execute(async () => 'result', createRetryOptions()),
+      ).rejects.toBe(nonConflictRawError);
+
+      expect(transactionMock).toHaveBeenCalledOnce();
+    });
+
     it('should stop retrying after maxAttempts is reached', async () => {
       const serializationError = createPrismaError('P2034');
 

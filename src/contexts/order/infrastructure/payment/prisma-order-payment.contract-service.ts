@@ -27,58 +27,98 @@ export class PrismaOrderPaymentContractService implements OrderPaymentContract {
   ): Promise<OrderPaymentSnapshot | null> {
     try {
       const client = this.getClient(transactionContext);
-      const record = await client.order.findUnique({
-        where: { id: orderId },
-        select: {
-          id: true,
-          orderNumber: true,
-          organizationId: true,
-          branchId: true,
-          customerId: true,
-          pricingQuoteId: true,
-          status: true,
-          paymentStatus: true,
-          currency: true,
-          finalTotalInToman: true,
-          version: true,
-        },
-      });
-
-      if (!record) {
-        return null;
-      }
-
-      const orderPayable = OrderMoney.fromBigIntToman(
-        record.finalTotalInToman,
-        'finalTotalInToman',
-        record.currency,
-      ).amountInToman;
-
-      // OPEN-12: Gateway fee formula/legality unresolved; keep explicit as 0.
-      const gatewayFeeAmountInToman = 0;
-
-      return {
-        orderId: record.id,
-        orderNumber: record.orderNumber,
-        organizationId: record.organizationId,
-        branchId: record.branchId,
-        customerId: record.customerId,
-        pricingQuoteId: record.pricingQuoteId,
-        orderStatus: record.status,
-        paymentStatus: record.paymentStatus,
-        orderPayableAmountInToman: orderPayable,
-        gatewayFeeAmountInToman,
-        payableAmountInToman: orderPayable + gatewayFeeAmountInToman,
-        currency: 'TOMAN',
-        paymentEligible:
-          record.status === ORDER_STATUS.PENDING &&
-          record.paymentStatus === ORDER_PAYMENT_STATUS.UNPAID &&
-          orderPayable > 0,
-        orderVersion: record.version,
-      };
+      return await this.loadSnapshot(orderId, client);
     } catch (error) {
       throw normalizePrismaError(error);
     }
+  }
+
+  async findOrderPaymentSnapshotForUpdate(
+    orderId: string,
+    transactionContext: TransactionContext,
+  ): Promise<OrderPaymentSnapshot | null> {
+    try {
+      const tx = this.requireTxClient(transactionContext);
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id"
+        FROM "orders"
+        WHERE "id" = ${orderId}
+        FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        return null;
+      }
+      return await this.loadSnapshot(orderId, tx);
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
+  private async loadSnapshot(
+    orderId: string,
+    client: OrderDbClient,
+  ): Promise<OrderPaymentSnapshot | null> {
+    const record = await client.order.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true,
+        orderNumber: true,
+        organizationId: true,
+        branchId: true,
+        customerId: true,
+        pricingQuoteId: true,
+        status: true,
+        paymentStatus: true,
+        cancelledByActorType: true,
+        cancellationCategory: true,
+        cancellationReason: true,
+        cancelledAt: true,
+        currency: true,
+        finalTotalInToman: true,
+        version: true,
+      },
+    });
+
+    if (!record) {
+      return null;
+    }
+
+    const orderPayable = OrderMoney.fromBigIntToman(
+      record.finalTotalInToman,
+      'finalTotalInToman',
+      record.currency,
+    ).amountInToman;
+
+    // OPEN-12: Gateway fee formula/legality unresolved; keep explicit as 0.
+    const gatewayFeeAmountInToman = 0;
+
+    return {
+      orderId: record.id,
+      orderNumber: record.orderNumber,
+      organizationId: record.organizationId,
+      branchId: record.branchId,
+      customerId: record.customerId,
+      pricingQuoteId: record.pricingQuoteId,
+      orderStatus: record.status,
+      paymentStatus: record.paymentStatus,
+      cancelledByActorType: record.cancelledByActorType,
+      cancellationCategory:
+        record.cancellationCategory ??
+        (record.status === ORDER_STATUS.CANCELLED
+          ? 'LEGACY_UNCLASSIFIED'
+          : null),
+      cancellationReason: record.cancellationReason,
+      cancelledAt: record.cancelledAt,
+      orderPayableAmountInToman: orderPayable,
+      gatewayFeeAmountInToman,
+      payableAmountInToman: orderPayable + gatewayFeeAmountInToman,
+      currency: 'TOMAN',
+      paymentEligible:
+        record.status === ORDER_STATUS.PENDING &&
+        record.paymentStatus === ORDER_PAYMENT_STATUS.UNPAID &&
+        orderPayable > 0,
+      orderVersion: record.version,
+    };
   }
 
   async recordOrderPaid(

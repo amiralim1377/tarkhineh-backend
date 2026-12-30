@@ -2,22 +2,27 @@ import { describe, expect, it } from 'vitest';
 
 import { UniqueId } from '../../../shared/domain/value-objects/unique-id.vo.js';
 import { MerchantAccount } from './entities/merchant-account.entity.js';
+import { PaymentInitiationOperation } from './entities/payment-initiation-operation.entity.js';
 import { PaymentRoutingPolicy } from './entities/payment-routing-policy.entity.js';
 import { Payment } from './entities/payment.entity.js';
 import { Refund } from './entities/refund.entity.js';
 import {
   InvalidPaymentDataError,
+  MerchantAccountCredentialRefLockedError,
   PaymentAlreadySettledError,
   PaymentAttemptBlockedError,
   PaymentCalculationOverflowError,
   PaymentSettlementMismatchError,
   PaymentStateTransitionNotAllowedError,
   RefundApprovalRequiredError,
+  RefundExceedsRefundableAmountError,
   RefundStateTransitionNotAllowedError,
   RoutingNoEligibleGatewayError,
   RoutingOptionNotAllowedError,
 } from './errors/payment-domain.errors.js';
+import { CancelledOrderRefundPolicy } from './policies/cancelled-order-refund.policy.js';
 import { GatewayRoutingPolicy } from './policies/gateway-routing.policy.js';
+import { RefundCapacityPolicy } from './policies/refund-capacity.policy.js';
 import {
   BRANCH_ELIGIBILITY_MODE,
   GATEWAY_HEALTH_STATUS,
@@ -25,6 +30,7 @@ import {
   MERCHANT_ACCOUNT_STATUS,
   PAYMENT_ACTOR_TYPE,
   PAYMENT_ATTEMPT_STATUS,
+  PAYMENT_INITIATION_STATUS,
   PAYMENT_STATUS,
   REFUND_SOURCE_TYPE,
   REFUND_STATUS,
@@ -35,6 +41,11 @@ import { CredentialSecretRef } from './value-objects/credential-secret-ref.vo.js
 import { GatewayProviderCode } from './value-objects/gateway-provider-code.vo.js';
 import { IdempotencyKey } from './value-objects/idempotency-key.vo.js';
 import { PaymentDeadline } from './value-objects/payment-deadline.vo.js';
+import {
+  computeLegacyPaymentInitiationFingerprintV1,
+  computePaymentInitiationFingerprintV2,
+  matchesInitiationFingerprint,
+} from './value-objects/payment-initiation-fingerprint.vo.js';
 import { PaymentMoney } from './value-objects/payment-money.vo.js';
 import { ProviderTransactionRef } from './value-objects/provider-transaction-ref.vo.js';
 import { RoutingEntry } from './value-objects/routing-entry.vo.js';
@@ -66,7 +77,9 @@ describe('Payment Domain Value Objects', () => {
     const b = PaymentMoney.fromToman(50_000);
     expect(a.add(b).amountInToman).toBe(150_000);
     expect(a.subtract(b).amountInToman).toBe(50_000);
-    expect(PaymentMoney.fromBigIntToman(a.toBigInt(), 'test').equals(a)).toBe(true);
+    expect(PaymentMoney.fromBigIntToman(a.toBigInt(), 'test').equals(a)).toBe(
+      true,
+    );
 
     expect(() => PaymentMoney.fromToman(-1)).toThrow(InvalidPaymentDataError);
     expect(() => PaymentMoney.fromToman(10.5)).toThrow(InvalidPaymentDataError);
@@ -107,9 +120,9 @@ describe('Payment Domain Value Objects', () => {
     );
 
     expect(PaymentDeadline.create(EXPIRES_AT, NOW).isExpired(NOW)).toBe(false);
-    expect(PaymentDeadline.create(EXPIRES_AT, NOW).isExpired(AFTER_EXPIRY)).toBe(
-      true,
-    );
+    expect(
+      PaymentDeadline.create(EXPIRES_AT, NOW).isExpired(AFTER_EXPIRY),
+    ).toBe(true);
     expect(() => PaymentDeadline.create(NOW, NOW)).toThrow(
       InvalidPaymentDataError,
     );
@@ -330,7 +343,9 @@ describe('MerchantAccount, RoutingPolicy, and GatewayRoutingPolicy', () => {
       provider: GatewayProviderCode.FAKE,
       displayName: `Account ${id}`,
       environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
-      credentialSecretRef: CredentialSecretRef.create(`ORG_${id.toUpperCase()}`),
+      credentialSecretRef: CredentialSecretRef.create(
+        `ORG_${id.toUpperCase()}`,
+      ),
       branchEligibilityMode: mode,
       allowedBranchIds: allowed,
       status: MERCHANT_ACCOUNT_STATUS.ACTIVE,
@@ -339,7 +354,11 @@ describe('MerchantAccount, RoutingPolicy, and GatewayRoutingPolicy', () => {
   }
 
   it('enforces central Organization ownership and branch eligibility rules', () => {
-    const restricted = buildAccount('acc1', BRANCH_ELIGIBILITY_MODE.SELECTED_BRANCHES, ['branch-a']);
+    const restricted = buildAccount(
+      'acc1',
+      BRANCH_ELIGIBILITY_MODE.SELECTED_BRANCHES,
+      ['branch-a'],
+    );
     expect(restricted.ownerBranchId).toBeNull();
     expect(restricted.isEligibleForBranch('branch-a')).toBe(true);
     expect(restricted.isEligibleForBranch('branch-b')).toBe(false);
@@ -412,7 +431,10 @@ describe('MerchantAccount, RoutingPolicy, and GatewayRoutingPolicy', () => {
             enabled: true,
           }),
           account: accB,
-          health: { status: GATEWAY_HEALTH_STATUS.DEGRADED, circuitOpenUntil: null },
+          health: {
+            status: GATEWAY_HEALTH_STATUS.DEGRADED,
+            circuitOpenUntil: null,
+          },
           supportsInitiation: true,
           supportsCurrency: true,
           credentialAvailable: true,
@@ -426,7 +448,10 @@ describe('MerchantAccount, RoutingPolicy, and GatewayRoutingPolicy', () => {
             enabled: true,
           }),
           account: accC,
-          health: { status: GATEWAY_HEALTH_STATUS.HEALTHY, circuitOpenUntil: null },
+          health: {
+            status: GATEWAY_HEALTH_STATUS.HEALTHY,
+            circuitOpenUntil: null,
+          },
           supportsInitiation: true,
           supportsCurrency: true,
           credentialAvailable: true,
@@ -492,7 +517,9 @@ describe('Refund Aggregate Invariants', () => {
   it('requires manager approval before execution or manual handling', () => {
     const refund = createRefund();
     expect(refund.reservesCapacity()).toBe(true);
-    expect(() => refund.startExecution(NOW)).toThrow(RefundApprovalRequiredError);
+    expect(() => refund.startExecution(NOW)).toThrow(
+      RefundApprovalRequiredError,
+    );
     expect(() =>
       refund.requireManualHandling({
         reason: 'No API refund',
@@ -544,5 +571,237 @@ describe('Refund Aggregate Invariants', () => {
     r2.reopenForRetry({ managerUserId: 'mgr-1', now: NOW });
     expect(r2.status).toBe(REFUND_STATUS.APPROVED);
     expect(r2.reservesCapacity()).toBe(true);
+  });
+
+  it('reopens EXPIRED/FAILED/CANCELLED Payment for new attempt, records EXCESS_SETTLED on second capture, and isolates two refund buckets', () => {
+    const payment = createTestPayment();
+    const att1 = payment.startAttempt({
+      attemptId: new UniqueId('att-reopen-1'),
+      merchantAccountId: 'acct-1',
+      provider: GatewayProviderCode.FAKE,
+      routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC,
+      callbackTokenHash: 'hash-r1',
+      now: NOW,
+    });
+    payment.markAttemptInitiationPending(att1.id, NOW);
+    payment.markAttemptAwaitingCustomer({
+      attemptId: att1.id,
+      providerTransactionId: 'tx-r1',
+      redirectUrl: 'https://fake.local/r1',
+      now: NOW,
+    });
+
+    // Fail definitively and expire Payment.
+    payment.recordAttemptFailed({
+      attemptId: att1.id,
+      failureCode: 'CANCELLED_AT_BANK',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      now: NOW,
+    });
+    payment.expire(AFTER_EXPIRY);
+    expect(payment.status).toBe(PAYMENT_STATUS.EXPIRED);
+
+    // Reopen EXPIRED Payment with fresh deadline under Option A.
+    const refreshedExpiry = new Date(AFTER_EXPIRY.getTime() + 900_000);
+    payment.reopenForNewAttempt({
+      expiresAt: refreshedExpiry,
+      actorType: PAYMENT_ACTOR_TYPE.CUSTOMER,
+      actorUserId: 'cust-1',
+      now: AFTER_EXPIRY,
+    });
+    expect(payment.status).toBe(PAYMENT_STATUS.PENDING);
+    expect(payment.expiresAt.getTime()).toBe(refreshedExpiry.getTime());
+
+    // Start second attempt and settle it first -> att-reopen-2 is authoritative winner.
+    const att2 = payment.startAttempt({
+      attemptId: new UniqueId('att-reopen-2'),
+      merchantAccountId: 'acct-2',
+      provider: GatewayProviderCode.FAKE,
+      routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC,
+      callbackTokenHash: 'hash-r2',
+      now: AFTER_EXPIRY,
+    });
+    payment.markAttemptInitiationPending(att2.id, AFTER_EXPIRY);
+    const firstWin = payment.recordAttemptSucceeded({
+      attemptId: att2.id,
+      evidence: {
+        provider: GatewayProviderCode.FAKE,
+        merchantAccountId: 'acct-2',
+        amount: PaymentMoney.fromPositiveToman(250_000),
+        transactionRef: ProviderTransactionRef.create({
+          providerTransactionId: 'tx-r2',
+        }),
+        verifiedAt: AFTER_EXPIRY,
+      },
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    expect(firstWin.becameSettled).toBe(true);
+    expect(firstWin.excessSettled).toBe(false);
+    expect(payment.succeededAttemptId).toBe(att2.id);
+
+    // Now late independent verified capture on att-reopen-1 must become EXCESS_SETTLED (not overwrite winner!).
+    const secondLateCapture = payment.recordAttemptSucceeded({
+      attemptId: att1.id,
+      evidence: {
+        provider: GatewayProviderCode.FAKE,
+        merchantAccountId: 'acct-1',
+        amount: PaymentMoney.fromPositiveToman(250_000),
+        transactionRef: ProviderTransactionRef.create({
+          providerTransactionId: 'tx-r1',
+        }),
+        verifiedAt: new Date(AFTER_EXPIRY.getTime() + 60_000),
+      },
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    expect(secondLateCapture.becameSettled).toBe(false);
+    expect(secondLateCapture.excessSettled).toBe(true);
+    expect(att1.status).toBe(PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED);
+    expect(payment.succeededAttemptId).toBe(att2.id);
+
+    // Two-bucket isolation: Bucket 1 full capacity = 250_000, Bucket 2 = 250_000 independently.
+    expect(
+      RefundCapacityPolicy.computeNormalRemainingCapacity({
+        payment,
+        reservedNonExcessBigInt: 0n,
+      }).amountInToman,
+    ).toBe(250_000);
+    expect(
+      RefundCapacityPolicy.computeExcessAttemptRemainingCapacity({
+        attempt: att1,
+        reservedExcessBigInt: 0n,
+      }).amountInToman,
+    ).toBe(250_000);
+
+    RefundCapacityPolicy.assertNormalRefundFitsCapacity({
+      payment,
+      requestedAmount: PaymentMoney.fromPositiveToman(250_000),
+      reservedNonExcessBigInt: 0n,
+    });
+    expect(() =>
+      RefundCapacityPolicy.assertExcessRefundFitsCapacity({
+        attempt: att1,
+        requestedAmount: PaymentMoney.fromPositiveToman(250_001),
+        reservedExcessBigInt: 0n,
+      }),
+    ).toThrow(RefundExceedsRefundableAmountError);
+
+    // Completing Bucket 2 excess refund reduces att1 excess capacity without touching Payment.refundedAmount!
+    payment.applyExcessRefundCompleted({
+      attemptId: att1.id,
+      refundedDelta: PaymentMoney.fromPositiveToman(250_000),
+      now: new Date(AFTER_EXPIRY.getTime() + 120_000),
+    });
+    expect(att1.refundedAmount.amountInToman).toBe(250_000);
+    expect(payment.refundedAmount.amountInToman).toBe(0);
+  });
+
+  it('enforces CancelledOrderRefundPolicy, PaymentInitiationOperation lifecycle, and MerchantAccount credential immutability', () => {
+    const branchDecision = CancelledOrderRefundPolicy.evaluate({
+      cancellationCategory: 'BRANCH_REJECTED',
+      remainingRefundableAmount: PaymentMoney.fromPositiveToman(180_000),
+    });
+    expect(branchDecision.sourceType).toBe(
+      REFUND_SOURCE_TYPE.ORDER_BRANCH_REJECTION,
+    );
+    expect(branchDecision.requiresPolicyRatification).toBe(true);
+
+    const customerDecision = CancelledOrderRefundPolicy.evaluate({
+      cancellationCategory: 'CUSTOMER_REQUESTED',
+      remainingRefundableAmount: PaymentMoney.fromPositiveToman(180_000),
+    });
+    expect(customerDecision.sourceType).toBe(
+      REFUND_SOURCE_TYPE.CANCELLED_ORDER_SETTLEMENT,
+    );
+    expect(customerDecision.requiresPolicyRatification).toBe(true);
+
+    // Initiation fingerprint V2 & V1 check.
+    const fpV2 = computePaymentInitiationFingerprintV2({
+      organizationId: 'org-1',
+      orderId: 'order-1',
+      customerId: 'cust-1',
+      selectedMerchantAccountId: null,
+      allowAutomaticFallback: true,
+    });
+    expect(
+      matchesInitiationFingerprint({
+        storedFingerprint: fpV2,
+        fingerprintVersion: 2,
+        request: {
+          organizationId: 'org-1',
+          orderId: 'order-1',
+          customerId: 'cust-1',
+          selectedMerchantAccountId: null,
+          allowAutomaticFallback: false,
+        },
+      }),
+    ).toBe(false);
+
+    const fpV1 = computeLegacyPaymentInitiationFingerprintV1({
+      orderId: 'order-1',
+      customerId: 'cust-1',
+      selectedMerchantAccountId: null,
+    });
+    expect(
+      matchesInitiationFingerprint({
+        storedFingerprint: fpV1,
+        fingerprintVersion: 1,
+        request: {
+          organizationId: 'org-1',
+          orderId: 'order-1',
+          customerId: 'cust-1',
+          selectedMerchantAccountId: null,
+          allowAutomaticFallback: true,
+        },
+      }),
+    ).toBe(true);
+
+    // PaymentInitiationOperation state transitions & lease check.
+    const op = PaymentInitiationOperation.start({
+      organizationId: 'org-1',
+      orderId: 'order-1',
+      customerId: 'cust-1',
+      paymentId: 'pay-1',
+      idempotencyKey: IdempotencyKey.create('init-op-1'),
+      requestFingerprint: fpV2,
+      leaseOwner: 'worker-1',
+      leaseExpiresAt: new Date(NOW.getTime() + 30_000),
+      replayExpiresAt: new Date(NOW.getTime() + 86_400_000),
+      now: NOW,
+    });
+    expect(op.isLeaseExpired(NOW)).toBe(false);
+    expect(op.isLeaseExpired(new Date(NOW.getTime() + 30_000))).toBe(true);
+    op.extendForAttempt({
+      attemptId: 'att-1',
+      leaseOwner: 'worker-1',
+      leaseExpiresAt: new Date(NOW.getTime() + 60_000),
+      now: NOW,
+    });
+    op.markCompleted({
+      finalAttemptId: 'att-1',
+      outcomeCode: 'AWAITING_CUSTOMER',
+      now: NOW,
+    });
+    expect(op.status).toBe(PAYMENT_INITIATION_STATUS.COMPLETED);
+
+    // MerchantAccount credentialSecretRef immutability & historical deactivated usability.
+    const account = MerchantAccount.create({
+      organizationId: 'org-1',
+      provider: GatewayProviderCode.FAKE,
+      displayName: 'Org Primary',
+      environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
+      credentialSecretRef: CredentialSecretRef.create('ORG_PRIMARY'),
+      now: NOW,
+    });
+    expect(() =>
+      account.update({
+        credentialSecretRef: CredentialSecretRef.create('ORG_NEW_REF'),
+        hasExistingTransactions: true,
+        now: NOW,
+      }),
+    ).toThrow(MerchantAccountCredentialRefLockedError);
+
+    account.deactivate(NOW);
+    expect(account.status).toBe(MERCHANT_ACCOUNT_STATUS.INACTIVE);
+    expect(account.isUsableForHistoricalOperations()).toBe(true);
   });
 });

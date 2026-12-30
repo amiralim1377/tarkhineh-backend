@@ -16,6 +16,7 @@ import {
 import type { Refund } from '../../domain/entities/refund.entity.js';
 import {
   REFUND_CAPACITY_RESERVING_STATUSES,
+  REFUND_SOURCE_TYPE,
   REFUND_STATUS,
   type RefundSourceType,
 } from '../../domain/types/payment.types.js';
@@ -36,10 +37,12 @@ export class PrismaRefundRepository implements RefundRepository {
     transactionContext?: TransactionContext,
   ): Promise<Refund | null> {
     try {
-      const record = await this.getClient(transactionContext).refund.findUnique({
-        where: { id: refundId },
-        include: REFUND_AGGREGATE_INCLUDE,
-      });
+      const record = await this.getClient(transactionContext).refund.findUnique(
+        {
+          where: { id: refundId },
+          include: REFUND_AGGREGATE_INCLUDE,
+        },
+      );
       return record ? PrismaPaymentMapper.refundToDomain(record) : null;
     } catch (error) {
       throw normalizePrismaError(error);
@@ -130,6 +133,29 @@ export class PrismaRefundRepository implements RefundRepository {
       const agg = await tx.refund.aggregate({
         where: {
           paymentId,
+          sourceType: { not: REFUND_SOURCE_TYPE.EXCESS_PAYMENT },
+          status: { in: [...REFUND_CAPACITY_RESERVING_STATUSES] },
+          ...(excludeRefundId ? { id: { not: excludeRefundId } } : {}),
+        },
+        _sum: { amountInToman: true },
+      });
+      return agg._sum.amountInToman ?? 0n;
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
+  async sumCapacityReservingAmountForAttempt(
+    paymentAttemptId: string,
+    transactionContext: TransactionContext,
+    excludeRefundId?: string,
+  ): Promise<bigint> {
+    try {
+      const tx = this.requireTxClient(transactionContext);
+      const agg = await tx.refund.aggregate({
+        where: {
+          paymentAttemptId,
+          sourceType: REFUND_SOURCE_TYPE.EXCESS_PAYMENT,
           status: { in: [...REFUND_CAPACITY_RESERVING_STATUSES] },
           ...(excludeRefundId ? { id: { not: excludeRefundId } } : {}),
         },

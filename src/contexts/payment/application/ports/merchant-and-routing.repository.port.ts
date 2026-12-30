@@ -50,6 +50,11 @@ export interface MerchantAccountRepository {
     transactionContext?: TransactionContext,
   ): Promise<readonly MerchantAccount[]>;
 
+  hasTransactions(
+    merchantAccountId: string,
+    transactionContext?: TransactionContext,
+  ): Promise<boolean>;
+
   save(
     account: MerchantAccount,
     transactionContext?: TransactionContext,

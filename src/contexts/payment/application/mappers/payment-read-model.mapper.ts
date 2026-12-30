@@ -1,8 +1,10 @@
 import type { MerchantAccount } from '../../domain/entities/merchant-account.entity.js';
 import type { PaymentAttempt } from '../../domain/entities/payment-attempt.entity.js';
+import type { PaymentInitiationOperation } from '../../domain/entities/payment-initiation-operation.entity.js';
 import type { Payment } from '../../domain/entities/payment.entity.js';
 import type { PaymentRoutingPolicy } from '../../domain/entities/payment-routing-policy.entity.js';
 import type { Refund } from '../../domain/entities/refund.entity.js';
+import { PAYMENT_ATTEMPT_STATUS } from '../../domain/types/payment.types.js';
 import type {
   MerchantAccountReadModel,
   PaymentAttemptReadModel,
@@ -12,20 +14,26 @@ import type {
 } from '../read-models/payment.read-models.js';
 
 export class PaymentReadModelMapper {
-  static toAttemptReadModel(attempt: PaymentAttempt): PaymentAttemptReadModel {
+  static toAttemptReadModel(
+    attempt: PaymentAttempt,
+    options?: { readonly redactRedirectUrl?: boolean },
+  ): PaymentAttemptReadModel {
+    const redirectUrl = options?.redactRedirectUrl ? null : attempt.redirectUrl;
     return {
       id: attempt.id,
       paymentId: attempt.paymentId,
+      initiationId: attempt.initiationId,
       merchantAccountId: attempt.merchantAccountId,
       provider: attempt.provider.value,
       attemptNumber: attempt.attemptNumber,
       status: attempt.status,
       amountInToman: attempt.amount.amountInToman,
+      refundedExcessAmountInToman: attempt.refundedAmount.amountInToman,
       currency: attempt.currency,
       routingDecisionMode: attempt.routingDecisionMode,
       providerTransactionId: attempt.providerTransactionId,
       providerReference: attempt.providerReference,
-      redirectUrl: attempt.redirectUrl,
+      redirectUrl,
       initiatedAt: attempt.initiatedAt,
       verifiedAt: attempt.verifiedAt,
       completedAt: attempt.completedAt,
@@ -39,7 +47,15 @@ export class PaymentReadModelMapper {
     };
   }
 
-  static toPaymentReadModel(payment: Payment): PaymentReadModel {
+  static toPaymentReadModel(
+    payment: Payment,
+    options?: {
+      readonly initiationOperation?: PaymentInitiationOperation | null;
+      readonly isReplay?: boolean;
+      readonly redactExpiredRedirects?: boolean;
+    },
+  ): PaymentReadModel {
+    const sanitizeRedirects = Boolean(options?.redactExpiredRedirects);
     return {
       id: payment.id,
       organizationId: payment.organizationId,
@@ -59,8 +75,23 @@ export class PaymentReadModelMapper {
       succeededAt: payment.succeededAt,
       succeededAttemptId: payment.succeededAttemptId,
       lateSettlement: payment.lateSettlement,
+      ...(options?.initiationOperation
+        ? {
+            initiation: {
+              initiationId: options.initiationOperation.id,
+              status: options.initiationOperation.status,
+              finalAttemptId: options.initiationOperation.finalAttemptId,
+              replay: Boolean(options.isReplay),
+            },
+          }
+        : {}),
       attempts: payment.attempts.map((attempt) =>
-        PaymentReadModelMapper.toAttemptReadModel(attempt),
+        PaymentReadModelMapper.toAttemptReadModel(attempt, {
+          redactRedirectUrl:
+            sanitizeRedirects &&
+            (attempt.status !== PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER ||
+              payment.isSettled()),
+        }),
       ),
       version: payment.version,
       createdAt: payment.createdAt,

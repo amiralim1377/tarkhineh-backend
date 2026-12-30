@@ -35,7 +35,9 @@ import {
 import {
   PrismaGatewayHealthRepository,
   PrismaPaymentCallbackInboxRepository,
+  PrismaPaymentInitiationOperationRepository,
   PrismaPaymentOutboxRepository,
+  PrismaPaymentSettlementRecoveryRepository,
 } from '../../../src/contexts/payment/infrastructure/persistence/prisma-payment-supporting.repositories.js';
 import { PrismaPaymentRepository } from '../../../src/contexts/payment/infrastructure/persistence/prisma-payment.repository.js';
 import { PrismaRefundRepository } from '../../../src/contexts/payment/infrastructure/persistence/prisma-refund.repository.js';
@@ -48,13 +50,16 @@ import { registerIntegrationTestInfrastructure } from '../infrastructure/testing
 
 const infrastructure = registerIntegrationTestInfrastructure();
 
-async function seedOrderRow(prisma: PrismaClient, input: {
-  orderId: string;
-  orgId: string;
-  branchId: string;
-  customerId: string;
-  amountInToman: bigint;
-}) {
+async function seedOrderRow(
+  prisma: PrismaClient,
+  input: {
+    orderId: string;
+    orgId: string;
+    branchId: string;
+    customerId: string;
+    amountInToman: bigint;
+  },
+) {
   await prisma.order.create({
     data: {
       id: input.orderId,
@@ -96,6 +101,8 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
   let refundRepo: PrismaRefundRepository;
   let outboxRepo: PrismaPaymentOutboxRepository;
   let inboxRepo: PrismaPaymentCallbackInboxRepository;
+  let initiationOpRepo: PrismaPaymentInitiationOperationRepository;
+  let settlementRecoveryRepo: PrismaPaymentSettlementRecoveryRepository;
   let healthRepo: PrismaGatewayHealthRepository;
   let txRunner: PrismaTransactionRunner;
   let orderContract: PrismaOrderPaymentContractService;
@@ -117,6 +124,10 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
     refundRepo = new PrismaRefundRepository(prisma);
     outboxRepo = new PrismaPaymentOutboxRepository(prisma);
     inboxRepo = new PrismaPaymentCallbackInboxRepository(prisma);
+    initiationOpRepo = new PrismaPaymentInitiationOperationRepository(prisma);
+    settlementRecoveryRepo = new PrismaPaymentSettlementRecoveryRepository(
+      prisma,
+    );
     healthRepo = new PrismaGatewayHealthRepository(prisma);
     txRunner = new PrismaTransactionRunner(prisma);
     orderContract = new PrismaOrderPaymentContractService(prisma);
@@ -337,6 +348,8 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
       getConfig: () => ({
         defaultTimeoutSeconds: 900,
         staleAttemptGraceSeconds: 120,
+        initiationLeaseSeconds: 60,
+        initiationReplayWindowSeconds: 86_400,
         callbackBaseUrl: 'http://localhost:3000',
         activeEnvironment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
         reconciliationIntervalMs: 30_000,
@@ -371,9 +384,13 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
     });
     const settlementSvc = new PaymentSettlementService(
       paymentRepo,
+      refundRepo,
       accountRepo,
       healthRepo,
       outboxRepo,
+      inboxRepo,
+      initiationOpRepo,
+      settlementRecoveryRepo,
       orderContract,
       registry,
       secretResolver,
@@ -398,6 +415,8 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
       paymentRepo,
       refundRepo,
       outboxRepo,
+      initiationOpRepo,
+      settlementRecoveryRepo,
       configPort,
       txRunner,
       settlementSvc,
@@ -415,7 +434,9 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
       'recon-tx-1',
     );
 
-    const updatedOrder = await prisma.order.findUnique({ where: { id: orderId } });
+    const updatedOrder = await prisma.order.findUnique({
+      where: { id: orderId },
+    });
     expect(updatedOrder?.paymentStatus).toBe('PAID');
 
     // Outbox dispatcher claims and publishes payment.succeeded event.
@@ -432,6 +453,7 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
       paymentRepo,
       refundRepo,
       outboxRepo,
+      orderContract,
     );
     const [rA, rB] = await Promise.all([
       txRunner.execute((tx) =>

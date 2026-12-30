@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Inject } from '@nestjs/common';
 import { CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 
@@ -19,6 +19,7 @@ import {
   type TransactionRunner,
 } from '../../../../shared/application/ports/transaction-runner.port.js';
 import { Payment } from '../../domain/entities/payment.entity.js';
+import { PaymentInitiationOperation } from '../../domain/entities/payment-initiation-operation.entity.js';
 import {
   PaymentAlreadySettledError,
   PaymentAttemptBlockedError,
@@ -27,9 +28,16 @@ import {
 import {
   PAYMENT_ACTOR_TYPE,
   PAYMENT_ATTEMPT_STATUS,
+  PAYMENT_CALLBACK_INBOX_STATUS,
+  PAYMENT_INITIATION_STATUS,
   PAYMENT_STATUS,
 } from '../../domain/types/payment.types.js';
 import { IdempotencyKey } from '../../domain/value-objects/idempotency-key.vo.js';
+import {
+  computePaymentInitiationFingerprintV2,
+  matchesInitiationFingerprint,
+  normalizeInitiationFallbackFlag,
+} from '../../domain/value-objects/payment-initiation-fingerprint.vo.js';
 import { PaymentMoney } from '../../domain/value-objects/payment-money.vo.js';
 import {
   PaymentAttemptNotFoundError,
@@ -37,6 +45,7 @@ import {
   PaymentCallbackInvalidError,
   PaymentCredentialUnavailableError,
   PaymentIdempotencyConflictError,
+  PaymentInitiationInProgressError,
   PaymentNotFoundError,
   PaymentOrderNotEligibleError,
   PaymentOrderNotFoundError,
@@ -57,16 +66,21 @@ import {
   type PaymentSecretResolverPort,
 } from '../ports/payment-secret-resolver.port.js';
 import {
+  DuplicateInitiationOperationError,
   PAYMENT_AUTHORIZATION_PORT,
   PAYMENT_CALLBACK_INBOX_REPOSITORY_PORT,
   PAYMENT_CONFIG_PORT,
+  PAYMENT_INITIATION_OPERATION_REPOSITORY_PORT,
   PAYMENT_ORDER_PORT,
   PAYMENT_OUTBOX_REPOSITORY_PORT,
+  PAYMENT_SETTLEMENT_RECOVERY_REPOSITORY_PORT,
   type PaymentAuthorizationPort,
   type PaymentCallbackInboxRepository,
   type PaymentConfigPort,
+  type PaymentInitiationOperationRepository,
   type PaymentOrderPort,
   type PaymentOutboxRepository,
+  type PaymentSettlementRecoveryRepository,
 } from '../ports/payment-supporting.ports.js';
 import {
   DuplicateActivePaymentAttemptError,
@@ -80,6 +94,13 @@ import { PaymentRoutingService } from '../services/payment-routing.service.js';
 import { PaymentSettlementService } from '../services/payment-settlement.service.js';
 
 const DEFAULT_RECONCILE_BACKOFF_SECONDS = 60;
+const PAYMENT_TX_RETRY_OPTIONS = {
+  retry: {
+    maxAttempts: 3,
+    initialDelayMs: 20,
+    maxDelayMs: 200,
+  },
+} as const;
 
 export class InitiatePaymentCommand {
   constructor(
@@ -94,9 +115,10 @@ export class InitiatePaymentCommand {
 }
 
 @CommandHandler(InitiatePaymentCommand)
-export class InitiatePaymentHandler
-  implements ICommandHandler<InitiatePaymentCommand, PaymentReadModel>
-{
+export class InitiatePaymentHandler implements ICommandHandler<
+  InitiatePaymentCommand,
+  PaymentReadModel
+> {
   constructor(
     @Inject(PAYMENT_REPOSITORY_PORT)
     private readonly paymentRepository: PaymentRepository,
@@ -108,6 +130,10 @@ export class InitiatePaymentHandler
     private readonly gatewayRegistry: PaymentGatewayRegistry,
     @Inject(PAYMENT_SECRET_RESOLVER_PORT)
     private readonly secretResolver: PaymentSecretResolverPort,
+    @Inject(PAYMENT_INITIATION_OPERATION_REPOSITORY_PORT)
+    private readonly initiationOperationRepository: PaymentInitiationOperationRepository,
+    @Inject(PAYMENT_SETTLEMENT_RECOVERY_REPOSITORY_PORT)
+    private readonly settlementRecoveryRepository: PaymentSettlementRecoveryRepository,
     @Inject(PAYMENT_CONFIG_PORT)
     private readonly configPort: PaymentConfigPort,
     @Inject(SECURE_TOKEN_FACTORY)
@@ -129,7 +155,8 @@ export class InitiatePaymentHandler
     const customerId = command.input.customerId.trim();
     const orderId = command.input.orderId.trim();
 
-    const orderSnapshot = await this.orderPort.findOrderPaymentSnapshot(orderId);
+    const orderSnapshot =
+      await this.orderPort.findOrderPaymentSnapshot(orderId);
     if (!orderSnapshot) {
       throw new PaymentOrderNotFoundError(orderId);
     }
@@ -139,45 +166,128 @@ export class InitiatePaymentHandler
       );
     }
 
-    const requestFingerprint = createHash('sha256')
-      .update(
-        JSON.stringify({
-          orderId,
-          customerId,
-          selectedMerchantAccountId: selectedAccountId,
-        }),
-      )
-      .digest('hex');
-
-    // Replay check for identical idempotency key.
-    const byIdempotency = await this.paymentRepository.findByIdempotencyKey(
-      orderSnapshot.organizationId,
-      idempotencyKey.value,
+    const allowFallback = normalizeInitiationFallbackFlag(
+      selectedAccountId,
+      command.input.allowAutomaticFallback,
     );
-    if (byIdempotency) {
-      if (byIdempotency.requestFingerprint !== requestFingerprint) {
+    const fingerprintInput = {
+      organizationId: orderSnapshot.organizationId,
+      orderId,
+      customerId,
+      selectedMerchantAccountId: selectedAccountId,
+      allowAutomaticFallback: allowFallback,
+    } as const;
+    const requestFingerprint =
+      computePaymentInitiationFingerprintV2(fingerprintInput);
+
+    // 1. Operation-level replay check on payment_initiation_idempotency.
+    const replayNow = this.clock.now();
+    const existingOp =
+      await this.initiationOperationRepository.findByIdempotencyKey(
+        orderSnapshot.organizationId,
+        idempotencyKey.value,
+      );
+    if (existingOp) {
+      if (
+        !matchesInitiationFingerprint({
+          storedFingerprint: existingOp.requestFingerprint,
+          fingerprintVersion: existingOp.fingerprintVersion,
+          request: fingerprintInput,
+        })
+      ) {
         throw new PaymentIdempotencyConflictError(idempotencyKey.value);
       }
-      return PaymentReadModelMapper.toPaymentReadModel(byIdempotency);
+
+      if (
+        existingOp.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS &&
+        !existingOp.isLeaseExpired(replayNow)
+      ) {
+        throw new PaymentInitiationInProgressError(idempotencyKey.value);
+      }
+
+      if (existingOp.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS) {
+        const recovered = await this.recoverExpiredLease({
+          organizationId: orderSnapshot.organizationId,
+          orderId,
+          paymentId: existingOp.paymentId,
+          idempotencyKey: idempotencyKey.value,
+          fingerprintInput,
+        });
+        if (
+          recovered.operation.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS
+        ) {
+          throw new PaymentInitiationInProgressError(idempotencyKey.value);
+        }
+        return PaymentReadModelMapper.toPaymentReadModel(recovered.payment, {
+          initiationOperation: recovered.operation,
+          isReplay: true,
+          redactExpiredRedirects: true,
+        });
+      }
+
+      const replayPayment = await this.paymentRepository.findById(
+        existingOp.paymentId,
+      );
+      if (!replayPayment) {
+        throw new PaymentNotFoundError(existingOp.paymentId);
+      }
+      return PaymentReadModelMapper.toPaymentReadModel(replayPayment, {
+        initiationOperation: existingOp,
+        isReplay: true,
+        redactExpiredRedirects: true,
+      });
     }
 
-    const existingActive =
-      await this.paymentRepository.findActiveByOrderId(orderId);
-    if (existingActive) {
-      if (existingActive.isSettled()) {
-        throw new PaymentAlreadySettledError(existingActive.id);
-      }
-      if (existingActive.status === PAYMENT_STATUS.REQUIRES_RECONCILIATION) {
-        throw new PaymentReconciliationRequiredError(existingActive.id);
-      }
-      const blocking = existingActive.findActiveOrUnknownAttempt();
-      if (blocking) {
-        throw new PaymentAttemptBlockedError(existingActive.id, blocking.status);
-      }
-      // Verify quote/amount immutability on reused PENDING Payment.
+    // 2. Legacy backfill fallback if row predates payment_initiation_idempotency.
+    const legacyByIdempotency =
+      await this.paymentRepository.findByIdempotencyKey(
+        orderSnapshot.organizationId,
+        idempotencyKey.value,
+      );
+    if (legacyByIdempotency) {
       if (
-        existingActive.pricingQuoteId !== orderSnapshot.pricingQuoteId ||
-        existingActive.orderPayableAmount.amountInToman !==
+        legacyByIdempotency.requestFingerprint &&
+        !matchesInitiationFingerprint({
+          storedFingerprint: legacyByIdempotency.requestFingerprint,
+          fingerprintVersion: 1,
+          request: fingerprintInput,
+        })
+      ) {
+        throw new PaymentIdempotencyConflictError(idempotencyKey.value);
+      }
+      return PaymentReadModelMapper.toPaymentReadModel(legacyByIdempotency, {
+        isReplay: true,
+        redactExpiredRedirects: true,
+      });
+    }
+
+    // 3. Fast pre-flight checks (non-authoritative; authoritative check runs under orders FOR UPDATE inside Phase 1 TX).
+    if (!orderSnapshot.paymentEligible) {
+      throw new PaymentOrderNotEligibleError(
+        orderId,
+        `Order status "${orderSnapshot.orderStatus}" / paymentStatus "${orderSnapshot.paymentStatus}" cannot accept online payment.`,
+      );
+    }
+
+    const existingPreFlight =
+      await this.paymentRepository.findByOrderId(orderId);
+    if (existingPreFlight) {
+      if (existingPreFlight.isSettled()) {
+        throw new PaymentAlreadySettledError(existingPreFlight.id);
+      }
+      if (existingPreFlight.status === PAYMENT_STATUS.REQUIRES_RECONCILIATION) {
+        throw new PaymentReconciliationRequiredError(existingPreFlight.id);
+      }
+      const blocking = existingPreFlight.findActiveOrUnknownAttempt();
+      if (blocking) {
+        throw new PaymentAttemptBlockedError(
+          existingPreFlight.id,
+          blocking.status,
+        );
+      }
+      if (
+        existingPreFlight.pricingQuoteId !== orderSnapshot.pricingQuoteId ||
+        existingPreFlight.orderPayableAmount.amountInToman !==
           orderSnapshot.orderPayableAmountInToman
       ) {
         throw new PaymentOrderNotEligibleError(
@@ -185,11 +295,6 @@ export class InitiatePaymentHandler
           'Order pricing quote changed since payment obligation was created.',
         );
       }
-    } else if (!orderSnapshot.paymentEligible) {
-      throw new PaymentOrderNotEligibleError(
-        orderId,
-        `Order status "${orderSnapshot.orderStatus}" / paymentStatus "${orderSnapshot.paymentStatus}" cannot accept online payment.`,
-      );
     }
 
     const effectiveRouting = await this.routingService.resolveEffectiveRouting({
@@ -198,16 +303,15 @@ export class InitiatePaymentHandler
       currency: orderSnapshot.currency,
     });
 
-    const isAutomaticMode = selectedAccountId === null;
-    const allowFallback =
-      isAutomaticMode && (command.input.allowAutomaticFallback ?? true);
     const maxAttempts = allowFallback
       ? Math.max(1, effectiveRouting.eligibleCandidates.length)
       : 1;
     const triedAccountIds: string[] = [];
 
     const config = this.configPort.getConfig();
-    let currentPaymentId = existingActive?.id ?? null;
+    const leaseOwner = `initiate:${randomUUID()}`;
+    let currentOperationId: string | null = null;
+    let lastFailedPayment: Payment | null = null;
 
     for (let tryIndex = 0; tryIndex < maxAttempts; tryIndex += 1) {
       const selected = this.routingService.selectCandidate({
@@ -221,118 +325,360 @@ export class InitiatePaymentHandler
         selected.candidate.account.credentialSecretRef.value,
       );
       if (!credentials) {
-        if (allowFallback) {
-          triedAccountIds.push(selected.candidate.account.id);
+        triedAccountIds.push(selected.candidate.account.id);
+        const hasMoreWithCreds =
+          allowFallback &&
+          effectiveRouting.eligibleCandidates.some(
+            (c) =>
+              c.entry.automaticEligible &&
+              !triedAccountIds.includes(c.account.id) &&
+              Boolean(
+                this.secretResolver.resolveCredential(
+                  c.account.credentialSecretRef.value,
+                ),
+              ),
+          );
+        if (hasMoreWithCreds) {
           continue;
+        }
+        if (currentOperationId && lastFailedPayment) {
+          const finalizedOp = await this.finalizeOperationFailed({
+            operationId: currentOperationId,
+            failureCode: 'NO_MORE_ELIGIBLE_CREDENTIALS',
+          });
+          return PaymentReadModelMapper.toPaymentReadModel(lastFailedPayment, {
+            initiationOperation: finalizedOp,
+          });
         }
         throw new PaymentCredentialUnavailableError();
       }
 
       const issuedCallbackToken = this.tokenFactory.create({ byteLength: 32 });
-      const now = this.clock.now();
 
-      // Phase 1: short atomic TX to create/reuse Payment + create Attempt (INITIATION_PENDING).
-      let createdAttemptInfo: {
-        readonly payment: Payment;
-        readonly attemptId: string;
-      };
+      // Phase 1: short atomic TX in canonical lock order orders(1) -> payments(2) -> payment_initiation_idempotency(3) -> payment_attempts(4).
+      type Phase1Outcome =
+        | {
+            readonly kind: 'CREATED';
+            readonly paymentId: string;
+            readonly attemptId: string;
+            readonly payableAmountInToman: number;
+            readonly currency: Payment['currency'];
+            readonly organizationId: string;
+            readonly branchId: string;
+            readonly orderId: string;
+            readonly operation: PaymentInitiationOperation;
+          }
+        | {
+            readonly kind: 'REPLAY';
+            readonly payment: Payment;
+            readonly operation: PaymentInitiationOperation | null;
+          };
+
+      let phase1Result: Phase1Outcome;
       try {
-        createdAttemptInfo = await this.transactionRunner.execute(async (tx) => {
-          let payment: Payment;
-          let isNewPayment = false;
+        phase1Result = await this.transactionRunner.execute(async (tx) => {
+          const now = this.clock.now();
+          const leaseExpiresAt = new Date(
+            now.getTime() + config.initiationLeaseSeconds * 1000,
+          );
+          const replayExpiresAt = new Date(
+            now.getTime() + config.initiationReplayWindowSeconds * 1000,
+          );
 
-          if (currentPaymentId) {
-            const locked = await this.paymentRepository.findByIdForUpdate(
-              currentPaymentId,
+          // Rank 1: Always lock authoritative Order row first on EVERY attempt (create, reuse, reopen, fallback).
+          const lockedOrder =
+            await this.orderPort.findOrderPaymentSnapshotForUpdate(orderId, tx);
+          if (!lockedOrder) {
+            throw new PaymentOrderNotFoundError(orderId);
+          }
+          if (lockedOrder.customerId !== customerId) {
+            throw new PaymentAuthorizationDeniedError(
+              'Customer does not own this order.',
+            );
+          }
+
+          let op =
+            await this.initiationOperationRepository.findByIdempotencyKeyForUpdate(
+              lockedOrder.organizationId,
+              idempotencyKey.value,
               tx,
             );
-            if (!locked) {
-              throw new PaymentNotFoundError(currentPaymentId);
+          if (op) {
+            if (
+              !matchesInitiationFingerprint({
+                storedFingerprint: op.requestFingerprint,
+                fingerprintVersion: op.fingerprintVersion,
+                request: fingerprintInput,
+              })
+            ) {
+              throw new PaymentIdempotencyConflictError(idempotencyKey.value);
             }
-            payment = locked;
-          } else {
-            const existingInsideTx =
-              await this.paymentRepository.findActiveByOrderId(orderId, tx);
-            if (existingInsideTx) {
-              const locked = await this.paymentRepository.findByIdForUpdate(
-                existingInsideTx.id,
-                tx,
-              );
-              if (!locked) {
-                throw new PaymentNotFoundError(existingInsideTx.id);
+
+            if (tryIndex === 0) {
+              if (
+                op.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS &&
+                !op.isLeaseExpired(now)
+              ) {
+                throw new PaymentInitiationInProgressError(
+                  idempotencyKey.value,
+                );
               }
-              payment = locked;
-            } else {
-              isNewPayment = true;
-              payment = Payment.create({
-                organizationId: orderSnapshot.organizationId,
-                branchId: orderSnapshot.branchId,
-                orderId: orderSnapshot.orderId,
-                customerId: orderSnapshot.customerId,
-                pricingQuoteId: orderSnapshot.pricingQuoteId,
-                orderPayableAmount: PaymentMoney.fromPositiveToman(
-                  orderSnapshot.orderPayableAmountInToman,
-                  orderSnapshot.currency,
-                ),
-                gatewayFeeAmount: PaymentMoney.fromToman(
-                  orderSnapshot.gatewayFeeAmountInToman,
-                  orderSnapshot.currency,
-                ),
-                idempotencyKey,
-                requestFingerprint,
-                expiresAt: new Date(
-                  now.getTime() + config.defaultTimeoutSeconds * 1000,
-                ),
+              if (op.status !== PAYMENT_INITIATION_STATUS.IN_PROGRESS) {
+                const lockedPaymentReplay =
+                  await this.paymentRepository.findByOrderIdForUpdate(
+                    orderId,
+                    tx,
+                  );
+                if (!lockedPaymentReplay) {
+                  throw new PaymentNotFoundError(op.paymentId);
+                }
+                return {
+                  kind: 'REPLAY' as const,
+                  payment: lockedPaymentReplay,
+                  operation: op,
+                };
+              }
+            }
+          }
+
+          if (!lockedOrder.paymentEligible) {
+            if (tryIndex > 0 && op) {
+              const lockedPaymentAbort =
+                await this.paymentRepository.findByOrderIdForUpdate(
+                  orderId,
+                  tx,
+                );
+              const opExpectedVersion = op.version;
+              op.markFailed({
+                failureCode: 'ORDER_NO_LONGER_ELIGIBLE',
                 now,
               });
+              await this.initiationOperationRepository.update(
+                op,
+                opExpectedVersion,
+                tx,
+              );
+              if (lockedPaymentAbort) {
+                return {
+                  kind: 'REPLAY' as const,
+                  payment: lockedPaymentAbort,
+                  operation: op,
+                };
+              }
+            }
+            throw new PaymentOrderNotEligibleError(
+              orderId,
+              `Order status "${lockedOrder.orderStatus}" / paymentStatus "${lockedOrder.paymentStatus}" cannot accept online payment.`,
+            );
+          }
+
+          // Rank 2: Lock Payment for Order (one Payment obligation per Order under Option A).
+          let payment = await this.paymentRepository.findByOrderIdForUpdate(
+            orderId,
+            tx,
+          );
+          let isNewPayment = false;
+
+          if (!payment) {
+            isNewPayment = true;
+            payment = Payment.create({
+              organizationId: lockedOrder.organizationId,
+              branchId: lockedOrder.branchId,
+              orderId: lockedOrder.orderId,
+              customerId: lockedOrder.customerId,
+              pricingQuoteId: lockedOrder.pricingQuoteId,
+              orderPayableAmount: PaymentMoney.fromPositiveToman(
+                lockedOrder.orderPayableAmountInToman,
+                lockedOrder.currency,
+              ),
+              gatewayFeeAmount: PaymentMoney.fromToman(
+                lockedOrder.gatewayFeeAmountInToman,
+                lockedOrder.currency,
+              ),
+              idempotencyKey: null,
+              requestFingerprint: null,
+              expiresAt: new Date(
+                now.getTime() + config.defaultTimeoutSeconds * 1000,
+              ),
+              now,
+            });
+          } else {
+            if (payment.isSettled()) {
+              throw new PaymentAlreadySettledError(payment.id);
+            }
+            if (payment.status === PAYMENT_STATUS.REQUIRES_RECONCILIATION) {
+              throw new PaymentReconciliationRequiredError(payment.id);
+            }
+            const blocking = payment.findActiveOrUnknownAttempt();
+            if (blocking) {
+              throw new PaymentAttemptBlockedError(payment.id, blocking.status);
+            }
+            if (
+              payment.pricingQuoteId !== lockedOrder.pricingQuoteId ||
+              payment.orderPayableAmount.amountInToman !==
+                lockedOrder.orderPayableAmountInToman
+            ) {
+              throw new PaymentOrderNotEligibleError(
+                orderId,
+                'Order pricing quote changed since payment obligation was created.',
+              );
             }
           }
 
-          if (payment.status === PAYMENT_STATUS.REQUIRES_RECONCILIATION) {
-            throw new PaymentReconciliationRequiredError(payment.id);
+          // Handle stale expired lease recovery inside the same canonical lock chain.
+          if (
+            tryIndex === 0 &&
+            op &&
+            op.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS
+          ) {
+            const recoveredOp = await this.resolveExpiredInProgressOpInTx({
+              payment,
+              operation: op,
+              now,
+              tx,
+            });
+            return {
+              kind: 'REPLAY' as const,
+              payment,
+              operation: recoveredOp,
+            };
           }
 
-          const expectedVersion = payment.version;
+          if (
+            payment.status === PAYMENT_STATUS.FAILED ||
+            payment.status === PAYMENT_STATUS.CANCELLED ||
+            payment.status === PAYMENT_STATUS.EXPIRED ||
+            (payment.status === PAYMENT_STATUS.PENDING &&
+              payment.deadline.isExpired(now))
+          ) {
+            payment.reopenForNewAttempt({
+              expiresAt: new Date(
+                now.getTime() + config.defaultTimeoutSeconds * 1000,
+              ),
+              actorType: PAYMENT_ACTOR_TYPE.CUSTOMER,
+              actorUserId: customerId,
+              now,
+            });
+          }
+
+          let isNewOp = false;
+          if (!op) {
+            isNewOp = true;
+            op = PaymentInitiationOperation.start({
+              organizationId: lockedOrder.organizationId,
+              orderId: lockedOrder.orderId,
+              customerId: lockedOrder.customerId,
+              paymentId: payment.id,
+              idempotencyKey,
+              requestFingerprint,
+              fingerprintVersion: 2,
+              leaseOwner,
+              leaseExpiresAt,
+              replayExpiresAt,
+              now,
+            });
+          }
+
+          // Persist Payment first if new (no attempts yet) -> persist Operation (FK to payments) -> add Attempt (FK to operation) -> update both.
+          let expectedPaymentVersion = payment.version;
+          if (isNewPayment) {
+            await this.paymentRepository.save(payment, tx);
+            expectedPaymentVersion = 1;
+          }
+
+          let expectedOpVersion = op.version;
+          if (isNewOp) {
+            await this.initiationOperationRepository.save(op, tx);
+            expectedOpVersion = 1;
+          }
+
           const attempt = payment.startAttempt({
             merchantAccountId: selected.candidate.account.id,
             provider: selected.candidate.account.provider,
             routingDecisionMode: selected.decisionMode,
             callbackTokenHash: issuedCallbackToken.tokenHash,
+            initiationId: op.id,
             now,
           });
           payment.markAttemptInitiationPending(attempt.id, now);
+          op.extendForAttempt({
+            attemptId: attempt.id,
+            leaseOwner,
+            leaseExpiresAt,
+            now,
+          });
 
           const events = payment.pullDomainEvents();
-          if (isNewPayment) {
-            await this.paymentRepository.save(payment, tx);
-          } else {
-            await this.paymentRepository.update(payment, expectedVersion, tx);
-          }
+          await this.paymentRepository.update(
+            payment,
+            expectedPaymentVersion,
+            tx,
+          );
+          await this.initiationOperationRepository.update(
+            op,
+            expectedOpVersion,
+            tx,
+          );
           await this.outboxRepository.enqueue(events, tx);
 
-          return { payment, attemptId: attempt.id };
-        });
+          return {
+            kind: 'CREATED' as const,
+            paymentId: payment.id,
+            attemptId: attempt.id,
+            payableAmountInToman: payment.payableAmount.amountInToman,
+            currency: payment.currency,
+            organizationId: payment.organizationId,
+            branchId: payment.branchId,
+            orderId: payment.orderId,
+            operation: op,
+          };
+        }, PAYMENT_TX_RETRY_OPTIONS);
       } catch (error) {
         if (
+          error instanceof DuplicateInitiationOperationError ||
           error instanceof DuplicatePaymentIdempotencyError ||
           error instanceof DuplicateActivePaymentOrderError ||
           error instanceof DuplicateActivePaymentAttemptError
         ) {
-          const winnerByKey = await this.paymentRepository.findByIdempotencyKey(
-            orderSnapshot.organizationId,
-            idempotencyKey.value,
-          );
-          if (winnerByKey) {
-            if (winnerByKey.requestFingerprint !== requestFingerprint) {
+          const winnerOp =
+            await this.initiationOperationRepository.findByIdempotencyKey(
+              orderSnapshot.organizationId,
+              idempotencyKey.value,
+            );
+          if (winnerOp) {
+            if (
+              !matchesInitiationFingerprint({
+                storedFingerprint: winnerOp.requestFingerprint,
+                fingerprintVersion: winnerOp.fingerprintVersion,
+                request: fingerprintInput,
+              })
+            ) {
               throw new PaymentIdempotencyConflictError(idempotencyKey.value);
             }
-            return PaymentReadModelMapper.toPaymentReadModel(winnerByKey);
+            if (winnerOp.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS) {
+              throw new PaymentInitiationInProgressError(idempotencyKey.value);
+            }
+            const winnerPayment = await this.paymentRepository.findById(
+              winnerOp.paymentId,
+            );
+            if (winnerPayment) {
+              return PaymentReadModelMapper.toPaymentReadModel(winnerPayment, {
+                initiationOperation: winnerOp,
+                isReplay: true,
+                redactExpiredRedirects: true,
+              });
+            }
           }
 
           const winnerByOrder =
-            await this.paymentRepository.findActiveByOrderId(orderId);
+            await this.paymentRepository.findByOrderId(orderId);
           if (winnerByOrder) {
-            if (winnerByOrder.status === PAYMENT_STATUS.REQUIRES_RECONCILIATION) {
+            if (winnerByOrder.isSettled()) {
+              throw new PaymentAlreadySettledError(winnerByOrder.id);
+            }
+            if (
+              winnerByOrder.status === PAYMENT_STATUS.REQUIRES_RECONCILIATION
+            ) {
               throw new PaymentReconciliationRequiredError(winnerByOrder.id);
             }
             const blocking = winnerByOrder.findActiveOrUnknownAttempt();
@@ -347,25 +693,98 @@ export class InitiatePaymentHandler
         throw error;
       }
 
-      currentPaymentId = createdAttemptInfo.payment.id;
-      const attemptId = createdAttemptInfo.attemptId;
+      if (phase1Result.kind === 'REPLAY') {
+        return PaymentReadModelMapper.toPaymentReadModel(phase1Result.payment, {
+          initiationOperation: phase1Result.operation,
+          isReplay: true,
+          redactExpiredRedirects: true,
+        });
+      }
+
+      const paymentId = phase1Result.paymentId;
+      const attemptId = phase1Result.attemptId;
+      currentOperationId = phase1Result.operation.id;
       const account = selected.candidate.account;
       const adapter = this.gatewayRegistry.getAdapter(account.provider.value);
       triedAccountIds.push(account.id);
+
+      // Best-effort pre-HTTP cancellation check (Strategy A optimization: avoids external call if cancelled right after Phase 1 commit).
+      const preHttpOrderSnapshot =
+        await this.orderPort.findOrderPaymentSnapshot(orderId);
+      if (preHttpOrderSnapshot && !preHttpOrderSnapshot.paymentEligible) {
+        await this.transactionRunner.execute(async (tx) => {
+          await this.orderPort.findOrderPaymentSnapshotForUpdate(orderId, tx);
+          const lockedPayment = await this.paymentRepository.findByIdForUpdate(
+            paymentId,
+            tx,
+          );
+          const lockedOp =
+            await this.initiationOperationRepository.findByIdForUpdate(
+              phase1Result.operation.id,
+              tx,
+            );
+          const cancelNow = this.clock.now();
+          if (lockedPayment) {
+            const pendingAttempt = lockedPayment.requireAttempt(attemptId);
+            if (
+              pendingAttempt.status ===
+              PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING
+            ) {
+              const expectedPaymentVersion = lockedPayment.version;
+              lockedPayment.recordAttemptFailed({
+                attemptId,
+                failureCode: 'ORDER_CANCELLED_BEFORE_GATEWAY_DISPATCH',
+                failureMessage:
+                  'Order became ineligible before dispatching gateway request.',
+                actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+                now: cancelNow,
+              });
+              const events = lockedPayment.pullDomainEvents();
+              await this.paymentRepository.update(
+                lockedPayment,
+                expectedPaymentVersion,
+                tx,
+              );
+              await this.outboxRepository.enqueue(events, tx);
+            }
+          }
+          if (
+            lockedOp &&
+            lockedOp.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS
+          ) {
+            const expectedOpVersion = lockedOp.version;
+            lockedOp.markFailed({
+              finalAttemptId: attemptId,
+              failureCode: 'ORDER_CANCELLED_BEFORE_GATEWAY_DISPATCH',
+              now: cancelNow,
+            });
+            await this.initiationOperationRepository.update(
+              lockedOp,
+              expectedOpVersion,
+              tx,
+            );
+          }
+        }, PAYMENT_TX_RETRY_OPTIONS);
+
+        throw new PaymentOrderNotEligibleError(
+          orderId,
+          `Order status "${preHttpOrderSnapshot.orderStatus}" / paymentStatus "${preHttpOrderSnapshot.paymentStatus}" cannot accept online payment.`,
+        );
+      }
 
       // Phase 2: external gateway initiation call strictly outside DB transaction.
       let initResult: GatewayInitiationResult;
       try {
         initResult = await adapter.initiatePayment({
           attemptId,
-          paymentId: currentPaymentId,
-          orderId: orderSnapshot.orderId,
-          organizationId: orderSnapshot.organizationId,
-          branchId: orderSnapshot.branchId,
+          paymentId,
+          orderId: phase1Result.orderId,
+          organizationId: phase1Result.organizationId,
+          branchId: phase1Result.branchId,
           merchantAccountId: account.id,
           environment: account.environment,
-          amountInToman: createdAttemptInfo.payment.payableAmount.amountInToman,
-          currency: createdAttemptInfo.payment.currency,
+          amountInToman: phase1Result.payableAmountInToman,
+          currency: phase1Result.currency,
           callbackUrl: this.configPort.buildCallbackUrl(
             account.provider.value,
             attemptId,
@@ -376,7 +795,7 @@ export class InitiatePaymentHandler
       } catch (error) {
         this.logger.warn('Payment gateway initiate threw an exception', {
           event: 'payment.initiate_exception',
-          paymentId: currentPaymentId,
+          paymentId,
           attemptId,
           provider: account.provider.value,
           merchantAccountId: account.id,
@@ -390,15 +809,29 @@ export class InitiatePaymentHandler
         };
       }
 
-      // Phase 3: short atomic TX to persist initiation outcome + outbox.
-      const updatedPayment = await this.transactionRunner.execute(async (tx) => {
+      const canEvaluateMoreFallback =
+        allowFallback &&
+        tryIndex + 1 < maxAttempts &&
+        effectiveRouting.eligibleCandidates.some(
+          (c) =>
+            c.entry.automaticEligible &&
+            !triedAccountIds.includes(c.account.id),
+        );
+
+      // Phase 3: short atomic TX to persist initiation outcome + operation state + outbox.
+      const phase3Outcome = await this.transactionRunner.execute(async (tx) => {
         const locked = await this.paymentRepository.findByIdForUpdate(
-          currentPaymentId!,
+          paymentId,
           tx,
         );
         if (!locked) {
-          throw new PaymentNotFoundError(currentPaymentId!);
+          throw new PaymentNotFoundError(paymentId);
         }
+        const lockedOp =
+          await this.initiationOperationRepository.findByIdForUpdate(
+            phase1Result.operation.id,
+            tx,
+          );
         const persistNow = this.clock.now();
         const expectedVersion = locked.version;
 
@@ -411,7 +844,20 @@ export class InitiatePaymentHandler
             now: persistNow,
           });
           await this.paymentRepository.update(locked, expectedVersion, tx);
-          return locked;
+          if (lockedOp) {
+            const expectedOpVersion = lockedOp.version;
+            lockedOp.markCompleted({
+              finalAttemptId: attemptId,
+              outcomeCode: 'AWAITING_CUSTOMER',
+              now: persistNow,
+            });
+            await this.initiationOperationRepository.update(
+              lockedOp,
+              expectedOpVersion,
+              tx,
+            );
+          }
+          return { payment: locked, operation: lockedOp };
         }
 
         if (initResult.outcome === 'FAILED_DEFINITIVE') {
@@ -425,7 +871,23 @@ export class InitiatePaymentHandler
           const events = locked.pullDomainEvents();
           await this.paymentRepository.update(locked, expectedVersion, tx);
           await this.outboxRepository.enqueue(events, tx);
-          return locked;
+
+          const willTryFallback =
+            canEvaluateMoreFallback && locked.status !== PAYMENT_STATUS.EXPIRED;
+          if (lockedOp && !willTryFallback) {
+            const expectedOpVersion = lockedOp.version;
+            lockedOp.markFailed({
+              finalAttemptId: attemptId,
+              failureCode: initResult.failureCode,
+              now: persistNow,
+            });
+            await this.initiationOperationRepository.update(
+              lockedOp,
+              expectedOpVersion,
+              tx,
+            );
+          }
+          return { payment: locked, operation: lockedOp };
         }
 
         // UNKNOWN outcome blocks retries and automatic fallback!
@@ -442,8 +904,24 @@ export class InitiatePaymentHandler
         const events = locked.pullDomainEvents();
         await this.paymentRepository.update(locked, expectedVersion, tx);
         await this.outboxRepository.enqueue(events, tx);
-        return locked;
-      });
+
+        if (lockedOp) {
+          const expectedOpVersion = lockedOp.version;
+          lockedOp.markRequiresReconciliation({
+            finalAttemptId: attemptId,
+            reasonCode: initResult.reasonCode,
+            now: persistNow,
+          });
+          await this.initiationOperationRepository.update(
+            lockedOp,
+            expectedOpVersion,
+            tx,
+          );
+        }
+        return { payment: locked, operation: lockedOp };
+      }, PAYMENT_TX_RETRY_OPTIONS);
+
+      lastFailedPayment = phase3Outcome.payment;
 
       await this.settlementService.recordHealthOutcomeSafe(
         account.id,
@@ -452,43 +930,224 @@ export class InitiatePaymentHandler
 
       this.logger.info('Payment attempt initiation completed', {
         event: 'payment.attempt_initiation_completed',
-        paymentId: updatedPayment.id,
+        paymentId: phase3Outcome.payment.id,
         attemptId,
-        orderId: updatedPayment.orderId,
-        organizationId: updatedPayment.organizationId,
-        branchId: updatedPayment.branchId,
+        initiationId: phase1Result.operation.id,
+        orderId: phase3Outcome.payment.orderId,
+        organizationId: phase3Outcome.payment.organizationId,
+        branchId: phase3Outcome.payment.branchId,
         provider: account.provider.value,
         merchantAccountId: account.id,
         decisionMode: selected.decisionMode,
         outcome: initResult.outcome,
-        paymentStatus: updatedPayment.status,
+        paymentStatus: phase3Outcome.payment.status,
       });
 
       if (initResult.outcome !== 'FAILED_DEFINITIVE') {
-        return PaymentReadModelMapper.toPaymentReadModel(updatedPayment);
+        return PaymentReadModelMapper.toPaymentReadModel(
+          phase3Outcome.payment,
+          { initiationOperation: phase3Outcome.operation },
+        );
       }
 
       if (
-        !allowFallback ||
-        updatedPayment.status === PAYMENT_STATUS.EXPIRED ||
-        tryIndex + 1 >= maxAttempts
+        !canEvaluateMoreFallback ||
+        phase3Outcome.payment.status === PAYMENT_STATUS.EXPIRED
       ) {
-        return PaymentReadModelMapper.toPaymentReadModel(updatedPayment);
-      }
-
-      // Check whether another non-tried candidate exists before continuing fallback loop.
-      const hasRemaining = effectiveRouting.eligibleCandidates.some(
-        (c) =>
-          c.entry.automaticEligible && !triedAccountIds.includes(c.account.id),
-      );
-      if (!hasRemaining) {
-        return PaymentReadModelMapper.toPaymentReadModel(updatedPayment);
+        return PaymentReadModelMapper.toPaymentReadModel(
+          phase3Outcome.payment,
+          { initiationOperation: phase3Outcome.operation },
+        );
       }
     }
 
     throw new RoutingNoEligibleGatewayError(
       'No eligible payment gateway could initiate the payment.',
     );
+  }
+
+  private async finalizeOperationFailed(input: {
+    readonly operationId: string;
+    readonly failureCode: string;
+  }): Promise<PaymentInitiationOperation | null> {
+    return this.transactionRunner.execute(async (tx) => {
+      const lockedOp =
+        await this.initiationOperationRepository.findByIdForUpdate(
+          input.operationId,
+          tx,
+        );
+      if (
+        !lockedOp ||
+        lockedOp.status !== PAYMENT_INITIATION_STATUS.IN_PROGRESS
+      ) {
+        return lockedOp;
+      }
+      const expectedVersion = lockedOp.version;
+      lockedOp.markFailed({
+        failureCode: input.failureCode,
+        now: this.clock.now(),
+      });
+      await this.initiationOperationRepository.update(
+        lockedOp,
+        expectedVersion,
+        tx,
+      );
+      return lockedOp;
+    }, PAYMENT_TX_RETRY_OPTIONS);
+  }
+
+  private async recoverExpiredLease(input: {
+    readonly organizationId: string;
+    readonly orderId: string;
+    readonly paymentId: string;
+    readonly idempotencyKey: string;
+    readonly fingerprintInput: {
+      readonly organizationId: string;
+      readonly orderId: string;
+      readonly customerId: string;
+      readonly selectedMerchantAccountId: string | null;
+      readonly allowAutomaticFallback: boolean;
+    };
+  }): Promise<{
+    readonly payment: Payment;
+    readonly operation: PaymentInitiationOperation;
+  }> {
+    return this.transactionRunner.execute(async (tx) => {
+      const now = this.clock.now();
+      await this.orderPort.findOrderPaymentSnapshotForUpdate(input.orderId, tx);
+      const lockedPayment = await this.paymentRepository.findByOrderIdForUpdate(
+        input.orderId,
+        tx,
+      );
+      if (!lockedPayment) {
+        throw new PaymentNotFoundError(input.paymentId);
+      }
+      const lockedOp =
+        await this.initiationOperationRepository.findByIdempotencyKeyForUpdate(
+          input.organizationId,
+          input.idempotencyKey,
+          tx,
+        );
+      if (!lockedOp) {
+        throw new PaymentIdempotencyConflictError(input.idempotencyKey);
+      }
+      if (
+        !matchesInitiationFingerprint({
+          storedFingerprint: lockedOp.requestFingerprint,
+          fingerprintVersion: lockedOp.fingerprintVersion,
+          request: input.fingerprintInput,
+        })
+      ) {
+        throw new PaymentIdempotencyConflictError(input.idempotencyKey);
+      }
+      if (
+        lockedOp.status !== PAYMENT_INITIATION_STATUS.IN_PROGRESS ||
+        !lockedOp.isLeaseExpired(now)
+      ) {
+        return { payment: lockedPayment, operation: lockedOp };
+      }
+      const updatedOp = await this.resolveExpiredInProgressOpInTx({
+        payment: lockedPayment,
+        operation: lockedOp,
+        now,
+        tx,
+      });
+      return { payment: lockedPayment, operation: updatedOp };
+    }, PAYMENT_TX_RETRY_OPTIONS);
+  }
+
+  private async resolveExpiredInProgressOpInTx(input: {
+    readonly payment: Payment;
+    readonly operation: PaymentInitiationOperation;
+    readonly now: Date;
+    readonly tx: Parameters<PaymentRepository['save']>[1] & {};
+  }): Promise<PaymentInitiationOperation> {
+    const expectedOpVersion = input.operation.version;
+    const expectedPaymentVersion = input.payment.version;
+    const attempt = input.operation.finalAttemptId
+      ? (input.payment.attempts.find(
+          (item) => item.id === input.operation.finalAttemptId,
+        ) ?? null)
+      : null;
+
+    if (!attempt) {
+      input.operation.markFailed({
+        failureCode: 'INITIATION_LEASE_EXPIRED_WITHOUT_ATTEMPT',
+        now: input.now,
+      });
+      await this.initiationOperationRepository.update(
+        input.operation,
+        expectedOpVersion,
+        input.tx,
+      );
+      return input.operation;
+    }
+
+    if (
+      attempt.status === PAYMENT_ATTEMPT_STATUS.SUCCEEDED ||
+      attempt.status === PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED ||
+      attempt.status === PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER
+    ) {
+      input.operation.markCompleted({
+        finalAttemptId: attempt.id,
+        outcomeCode: attempt.status,
+        now: input.now,
+      });
+      await this.initiationOperationRepository.update(
+        input.operation,
+        expectedOpVersion,
+        input.tx,
+      );
+      return input.operation;
+    }
+
+    if (attempt.status === PAYMENT_ATTEMPT_STATUS.FAILED) {
+      input.operation.markFailed({
+        finalAttemptId: attempt.id,
+        failureCode: attempt.failureCode ?? 'ATTEMPT_FAILED_DEFINITIVE',
+        now: input.now,
+      });
+      await this.initiationOperationRepository.update(
+        input.operation,
+        expectedOpVersion,
+        input.tx,
+      );
+      return input.operation;
+    }
+
+    if (
+      attempt.status === PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING ||
+      attempt.status === PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING
+    ) {
+      input.payment.recordAttemptUnknown({
+        attemptId: attempt.id,
+        reasonCode: 'INITIATION_LEASE_EXPIRED',
+        reasonMessage:
+          'Initiation lease expired before outcome persistence; reconciliation required.',
+        nextReconcileAt: input.now,
+        actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+        now: input.now,
+      });
+      const events = input.payment.pullDomainEvents();
+      await this.paymentRepository.update(
+        input.payment,
+        expectedPaymentVersion,
+        input.tx,
+      );
+      await this.outboxRepository.enqueue(events, input.tx);
+    }
+
+    input.operation.markRequiresReconciliation({
+      finalAttemptId: attempt.id,
+      reasonCode: 'INITIATION_LEASE_EXPIRED',
+      now: input.now,
+    });
+    await this.initiationOperationRepository.update(
+      input.operation,
+      expectedOpVersion,
+      input.tx,
+    );
+    return input.operation;
   }
 }
 
@@ -505,9 +1164,10 @@ export class ProcessPaymentCallbackCommand {
 }
 
 @CommandHandler(ProcessPaymentCallbackCommand)
-export class ProcessPaymentCallbackHandler
-  implements ICommandHandler<ProcessPaymentCallbackCommand, PaymentReadModel>
-{
+export class ProcessPaymentCallbackHandler implements ICommandHandler<
+  ProcessPaymentCallbackCommand,
+  PaymentReadModel
+> {
   constructor(
     @Inject(PAYMENT_REPOSITORY_PORT)
     private readonly paymentRepository: PaymentRepository,
@@ -519,6 +1179,8 @@ export class ProcessPaymentCallbackHandler
     private readonly gatewayRegistry: PaymentGatewayRegistry,
     @Inject(PAYMENT_SECRET_RESOLVER_PORT)
     private readonly secretResolver: PaymentSecretResolverPort,
+    @Inject(PAYMENT_SETTLEMENT_RECOVERY_REPOSITORY_PORT)
+    private readonly settlementRecoveryRepository: PaymentSettlementRecoveryRepository,
     @Inject(CLOCK)
     private readonly clock: Clock,
     private readonly settlementService: PaymentSettlementService,
@@ -602,9 +1264,19 @@ export class ProcessPaymentCallbackHandler
       now: this.clock.now(),
     });
 
-    // Even if duplicate, return current verified payment state idempotently without re-settling.
-    if (inbox.isDuplicate && payment.isSettled()) {
-      return PaymentReadModelMapper.toPaymentReadModel(payment);
+    // Only short-circuit when this exact callback key was previously PROCESSED and no settlement recovery remains pending.
+    const pendingRecovery =
+      await this.settlementRecoveryRepository.findByAttemptId(attempt.id);
+    if (
+      inbox.isDuplicate &&
+      inbox.status === PAYMENT_CALLBACK_INBOX_STATUS.PROCESSED &&
+      (attempt.status === PAYMENT_ATTEMPT_STATUS.SUCCEEDED ||
+        attempt.status === PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED) &&
+      (!pendingRecovery || pendingRecovery.status === 'APPLIED')
+    ) {
+      return PaymentReadModelMapper.toPaymentReadModel(payment, {
+        redactExpiredRedirects: true,
+      });
     }
 
     const callbackParams: Record<string, string> = {};
@@ -615,18 +1287,36 @@ export class ProcessPaymentCallbackHandler
     }
 
     // Browser redirect / callback is NEVER proof of settlement: always verify server-to-server!
-    const verifiedPayment = await this.settlementService.verifyOrInquireAttempt(
-      {
-        attemptId: attempt.id,
-        mode: 'VERIFY',
-        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
-        callbackParams,
-        providerTransactionIdHint: validation.providerTransactionId,
-        providerReferenceHint: validation.providerReference,
-      },
-    );
+    try {
+      const verifiedPayment =
+        await this.settlementService.verifyOrInquireAttempt({
+          attemptId: attempt.id,
+          mode: 'VERIFY',
+          actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+          callbackParams,
+          providerTransactionIdHint: validation.providerTransactionId,
+          providerReferenceHint: validation.providerReference,
+          callbackInboxRef: {
+            provider: adapter.provider,
+            merchantAccountId: account.id,
+            deduplicationKey: dedupKey,
+          },
+        });
 
-    return PaymentReadModelMapper.toPaymentReadModel(verifiedPayment);
+      return PaymentReadModelMapper.toPaymentReadModel(verifiedPayment, {
+        redactExpiredRedirects: true,
+      });
+    } catch (error) {
+      await this.callbackInboxRepository.markRetryableFailure({
+        provider: adapter.provider,
+        merchantAccountId: account.id,
+        deduplicationKey: dedupKey,
+        errorCode:
+          error instanceof Error ? error.name : 'CALLBACK_PROCESSING_ERROR',
+        now: this.clock.now(),
+      });
+      throw error;
+    }
   }
 }
 
@@ -641,9 +1331,10 @@ export class VerifyPaymentCommand {
 }
 
 @CommandHandler(VerifyPaymentCommand)
-export class VerifyPaymentHandler
-  implements ICommandHandler<VerifyPaymentCommand, PaymentReadModel>
-{
+export class VerifyPaymentHandler implements ICommandHandler<
+  VerifyPaymentCommand,
+  PaymentReadModel
+> {
   constructor(
     @Inject(PAYMENT_REPOSITORY_PORT)
     private readonly paymentRepository: PaymentRepository,
@@ -709,9 +1400,10 @@ export class ReconcilePaymentCommand {
 }
 
 @CommandHandler(ReconcilePaymentCommand)
-export class ReconcilePaymentHandler
-  implements ICommandHandler<ReconcilePaymentCommand, PaymentReadModel>
-{
+export class ReconcilePaymentHandler implements ICommandHandler<
+  ReconcilePaymentCommand,
+  PaymentReadModel
+> {
   constructor(
     @Inject(PAYMENT_REPOSITORY_PORT)
     private readonly paymentRepository: PaymentRepository,
@@ -764,9 +1456,10 @@ export class CancelPaymentCommand {
 }
 
 @CommandHandler(CancelPaymentCommand)
-export class CancelPaymentHandler
-  implements ICommandHandler<CancelPaymentCommand, PaymentReadModel>
-{
+export class CancelPaymentHandler implements ICommandHandler<
+  CancelPaymentCommand,
+  PaymentReadModel
+> {
   constructor(
     @Inject(PAYMENT_REPOSITORY_PORT)
     private readonly paymentRepository: PaymentRepository,
@@ -824,7 +1517,7 @@ export class CancelPaymentHandler
       await this.paymentRepository.update(locked, expectedVersion, tx);
       await this.outboxRepository.enqueue(events, tx);
       return locked;
-    });
+    }, PAYMENT_TX_RETRY_OPTIONS);
 
     return PaymentReadModelMapper.toPaymentReadModel(updated);
   }

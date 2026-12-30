@@ -202,6 +202,17 @@ export class RequestRefundRequestDto {
   @Min(1)
   amountInToman!: number;
 
+  @ApiPropertyOptional({
+    description:
+      'Optional EXCESS_SETTLED attempt ID when requesting a manual refund against an excess capture (Bucket 2). Omit for normal Payment refunds against the authoritative settlement (Bucket 1).',
+    maxLength: 128,
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  paymentAttemptId?: string;
+
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()
   @IsString()

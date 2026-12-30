@@ -37,9 +37,7 @@ function resolveClient(
 }
 
 @Injectable()
-export class PrismaMerchantAccountRepository
-  implements MerchantAccountRepository
-{
+export class PrismaMerchantAccountRepository implements MerchantAccountRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findById(
@@ -51,7 +49,9 @@ export class PrismaMerchantAccountRepository
         this.prisma,
         transactionContext,
       ).merchantAccount.findUnique({ where: { id: merchantAccountId } });
-      return record ? PrismaPaymentMapper.merchantAccountToDomain(record) : null;
+      return record
+        ? PrismaPaymentMapper.merchantAccountToDomain(record)
+        : null;
     } catch (error) {
       throw normalizePrismaError(error);
     }
@@ -96,12 +96,37 @@ export class PrismaMerchantAccountRepository
     }
   }
 
+  async hasTransactions(
+    merchantAccountId: string,
+    transactionContext?: TransactionContext,
+  ): Promise<boolean> {
+    try {
+      const client = resolveClient(this.prisma, transactionContext);
+      const [attempt, refund] = await Promise.all([
+        client.paymentAttempt.findFirst({
+          where: { merchantAccountId },
+          select: { id: true },
+        }),
+        client.refund.findFirst({
+          where: { merchantAccountId },
+          select: { id: true },
+        }),
+      ]);
+      return attempt !== null || refund !== null;
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
   async save(
     account: MerchantAccount,
     transactionContext?: TransactionContext,
   ): Promise<void> {
     try {
-      await resolveClient(this.prisma, transactionContext).merchantAccount.create({
+      await resolveClient(
+        this.prisma,
+        transactionContext,
+      ).merchantAccount.create({
         data: {
           id: account.id,
           organizationId: account.organizationId,
@@ -164,9 +189,7 @@ export class PrismaMerchantAccountRepository
 }
 
 @Injectable()
-export class PrismaPaymentRoutingPolicyRepository
-  implements PaymentRoutingPolicyRepository
-{
+export class PrismaPaymentRoutingPolicyRepository implements PaymentRoutingPolicyRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findOrganizationPolicy(

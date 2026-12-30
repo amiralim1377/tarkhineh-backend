@@ -43,6 +43,10 @@ import {
   type OrderPromotionStackingMode,
 } from '../../../domain/types/order-promotion-snapshot.type.js';
 import {
+  ORDER_CANCELLATION_CATEGORY,
+  type OrderCancellationCategory,
+} from '../../../domain/types/order-cancellation-category.type.js';
+import {
   ORDER_STATUS,
   type OrderStatus,
 } from '../../../domain/types/order-status.type.js';
@@ -305,6 +309,12 @@ export class OrderCancellationResponseDto {
 
   @ApiPropertyOptional({ nullable: true })
   readonly cancelledByUserId!: string | null;
+
+  @ApiPropertyOptional({
+    enum: ORDER_CANCELLATION_CATEGORY,
+    nullable: true,
+  })
+  readonly cancellationCategory!: OrderCancellationCategory | null;
 
   @ApiProperty()
   readonly reason!: string;

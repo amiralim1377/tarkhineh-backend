@@ -234,6 +234,7 @@ export class PrismaOrderMapper {
         ? OrderCancellationDetails.create({
             cancelledByActorType: record.cancelledByActorType!,
             cancelledByUserId: record.cancelledByUserId,
+            cancellationCategory: record.cancellationCategory ?? null,
             reason: record.cancellationReason ?? '',
             cancelledAt: record.cancelledAt!,
           })
@@ -331,7 +332,9 @@ export class PrismaOrderMapper {
     });
   }
 
-  static toSummaryReadModel(record: PrismaOrderSummaryRow): OrderSummaryReadModel {
+  static toSummaryReadModel(
+    record: PrismaOrderSummaryRow,
+  ): OrderSummaryReadModel {
     return {
       id: record.id,
       orderNumber: record.orderNumber,

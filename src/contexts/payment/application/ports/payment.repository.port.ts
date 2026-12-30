@@ -18,7 +18,9 @@ export class DuplicatePaymentIdempotencyError extends Error {
 
 export class DuplicateActivePaymentOrderError extends Error {
   constructor(readonly orderId: string) {
-    super(`An active or settled payment already exists for order "${orderId}".`);
+    super(
+      `An active or settled payment already exists for order "${orderId}".`,
+    );
     this.name = DuplicateActivePaymentOrderError.name;
   }
 }
@@ -87,6 +89,11 @@ export interface PaymentRepository {
     transactionContext?: TransactionContext,
   ): Promise<Payment | null>;
 
+  findByOrderIdForUpdate(
+    orderId: string,
+    transactionContext: TransactionContext,
+  ): Promise<Payment | null>;
+
   findActiveByOrderId(
     orderId: string,
     transactionContext?: TransactionContext,
@@ -123,12 +130,16 @@ export interface PaymentRepository {
   findUnknownAttemptCandidates(
     now: Date,
     limit: number,
-  ): Promise<readonly { readonly paymentId: string; readonly attemptId: string }[]>;
+  ): Promise<
+    readonly { readonly paymentId: string; readonly attemptId: string }[]
+  >;
 
   findStaleInFlightAttemptCandidates(
     staleBefore: Date,
     limit: number,
-  ): Promise<readonly { readonly paymentId: string; readonly attemptId: string }[]>;
+  ): Promise<
+    readonly { readonly paymentId: string; readonly attemptId: string }[]
+  >;
 
   findExpiredPendingPaymentIds(
     now: Date,
@@ -140,7 +151,10 @@ export interface PaymentRepository {
     readonly totalItems: number;
   }>;
 
-  save(payment: Payment, transactionContext?: TransactionContext): Promise<void>;
+  save(
+    payment: Payment,
+    transactionContext?: TransactionContext,
+  ): Promise<void>;
 
   update(
     payment: Payment,

@@ -5,9 +5,7 @@ import { normalizePrismaError } from '../../../../prisma/errors/prisma-error-tra
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { PrismaTransactionContext } from '../../../../prisma/transaction/prisma-transaction-context.js';
 import type { TransactionContext } from '../../../../shared/application/ports/transaction-runner.port.js';
-import type {
-  OrderRepository,
-} from '../../application/ports/order.repository.port.js';
+import type { OrderRepository } from '../../application/ports/order.repository.port.js';
 import {
   DuplicateOrderCartError,
   DuplicateOrderIdempotencyError,
@@ -35,6 +33,33 @@ export class PrismaOrderRepository implements OrderRepository {
     try {
       const client = this.getClient(transactionContext);
       const record = await client.order.findUnique({
+        where: { id: orderId },
+        include: ORDER_AGGREGATE_INCLUDE,
+      });
+
+      return record ? PrismaOrderMapper.toDomain(record) : null;
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
+  async findByIdForUpdate(
+    orderId: string,
+    transactionContext: TransactionContext,
+  ): Promise<Order | null> {
+    try {
+      const tx = this.getClient(transactionContext);
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id"
+        FROM "orders"
+        WHERE "id" = ${orderId}
+        FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        return null;
+      }
+
+      const record = await tx.order.findUnique({
         where: { id: orderId },
         include: ORDER_AGGREGATE_INCLUDE,
       });
@@ -177,6 +202,8 @@ export class PrismaOrderRepository implements OrderRepository {
             cancelledByActorType:
               order.cancellation?.cancelledByActorType ?? null,
             cancelledByUserId: order.cancellation?.cancelledByUserId ?? null,
+            cancellationCategory:
+              order.cancellation?.cancellationCategory ?? null,
             cancellationReason: order.cancellation?.reason ?? null,
             placedAt: order.placedAt,
             confirmedAt: order.confirmedAt,
@@ -277,9 +304,7 @@ export class PrismaOrderRepository implements OrderRepository {
               priority: promo.priority,
               stackingMode: promo.stackingMode,
               exclusivityGroup: promo.exclusivityGroup,
-              discountAmountInToman: BigInt(
-                promo.discountAmount.amountInToman,
-              ),
+              discountAmountInToman: BigInt(promo.discountAmount.amountInToman),
               lineAllocations:
                 promo.lineAllocations.length > 0
                   ? {
@@ -375,6 +400,8 @@ export class PrismaOrderRepository implements OrderRepository {
             cancelledByActorType:
               order.cancellation?.cancelledByActorType ?? null,
             cancelledByUserId: order.cancellation?.cancelledByUserId ?? null,
+            cancellationCategory:
+              order.cancellation?.cancellationCategory ?? null,
             cancellationReason: order.cancellation?.reason ?? null,
             confirmedAt: order.confirmedAt,
             preparingStartedAt: order.preparingStartedAt,

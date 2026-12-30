@@ -1,6 +1,6 @@
 import 'dotenv/config';
 
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { hash } from 'argon2';
@@ -146,11 +146,21 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
     try {
       if (createdOrderIds.size > 0) {
         const orderIds = [...createdOrderIds];
-        await prisma.refund.deleteMany({ where: { orderId: { in: orderIds } } });
+        await prisma.paymentSettlementRecovery.deleteMany({
+          where: { orderId: { in: orderIds } },
+        });
+        await prisma.refund.deleteMany({
+          where: { orderId: { in: orderIds } },
+        });
         await prisma.paymentOutboxEvent.deleteMany({
           where: { orderId: { in: orderIds } },
         });
-        await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } });
+        await prisma.payment.deleteMany({
+          where: { orderId: { in: orderIds } },
+        });
+        await prisma.paymentInitiationOperation.deleteMany({
+          where: { orderId: { in: orderIds } },
+        });
         await prisma.outboundEmailMessage.deleteMany({
           where: { aggregateType: 'Order', aggregateId: { in: orderIds } },
         });
@@ -166,6 +176,9 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
           where: { organizationId: { in: orgIds } },
         });
         await prisma.payment.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
+        await prisma.paymentInitiationOperation.deleteMany({
           where: { organizationId: { in: orgIds } },
         });
         await prisma.paymentRoutingPolicy.deleteMany({
@@ -293,8 +306,18 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
 
     await prisma.organizationMembership.createMany({
       data: [
-        { id: ownerMembershipId, organizationId: orgId, userId: ownerId, status: 'ACTIVE' },
-        { id: bmMembershipId, organizationId: orgId, userId: branchMgrId, status: 'ACTIVE' },
+        {
+          id: ownerMembershipId,
+          organizationId: orgId,
+          userId: ownerId,
+          status: 'ACTIVE',
+        },
+        {
+          id: bmMembershipId,
+          organizationId: orgId,
+          userId: branchMgrId,
+          status: 'ACTIVE',
+        },
       ],
     });
     await prisma.branchMembership.create({
@@ -349,7 +372,9 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
 
     // Ensure credentialSecretRef and secret values are NEVER leaked.
     expect(acc1Res.body.credentialSecretRef).toBeUndefined();
-    expect(JSON.stringify(acc1Res.body)).not.toContain('e2e-primary-secret-key');
+    expect(JSON.stringify(acc1Res.body)).not.toContain(
+      'e2e-primary-secret-key',
+    );
     expect(acc1Res.body.credentialConfigured).toBe(true);
 
     await request(app!.getHttpServer())
@@ -462,7 +487,12 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
 
   it('covers online payment, client-amount rejection, duplicate callback, partial refunds, manager approval gate, and Branch rejection refund creation', async () => {
     const w = await setupWorld();
-    const orderId = await createOrder(w.orgId, w.branchId, w.customerId, 500_000n);
+    const orderId = await createOrder(
+      w.orgId,
+      w.branchId,
+      w.customerId,
+      500_000n,
+    );
 
     // 1. Safe gateway options list.
     const gwList = await request(app!.getHttpServer())
@@ -585,14 +615,17 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
       .send({ amountInToman: 300_001 })
       .expect(422);
 
-    // 10. Branch rejection/cancel of this paid Order creates EXACTLY ONE pending REQUESTED refund for remaining 300_000!
-    await request(app!.getHttpServer())
+    // 10. Explicit Branch rejection of this paid Order creates EXACTLY ONE pending REQUESTED refund for remaining 300_000!
+    const rejectRes = await request(app!.getHttpServer())
       .post(
-        `/organizations/${w.orgId}/branches/${w.branchId}/orders/${orderId}/cancel`,
+        `/organizations/${w.orgId}/branches/${w.branchId}/orders/${orderId}/reject`,
       )
       .set('Authorization', `Bearer ${w.branchMgrToken}`)
       .send({ reason: 'Branch closed unexpectedly' })
       .expect(200);
+    expect(rejectRes.body.cancellation?.cancellationCategory).toBe(
+      'BRANCH_REJECTED',
+    );
 
     const branchRefunds = await prisma.refund.findMany({
       where: { orderId, sourceType: 'ORDER_BRANCH_REJECTION' },
@@ -634,7 +667,12 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
 
   it('handles definitive failure fallback, UNKNOWN outcome blocking + reconciliation recovery, and full refund', async () => {
     const w = await setupWorld();
-    const orderId = await createOrder(w.orgId, w.branchId, w.customerId, 250_000n);
+    const orderId = await createOrder(
+      w.orgId,
+      w.branchId,
+      w.customerId,
+      250_000n,
+    );
 
     // Primary fails with UNKNOWN timeout -> blocks retries -> reconciled to SUCCEEDED!
     fakeGateway.setScenario(w.acc1Id, {
@@ -697,5 +735,85 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
 
     // Sanity check queue constant referenced
     expect(PAYMENT_RECONCILIATION_QUEUE).toBe('payment-reconciliation');
+  });
+
+  it('distinguishes generic /cancel (OPERATIONAL_FAILURE) from /reject (BRANCH_REJECTED), handles late settlement recovery, redacts replayed redirectUrl, and locks credentialSecretRef', async () => {
+    const w = await setupWorld();
+
+    // A) Generic staff cancel on unpaid PENDING Order records OPERATIONAL_FAILURE; late verified callback still settles & creates CANCELLED_ORDER_SETTLEMENT refund!
+    const orderOpId = await createOrder(
+      w.orgId,
+      w.branchId,
+      w.customerId,
+      200_000n,
+    );
+    createdOrderIds.add(orderOpId);
+    const initOpRes = await request(app!.getHttpServer())
+      .post(`/orders/${orderOpId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', 'e2e-remed-op-1')
+      .send({})
+      .expect(201);
+    const opAttempt = initOpRes.body.attempts[0];
+    expect(initOpRes.body.initiation?.status).toBe('COMPLETED');
+    expect(opAttempt.redirectUrl).toBeTruthy();
+
+    const cancelOpRes = await request(app!.getHttpServer())
+      .post(
+        `/organizations/${w.orgId}/branches/${w.branchId}/orders/${orderOpId}/cancel`,
+      )
+      .set('Authorization', `Bearer ${w.branchMgrToken}`)
+      .send({ reason: 'POS printer jammed' })
+      .expect(200);
+    expect(cancelOpRes.body.cancellation?.cancellationCategory).toBe(
+      'OPERATIONAL_FAILURE',
+    );
+
+    // Replay BEFORE settlement returns attempt; now deliver late verified callback AFTER cancellation!
+    const sigOp = createHmac('sha256', 'e2e-primary-hmac-secret')
+      .update(`${opAttempt.id}:${opAttempt.providerTransactionId}:evt-remed-op`)
+      .digest('hex');
+    const settledLateRes = await request(app!.getHttpServer())
+      .post(`/payments/callbacks/fake?attemptId=${opAttempt.id}`)
+      .set('x-fake-signature', sigOp)
+      .send({
+        attemptId: opAttempt.id,
+        txId: opAttempt.providerTransactionId,
+        eventId: 'evt-remed-op',
+      })
+      .expect(200);
+    expect(settledLateRes.body.status).toBe('SUCCEEDED');
+
+    const lateOrder = await prisma.order.findUniqueOrThrow({
+      where: { id: orderOpId },
+    });
+    expect(lateOrder.status).toBe('CANCELLED');
+    expect(lateOrder.cancellationCategory).toBe('OPERATIONAL_FAILURE');
+    expect(lateOrder.paymentStatus).toBe('PAID');
+
+    const opRefunds = await prisma.refund.findMany({
+      where: { orderId: orderOpId },
+    });
+    expect(opRefunds).toHaveLength(1);
+    expect(opRefunds[0]!.sourceType).toBe('CANCELLED_ORDER_SETTLEMENT');
+    expect(opRefunds[0]!.status).toBe('REQUESTED');
+
+    // Replaying same idempotency key after settlement redacts redirectUrl and never creates a second attempt.
+    const replayRes = await request(app!.getHttpServer())
+      .post(`/orders/${orderOpId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', 'e2e-remed-op-1')
+      .send({})
+      .expect(201);
+    expect(replayRes.body.initiation?.replay).toBe(true);
+    expect(replayRes.body.attempts).toHaveLength(1);
+    expect(replayRes.body.attempts[0].redirectUrl).toBeNull();
+
+    // B) Mutating credentialSecretRef on MerchantAccount with existing transactions is blocked!
+    const credUpdateRes = await request(app!.getHttpServer())
+      .patch(`/organizations/${w.orgId}/payment-accounts/${w.acc1Id}`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .send({ credentialSecretRef: 'E2E_SECONDARY' });
+    expect([409, 422]).toContain(credUpdateRes.status);
   });
 });

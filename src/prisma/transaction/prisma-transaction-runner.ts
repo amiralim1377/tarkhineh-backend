@@ -28,11 +28,44 @@ interface ResolvedRetryOptions {
   readonly shouldRetry?: (error: unknown) => boolean;
 }
 
-function isSerializationConflict(error: unknown): boolean {
+function isRawTransactionWriteConflict(
+  error: Prisma.PrismaClientKnownRequestError,
+): boolean {
+  if (error.code !== 'P2010') {
+    return false;
+  }
+
+  const meta = error.meta;
+  if (typeof meta !== 'object' || meta === null) {
+    return false;
+  }
+
+  const driverAdapterError = (meta as Record<string, unknown>)
+    .driverAdapterError;
+  if (typeof driverAdapterError !== 'object' || driverAdapterError === null) {
+    return false;
+  }
+
+  const cause = (driverAdapterError as Record<string, unknown>).cause;
   return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2034'
+    typeof cause === 'object' &&
+    cause !== null &&
+    'kind' in cause &&
+    cause.kind === 'TransactionWriteConflict'
   );
+}
+
+function isSerializationConflict(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
+    return false;
+  }
+
+  // Model/query-plan operations surface PG 40001 / 40P01 as P2034, whereas
+  // `$queryRaw` / `$executeRaw` (e.g. SELECT ... FOR UPDATE) surface them as
+  // P2010 with `meta.driverAdapterError.cause.kind === 'TransactionWriteConflict'`.
+  // Connectivity failures (DatabaseNotReachable) and constraint errors (P2002)
+  // are intentionally excluded and must never be retried here.
+  return error.code === 'P2034' || isRawTransactionWriteConflict(error);
 }
 
 function delay(milliseconds: number): Promise<void> {
@@ -64,6 +97,19 @@ function mapIsolationLevel(level: TransactionIsolationLevel) {
 export class PrismaTransactionRunner implements TransactionRunner {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Executes `operation` inside a database transaction with optional bounded
+   * retry on transient serialization/deadlock conflicts (`P2034` and raw SQL
+   * `P2010` with `TransactionWriteConflict`).
+   *
+   * Memory-safety contract for retried callbacks (`options.retry.maxAttempts > 1`):
+   * - A PostgreSQL ROLLBACK reverts DB rows, NOT in-memory TypeScript objects.
+   * - Callbacks MUST reload and lock aggregates from `TransactionContext` inside
+   *   each invocation rather than mutating outer-scope aggregate instances.
+   * - Callbacks MUST collect domain events and persist outbox rows purely inside
+   *   the callback so rolled-back attempts never duplicate events.
+   * - External network/HTTP gateway calls MUST NEVER run inside `operation`.
+   */
   async execute<T>(
     operation: (context: TransactionContext) => Promise<T>,
     options?: TransactionExecutionOptions,

@@ -14,6 +14,7 @@ import {
   type TransactionRunner,
 } from '../../../../../shared/application/ports/transaction-runner.port.js';
 import { OrderCancellationNotAllowedError } from '../../../domain/errors/order-cancellation-not-allowed.error.js';
+import { ORDER_CANCELLATION_CATEGORY } from '../../../domain/types/order-cancellation-category.type.js';
 import { ORDER_LIFECYCLE_ACTOR_TYPE } from '../../../domain/types/order-lifecycle-actor-type.type.js';
 import { ORDER_PROMOTION_RESERVATION_STATUS } from '../../../domain/types/order-promotion-reservation-status.type.js';
 import { ORDER_STATUS } from '../../../domain/types/order-status.type.js';
@@ -56,9 +57,10 @@ import {
 import { CancelOrderByStaffCommand } from './cancel-order-by-staff.command.js';
 
 @CommandHandler(CancelOrderByStaffCommand)
-export class CancelOrderByStaffHandler
-  implements ICommandHandler<CancelOrderByStaffCommand, OrderDetailReadModel>
-{
+export class CancelOrderByStaffHandler implements ICommandHandler<
+  CancelOrderByStaffCommand,
+  OrderDetailReadModel
+> {
   constructor(
     @Inject(ORDER_REPOSITORY_PORT)
     private readonly orderRepository: OrderRepository,
@@ -85,7 +87,7 @@ export class CancelOrderByStaffHandler
   async execute(
     command: CancelOrderByStaffCommand,
   ): Promise<OrderDetailReadModel> {
-    const { actorUserId, organizationId, branchId, orderId, reason } =
+    const { actorUserId, organizationId, branchId, orderId, reason, category } =
       command.input;
 
     const order = await loadScopedBranchOrderForStaff({
@@ -101,13 +103,21 @@ export class CancelOrderByStaffHandler
     const now = this.clock.now();
     const shouldReleasePromo = order.requiresPromotionReleaseOnCancel();
 
-    // Validate status eligibility and reason before releasing external reservations.
+    // Validate status eligibility, category, and reason before releasing external reservations.
     const validatedCancellation = order.assertCanCancelByStaff({
       staffUserId: actorUserId,
       reason,
+      category,
       now,
     });
     const validatedReason = validatedCancellation.reason;
+    const rawCategory =
+      validatedCancellation.cancellationCategory ??
+      ORDER_CANCELLATION_CATEGORY.OPERATIONAL_FAILURE;
+    const resolvedCategory =
+      rawCategory === ORDER_CANCELLATION_CATEGORY.SYSTEM_EXPIRED
+        ? ORDER_CANCELLATION_CATEGORY.OPERATIONAL_FAILURE
+        : rawCategory;
 
     if (shouldReleasePromo && order.promotionReservationKey !== null) {
       try {
@@ -162,24 +172,26 @@ export class CancelOrderByStaffHandler
         latest.cancelByStaff({
           staffUserId: actorUserId,
           reason: validatedReason,
+          category: resolvedCategory,
           now: ts,
         }),
       notificationEvent: 'ORDER_CANCELLED',
       cancellationReason: validatedReason,
       afterUpdateInTransaction: async (latest, tx, ts) => {
-        if (latest.isPaid()) {
-          await this.branchRejectionRefundContract.createRefundRequestForBranchRejection(
-            {
-              organizationId: latest.organizationId,
-              branchId: latest.branchId,
-              orderId: latest.id,
-              rejectedByUserId: actorUserId,
-              reason: validatedReason,
-              occurredAt: ts,
-            },
-            tx,
-          );
-        }
+        await this.branchRejectionRefundContract.onOrderCancelled(
+          {
+            organizationId: latest.organizationId,
+            branchId: latest.branchId,
+            orderId: latest.id,
+            isPaid: latest.isPaid(),
+            cancelledByActorType: ORDER_LIFECYCLE_ACTOR_TYPE.STAFF,
+            cancelledByUserId: actorUserId,
+            cancellationCategory: resolvedCategory,
+            reason: validatedReason,
+            occurredAt: ts,
+          },
+          tx,
+        );
       },
     });
   }

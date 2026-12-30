@@ -16,6 +16,7 @@ import type { Refund } from '../../domain/entities/refund.entity.js';
 import {
   PAYMENT_ACTOR_TYPE,
   PAYMENT_STATUS,
+  REFUND_SOURCE_TYPE,
   REFUND_STATUS,
 } from '../../domain/types/payment.types.js';
 import {
@@ -53,6 +54,13 @@ import {
 } from '../ports/refund.repository.port.js';
 
 const DEFAULT_REFUND_RECONCILE_BACKOFF_SECONDS = 60;
+const REFUND_EXEC_TX_RETRY_OPTIONS = {
+  retry: {
+    maxAttempts: 3,
+    initialDelayMs: 20,
+    maxDelayMs: 200,
+  },
+} as const;
 
 @Injectable()
 export class PaymentRefundExecutionService {
@@ -105,7 +113,8 @@ export class PaymentRefundExecutionService {
     }
 
     const adapter = this.gatewayRegistry.findAdapter(initial.provider.value);
-    const isPartial = initial.amount.isLessThan(payment.payableAmount);
+    const targetAttempt = payment.requireAttempt(initial.paymentAttemptId);
+    const isPartial = initial.amount.isLessThan(targetAttempt.amount);
     const canExecuteViaProvider =
       adapter !== null &&
       (isPartial
@@ -136,7 +145,7 @@ export class PaymentRefundExecutionService {
         await this.refundRepository.update(lockedRefund, expectedVersion, tx);
         await this.outboxRepository.enqueue(events, tx);
         return lockedRefund;
-      });
+      }, REFUND_EXEC_TX_RETRY_OPTIONS);
     }
 
     const credentials = this.secretResolver.resolveCredential(
@@ -162,7 +171,7 @@ export class PaymentRefundExecutionService {
       lockedRefund.startExecution(this.clock.now());
       await this.refundRepository.update(lockedRefund, expectedVersion, tx);
       return { claimed: true as const, refund: lockedRefund };
-    });
+    }, REFUND_EXEC_TX_RETRY_OPTIONS);
 
     if (!claimed.claimed) {
       return claimed.refund;
@@ -179,7 +188,7 @@ export class PaymentRefundExecutionService {
         environment: account.environment,
         originalProviderTransactionId: claimed.refund.providerTransactionId,
         refundAmountInToman: claimed.refund.amount.amountInToman,
-        originalAmountInToman: payment.payableAmount.amountInToman,
+        originalAmountInToman: targetAttempt.amount.amountInToman,
         currency: claimed.refund.currency,
         isPartialRefund: isPartial,
         idempotencyKey: claimed.refund.idempotencyKey.value,
@@ -281,19 +290,23 @@ export class PaymentRefundExecutionService {
     readonly actorType: 'PROVIDER' | 'SYSTEM' | 'ORGANIZATION_MANAGER';
     readonly actorUserId: string | null;
   }): Promise<Refund> {
-    return this.transactionRunner.execute(async (tx) => {
-      const initial = await this.refundRepository.findById(input.refundId, tx);
-      if (!initial) {
-        throw new RefundNotFoundError(input.refundId);
-      }
+    const initialMeta = await this.refundRepository.findById(input.refundId);
+    if (!initialMeta) {
+      throw new RefundNotFoundError(input.refundId);
+    }
 
-      // Consistent lock order: always lock Payment BEFORE Refund to prevent deadlocks!
+    return this.transactionRunner.execute(async (tx) => {
+      // Canonical lock order: orders(1) -> payments(2) -> refunds(5).
+      await this.orderPort.findOrderPaymentSnapshotForUpdate(
+        initialMeta.orderId,
+        tx,
+      );
       const lockedPayment = await this.paymentRepository.findByIdForUpdate(
-        initial.paymentId,
+        initialMeta.paymentId,
         tx,
       );
       if (!lockedPayment) {
-        throw new PaymentNotFoundError(initial.paymentId);
+        throw new PaymentNotFoundError(initialMeta.paymentId);
       }
 
       const lockedRefund = await this.refundRepository.findByIdForUpdate(
@@ -317,12 +330,20 @@ export class PaymentRefundExecutionService {
           providerRefundReference: input.result.providerRefundReference,
           now: input.result.completedAt,
         });
-        lockedPayment.applyRefundCompleted({
-          refundedDelta: lockedRefund.amount,
-          actorType: input.actorType,
-          actorUserId: input.actorUserId,
-          now: input.result.completedAt,
-        });
+        if (lockedRefund.sourceType === REFUND_SOURCE_TYPE.EXCESS_PAYMENT) {
+          lockedPayment.applyExcessRefundCompleted({
+            attemptId: lockedRefund.paymentAttemptId,
+            refundedDelta: lockedRefund.amount,
+            now: input.result.completedAt,
+          });
+        } else {
+          lockedPayment.applyRefundCompleted({
+            refundedDelta: lockedRefund.amount,
+            actorType: input.actorType,
+            actorUserId: input.actorUserId,
+            now: input.result.completedAt,
+          });
+        }
 
         const refundEvents = lockedRefund.pullDomainEvents();
         const paymentEvents = lockedPayment.pullDomainEvents();
@@ -340,18 +361,20 @@ export class PaymentRefundExecutionService {
           [...refundEvents, ...paymentEvents],
           tx,
         );
-        await this.orderPort.recordOrderRefundStatus(
-          {
-            orderId: lockedPayment.orderId,
-            paymentId: lockedPayment.id,
-            status:
-              lockedPayment.status === PAYMENT_STATUS.REFUNDED
-                ? 'REFUNDED'
-                : 'PARTIALLY_REFUNDED',
-            updatedAt: input.result.completedAt,
-          },
-          tx,
-        );
+        if (lockedRefund.sourceType !== REFUND_SOURCE_TYPE.EXCESS_PAYMENT) {
+          await this.orderPort.recordOrderRefundStatus(
+            {
+              orderId: lockedPayment.orderId,
+              paymentId: lockedPayment.id,
+              status:
+                lockedPayment.status === PAYMENT_STATUS.REFUNDED
+                  ? 'REFUNDED'
+                  : 'PARTIALLY_REFUNDED',
+              updatedAt: input.result.completedAt,
+            },
+            tx,
+          );
+        }
         return lockedRefund;
       }
 
@@ -415,6 +438,6 @@ export class PaymentRefundExecutionService {
       );
       await this.outboxRepository.enqueue(events, tx);
       return lockedRefund;
-    });
+    }, REFUND_EXEC_TX_RETRY_OPTIONS);
   }
 }

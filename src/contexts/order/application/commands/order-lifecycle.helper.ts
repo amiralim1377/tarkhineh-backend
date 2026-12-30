@@ -79,73 +79,91 @@ export async function persistOrderTransition(params: {
     now: Date,
   ) => Promise<void>;
 }): Promise<OrderDetailReadModel> {
-  const now = params.clock.now();
-
-  let pulledEvents: ReturnType<Order['pullDomainEvents']> = [];
+  let committedEvents: ReturnType<Order['pullDomainEvents']> = [];
   let updatedOrder: Order;
 
   try {
-    updatedOrder = await params.transactionRunner.execute(async (tx) => {
-      const latestOrder = await params.orderRepository.findById(
-        params.orderId,
-        tx,
-      );
-      if (
-        !latestOrder ||
-        (params.organizationId &&
-          latestOrder.organizationId !== params.organizationId) ||
-        (params.branchId && latestOrder.branchId !== params.branchId)
-      ) {
-        throw new OrderNotFoundError(params.orderId);
-      }
-
-      const expectedVersion = latestOrder.version;
-      params.mutate(latestOrder, now);
-      pulledEvents = latestOrder.pullDomainEvents();
-
-      await params.orderRepository.update(latestOrder, expectedVersion, tx);
-
-      if (params.afterUpdateInTransaction) {
-        await params.afterUpdateInTransaction(latestOrder, tx, now);
-      }
-
-      if (params.notificationEvent) {
-        const customer = await params.customerPort.findCustomerById(
-          latestOrder.customerId,
+    updatedOrder = await params.transactionRunner.execute(
+      async (tx) => {
+        // Acquire Rank 1 (orders FOR UPDATE) before any Payment/Refund lock and
+        // reload freshly on every retry attempt for memory-safe rollback.
+        const latestOrder = await params.orderRepository.findByIdForUpdate(
+          params.orderId,
+          tx,
         );
-        if (customer?.email && customer.emailVerified) {
-          await params.notificationPort.enqueueOrderNotification(
-            {
-              eventType: params.notificationEvent,
-              orderId: latestOrder.id,
-              orderNumber: latestOrder.orderNumber.value,
-              organizationId: latestOrder.organizationId,
-              branchId: latestOrder.branchId,
-              branchNameFa: latestOrder.branchSnapshot.nameFa,
-              customerId: latestOrder.customerId,
-              recipientEmail: customer.email,
-              customerName: latestOrder.fulfillment.contact.name,
-              fulfillmentType: latestOrder.fulfillment.type,
-              finalTotalInToman:
-                latestOrder.pricingSnapshot.finalTotal.amountInToman,
-              reason: params.cancellationReason ?? null,
-              occurredAt: now,
-            },
-            tx,
-          );
+        if (
+          !latestOrder ||
+          (params.organizationId &&
+            latestOrder.organizationId !== params.organizationId) ||
+          (params.branchId && latestOrder.branchId !== params.branchId)
+        ) {
+          throw new OrderNotFoundError(params.orderId);
         }
-      }
 
-      const reloaded = await params.orderRepository.findById(
-        latestOrder.id,
-        tx,
-      );
-      if (!reloaded) {
-        throw new OrderNotFoundError(latestOrder.id);
-      }
+        // Sample transition timestamp strictly AFTER acquiring the row lock so
+        // waiting behind a concurrent Order/Payment writer cannot predate updatedAt.
+        const sampledNow = params.clock.now();
+        const now =
+          sampledNow.getTime() < latestOrder.updatedAt.getTime()
+            ? new Date(latestOrder.updatedAt.getTime())
+            : sampledNow;
 
-      return reloaded;
-    });
+        const expectedVersion = latestOrder.version;
+        params.mutate(latestOrder, now);
+        const events = latestOrder.pullDomainEvents();
+
+        await params.orderRepository.update(latestOrder, expectedVersion, tx);
+
+        if (params.afterUpdateInTransaction) {
+          await params.afterUpdateInTransaction(latestOrder, tx, now);
+        }
+
+        if (params.notificationEvent) {
+          const customer = await params.customerPort.findCustomerById(
+            latestOrder.customerId,
+          );
+          if (customer?.email && customer.emailVerified) {
+            await params.notificationPort.enqueueOrderNotification(
+              {
+                eventType: params.notificationEvent,
+                orderId: latestOrder.id,
+                orderNumber: latestOrder.orderNumber.value,
+                organizationId: latestOrder.organizationId,
+                branchId: latestOrder.branchId,
+                branchNameFa: latestOrder.branchSnapshot.nameFa,
+                customerId: latestOrder.customerId,
+                recipientEmail: customer.email,
+                customerName: latestOrder.fulfillment.contact.name,
+                fulfillmentType: latestOrder.fulfillment.type,
+                finalTotalInToman:
+                  latestOrder.pricingSnapshot.finalTotal.amountInToman,
+                reason: params.cancellationReason ?? null,
+                occurredAt: now,
+              },
+              tx,
+            );
+          }
+        }
+
+        const reloaded = await params.orderRepository.findById(
+          latestOrder.id,
+          tx,
+        );
+        if (!reloaded) {
+          throw new OrderNotFoundError(latestOrder.id);
+        }
+
+        committedEvents = events;
+        return reloaded;
+      },
+      {
+        retry: {
+          maxAttempts: 3,
+          initialDelayMs: 20,
+          maxDelayMs: 200,
+        },
+      },
+    );
   } catch (error) {
     if (error instanceof OrderConcurrencyConflictError) {
       throw new OrderConcurrencyConflictAppError(params.orderId);
@@ -153,7 +171,7 @@ export async function persistOrderTransition(params: {
     throw error;
   }
 
-  for (const event of pulledEvents) {
+  for (const event of committedEvents) {
     params.logger.info('Order lifecycle transition persisted', {
       eventType: event.eventType,
       orderId: event.orderId,

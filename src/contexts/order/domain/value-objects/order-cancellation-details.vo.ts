@@ -1,6 +1,10 @@
 import { InvalidOrderDataError } from '../errors/invalid-order-data.error.js';
 import { ORDER_ERROR_CODE } from '../errors/order-error-code.js';
 import {
+  ORDER_CANCELLATION_CATEGORY,
+  type OrderCancellationCategory,
+} from '../types/order-cancellation-category.type.js';
+import {
   ORDER_LIFECYCLE_ACTOR_TYPE,
   type OrderLifecycleActorType,
 } from '../types/order-lifecycle-actor-type.type.js';
@@ -13,6 +17,7 @@ import {
 export interface OrderCancellationDetailsProps {
   readonly cancelledByActorType: OrderLifecycleActorType;
   readonly cancelledByUserId: string | null;
+  readonly cancellationCategory: OrderCancellationCategory | null;
   readonly reason: string;
   readonly cancelledAt: Date;
 }
@@ -22,6 +27,7 @@ export class OrderCancellationDetails {
     private readonly props: {
       readonly cancelledByActorType: OrderLifecycleActorType;
       readonly cancelledByUserId: string | null;
+      readonly cancellationCategory: OrderCancellationCategory | null;
       readonly reason: string;
       readonly cancelledAt: Date;
     },
@@ -38,6 +44,18 @@ export class OrderCancellationDetails {
       throw new InvalidOrderDataError(
         ORDER_ERROR_CODE.INVALID_DATA,
         `Invalid cancellation actor type "${String(props.cancelledByActorType)}".`,
+      );
+    }
+
+    if (
+      props.cancellationCategory !== null &&
+      !Object.values(ORDER_CANCELLATION_CATEGORY).includes(
+        props.cancellationCategory,
+      )
+    ) {
+      throw new InvalidOrderDataError(
+        ORDER_ERROR_CODE.INVALID_DATA,
+        `Invalid cancellation category "${String(props.cancellationCategory)}".`,
       );
     }
 
@@ -70,6 +88,7 @@ export class OrderCancellationDetails {
     return new OrderCancellationDetails({
       cancelledByActorType: props.cancelledByActorType,
       cancelledByUserId,
+      cancellationCategory: props.cancellationCategory,
       reason,
       cancelledAt,
     });
@@ -81,6 +100,10 @@ export class OrderCancellationDetails {
 
   get cancelledByUserId(): string | null {
     return this.props.cancelledByUserId;
+  }
+
+  get cancellationCategory(): OrderCancellationCategory | null {
+    return this.props.cancellationCategory;
   }
 
   get reason(): string {

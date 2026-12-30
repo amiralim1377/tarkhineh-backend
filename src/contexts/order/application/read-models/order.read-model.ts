@@ -1,4 +1,11 @@
-import type { OrderChargeType, OrderCurrency, OrderPriceSource, OrderRoundingMode, OrderTaxCalculationBasis } from '../../domain/types/order-pricing-snapshot.type.js';
+import type {
+  OrderChargeType,
+  OrderCurrency,
+  OrderPriceSource,
+  OrderRoundingMode,
+  OrderTaxCalculationBasis,
+} from '../../domain/types/order-pricing-snapshot.type.js';
+import type { OrderCancellationCategory } from '../../domain/types/order-cancellation-category.type.js';
 import type { OrderFulfillmentType } from '../../domain/types/order-fulfillment-type.type.js';
 import type { OrderLifecycleActorType } from '../../domain/types/order-lifecycle-actor-type.type.js';
 import type { OrderPromotionReservationStatus } from '../../domain/types/order-promotion-reservation-status.type.js';
@@ -118,6 +125,7 @@ export interface OrderPricingBreakdownReadModel {
 export interface OrderCancellationReadModel {
   readonly cancelledByActorType: OrderLifecycleActorType;
   readonly cancelledByUserId: string | null;
+  readonly cancellationCategory: OrderCancellationCategory | null;
   readonly reason: string;
   readonly cancelledAt: Date;
 }

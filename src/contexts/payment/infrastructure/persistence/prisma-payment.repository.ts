@@ -37,7 +37,9 @@ export class PrismaPaymentRepository implements PaymentRepository {
     transactionContext?: TransactionContext,
   ): Promise<Payment | null> {
     try {
-      const record = await this.getClient(transactionContext).payment.findUnique({
+      const record = await this.getClient(
+        transactionContext,
+      ).payment.findUnique({
         where: { id: paymentId },
         include: PAYMENT_AGGREGATE_INCLUDE,
       });
@@ -77,9 +79,38 @@ export class PrismaPaymentRepository implements PaymentRepository {
     transactionContext?: TransactionContext,
   ): Promise<Payment | null> {
     try {
-      const record = await this.getClient(transactionContext).payment.findFirst({
-        where: { orderId },
-        orderBy: { createdAt: 'desc' },
+      const record = await this.getClient(transactionContext).payment.findFirst(
+        {
+          where: { orderId },
+          orderBy: { createdAt: 'desc' },
+          include: PAYMENT_AGGREGATE_INCLUDE,
+        },
+      );
+      return record ? PrismaPaymentMapper.paymentToDomain(record) : null;
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
+  async findByOrderIdForUpdate(
+    orderId: string,
+    transactionContext: TransactionContext,
+  ): Promise<Payment | null> {
+    try {
+      const tx = this.requireTxClient(transactionContext);
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id"
+        FROM "payments"
+        WHERE "orderId" = ${orderId}
+        ORDER BY "createdAt" DESC
+        LIMIT 1
+        FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        return null;
+      }
+      const record = await tx.payment.findUnique({
+        where: { id: locked[0]!.id },
         include: PAYMENT_AGGREGATE_INCLUDE,
       });
       return record ? PrismaPaymentMapper.paymentToDomain(record) : null;
@@ -93,19 +124,21 @@ export class PrismaPaymentRepository implements PaymentRepository {
     transactionContext?: TransactionContext,
   ): Promise<Payment | null> {
     try {
-      const record = await this.getClient(transactionContext).payment.findFirst({
-        where: {
-          orderId,
-          status: {
-            notIn: [
-              PAYMENT_STATUS.FAILED,
-              PAYMENT_STATUS.CANCELLED,
-              PAYMENT_STATUS.EXPIRED,
-            ],
+      const record = await this.getClient(transactionContext).payment.findFirst(
+        {
+          where: {
+            orderId,
+            status: {
+              notIn: [
+                PAYMENT_STATUS.FAILED,
+                PAYMENT_STATUS.CANCELLED,
+                PAYMENT_STATUS.EXPIRED,
+              ],
+            },
           },
+          include: PAYMENT_AGGREGATE_INCLUDE,
         },
-        include: PAYMENT_AGGREGATE_INCLUDE,
-      });
+      );
       return record ? PrismaPaymentMapper.paymentToDomain(record) : null;
     } catch (error) {
       throw normalizePrismaError(error);
@@ -203,10 +236,12 @@ export class PrismaPaymentRepository implements PaymentRepository {
     transactionContext?: TransactionContext,
   ): Promise<Payment | null> {
     try {
-      const record = await this.getClient(transactionContext).payment.findFirst({
-        where: { organizationId, idempotencyKey },
-        include: PAYMENT_AGGREGATE_INCLUDE,
-      });
+      const record = await this.getClient(transactionContext).payment.findFirst(
+        {
+          where: { organizationId, idempotencyKey },
+          include: PAYMENT_AGGREGATE_INCLUDE,
+        },
+      );
       return record ? PrismaPaymentMapper.paymentToDomain(record) : null;
     } catch (error) {
       throw normalizePrismaError(error);
@@ -341,7 +376,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
             payableAmountInToman: payment.payableAmount.toBigInt(),
             refundedAmountInToman: payment.refundedAmount.toBigInt(),
             status: payment.status,
-            idempotencyKey: payment.idempotencyKey.value,
+            idempotencyKey: payment.idempotencyKey?.value ?? null,
             requestFingerprint: payment.requestFingerprint,
             expiresAt: payment.expiresAt,
             succeededAt: payment.succeededAt,
@@ -358,12 +393,14 @@ export class PrismaPaymentRepository implements PaymentRepository {
             data: payment.attempts.map((a) => ({
               id: a.id,
               paymentId: a.paymentId,
+              initiationId: a.initiationId,
               merchantAccountId: a.merchantAccountId,
               provider: a.provider.value,
               attemptNumber: a.attemptNumber,
               status: a.status,
               currency: a.currency,
               amountInToman: a.amount.toBigInt(),
+              refundedAmountInToman: a.refundedAmount.toBigInt(),
               routingDecisionMode: a.routingDecisionMode,
               callbackTokenHash: a.callbackTokenHash,
               providerTransactionId: a.providerTransactionId,
@@ -418,6 +455,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
           data: {
             refundedAmountInToman: payment.refundedAmount.toBigInt(),
             status: payment.status,
+            expiresAt: payment.expiresAt,
             succeededAt: payment.succeededAt,
             succeededAttemptId: payment.succeededAttemptId,
             lateSettlement: payment.lateSettlement,
@@ -445,12 +483,14 @@ export class PrismaPaymentRepository implements PaymentRepository {
               data: {
                 id: a.id,
                 paymentId: a.paymentId,
+                initiationId: a.initiationId,
                 merchantAccountId: a.merchantAccountId,
                 provider: a.provider.value,
                 attemptNumber: a.attemptNumber,
                 status: a.status,
                 currency: a.currency,
                 amountInToman: a.amount.toBigInt(),
+                refundedAmountInToman: a.refundedAmount.toBigInt(),
                 routingDecisionMode: a.routingDecisionMode,
                 callbackTokenHash: a.callbackTokenHash,
                 providerTransactionId: a.providerTransactionId,
@@ -476,6 +516,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
               where: { id: a.id },
               data: {
                 status: a.status,
+                refundedAmountInToman: a.refundedAmount.toBigInt(),
                 providerTransactionId: a.providerTransactionId,
                 providerReference: a.providerReference,
                 redirectUrl: a.redirectUrl,
@@ -525,10 +566,12 @@ export class PrismaPaymentRepository implements PaymentRepository {
 
   private translateUniqueError(error: unknown, payment: Payment): unknown {
     if (
-      isPaymentUniqueConstraintViolation(error, 'payments_org_idempotency_key', [
-        'organizationId',
-        'idempotencyKey',
-      ])
+      payment.idempotencyKey &&
+      isPaymentUniqueConstraintViolation(
+        error,
+        'payments_org_idempotency_key',
+        ['organizationId', 'idempotencyKey'],
+      )
     ) {
       return new DuplicatePaymentIdempotencyError(
         payment.organizationId,
@@ -536,6 +579,9 @@ export class PrismaPaymentRepository implements PaymentRepository {
       );
     }
     if (
+      isPaymentUniqueConstraintViolation(error, 'payments_order_key', [
+        'orderId',
+      ]) ||
       isPaymentUniqueConstraintViolation(error, 'payments_active_order_key', [
         'orderId',
       ])
@@ -561,11 +607,11 @@ export class PrismaPaymentRepository implements PaymentRepository {
       return new DuplicateSucceededPaymentAttemptError(payment.id);
     }
     if (
-      isPaymentUniqueConstraintViolation(error, 'payment_attempts_provider_tx_key', [
-        'provider',
-        'merchantAccountId',
-        'providerTransactionId',
-      ])
+      isPaymentUniqueConstraintViolation(
+        error,
+        'payment_attempts_provider_tx_key',
+        ['provider', 'merchantAccountId', 'providerTransactionId'],
+      )
     ) {
       return new DuplicateProviderTransactionError('', '', '');
     }

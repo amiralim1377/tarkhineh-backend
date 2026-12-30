@@ -118,6 +118,17 @@ export class RoutingNoEligibleGatewayError extends DomainError {
   }
 }
 
+export class MerchantAccountCredentialRefLockedError extends DomainError {
+  override readonly code =
+    PAYMENT_ERROR_CODE.MERCHANT_ACCOUNT_CREDENTIAL_REF_LOCKED;
+
+  constructor(merchantAccountId: string) {
+    super(
+      `MerchantAccount "${merchantAccountId}" already has recorded payment attempts or refunds; credentialSecretRef cannot be mutated in place. Rotate keys inside the referenced env secret or create a replacement MerchantAccount.`,
+    );
+  }
+}
+
 export class RoutingOptionNotAllowedError extends DomainError {
   override readonly code = PAYMENT_ERROR_CODE.ROUTING_OPTION_NOT_ALLOWED;
 

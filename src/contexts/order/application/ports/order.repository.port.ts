@@ -54,6 +54,11 @@ export interface OrderRepository {
     transactionContext?: TransactionContext,
   ): Promise<Order | null>;
 
+  findByIdForUpdate(
+    orderId: string,
+    transactionContext: TransactionContext,
+  ): Promise<Order | null>;
+
   findByOrderNumber(
     orderNumber: string,
     transactionContext?: TransactionContext,

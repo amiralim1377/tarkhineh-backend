@@ -65,8 +65,7 @@ export class OrderReadModelMapper {
         pricingQuoteId: order.pricingSnapshot.pricingQuoteId,
         isPolicyConfigured: order.pricingSnapshot.isPolicyConfigured,
         currency: order.pricingSnapshot.currency,
-        itemsSubtotalInToman:
-          order.pricingSnapshot.itemsSubtotal.amountInToman,
+        itemsSubtotalInToman: order.pricingSnapshot.itemsSubtotal.amountInToman,
         lineDiscountsTotalInToman:
           order.pricingSnapshot.lineDiscountsTotal.amountInToman,
         orderDiscountsTotalInToman:
@@ -123,6 +122,7 @@ export class OrderReadModelMapper {
         ? {
             cancelledByActorType: order.cancellation.cancelledByActorType,
             cancelledByUserId: order.cancellation.cancelledByUserId,
+            cancellationCategory: order.cancellation.cancellationCategory,
             reason: order.cancellation.reason,
             cancelledAt: order.cancellation.cancelledAt,
           }

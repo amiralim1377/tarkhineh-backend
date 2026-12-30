@@ -26,6 +26,13 @@ enum OrderLifecycleActorType {
   SYSTEM
 }
 
+enum OrderCancellationCategory {
+  BRANCH_REJECTED
+  CUSTOMER_REQUESTED
+  OPERATIONAL_FAILURE
+  SYSTEM_EXPIRED
+}
+
 enum OrderPromotionReservationStatus {
   NONE
   RESERVED
@@ -135,6 +142,7 @@ model Order {
   requestFingerprint         String?
   cancelledByActorType       OrderLifecycleActorType?
   cancelledByUserId          String?
+  cancellationCategory       OrderCancellationCategory?
   cancellationReason         String?
   placedAt                   DateTime
   confirmedAt                DateTime?

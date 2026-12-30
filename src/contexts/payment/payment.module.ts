@@ -43,9 +43,11 @@ import {
   PAYMENT_AUTHORIZATION_PORT,
   PAYMENT_CALLBACK_INBOX_REPOSITORY_PORT,
   PAYMENT_CONFIG_PORT,
+  PAYMENT_INITIATION_OPERATION_REPOSITORY_PORT,
   PAYMENT_ORDER_PORT,
   PAYMENT_ORGANIZATION_BRANCH_PORT,
   PAYMENT_OUTBOX_REPOSITORY_PORT,
+  PAYMENT_SETTLEMENT_RECOVERY_REPOSITORY_PORT,
 } from './application/ports/payment-supporting.ports.js';
 import { PAYMENT_REPOSITORY_PORT } from './application/ports/payment.repository.port.js';
 import { REFUND_REPOSITORY_PORT } from './application/ports/refund.repository.port.js';
@@ -89,7 +91,9 @@ import {
 import {
   PrismaGatewayHealthRepository,
   PrismaPaymentCallbackInboxRepository,
+  PrismaPaymentInitiationOperationRepository,
   PrismaPaymentOutboxRepository,
+  PrismaPaymentSettlementRecoveryRepository,
 } from './infrastructure/persistence/prisma-payment-supporting.repositories.js';
 import { PrismaPaymentRepository } from './infrastructure/persistence/prisma-payment.repository.js';
 import { PrismaRefundRepository } from './infrastructure/persistence/prisma-refund.repository.js';
@@ -208,10 +212,21 @@ import { PaymentAdminController } from './presentation/http/controllers/payment-
       useClass: PrismaPaymentCallbackInboxRepository,
     },
     {
+      provide: PAYMENT_INITIATION_OPERATION_REPOSITORY_PORT,
+      useClass: PrismaPaymentInitiationOperationRepository,
+    },
+    {
+      provide: PAYMENT_SETTLEMENT_RECOVERY_REPOSITORY_PORT,
+      useClass: PrismaPaymentSettlementRecoveryRepository,
+    },
+    {
       provide: PAYMENT_OUTBOX_REPOSITORY_PORT,
       useClass: PrismaPaymentOutboxRepository,
     },
-    { provide: PAYMENT_SECRET_RESOLVER_PORT, useClass: EnvPaymentSecretResolver },
+    {
+      provide: PAYMENT_SECRET_RESOLVER_PORT,
+      useClass: EnvPaymentSecretResolver,
+    },
     { provide: PAYMENT_CONFIG_PORT, useClass: PaymentConfigAdapter },
     { provide: PAYMENT_ORDER_PORT, useClass: OrderContextPaymentAdapter },
     {

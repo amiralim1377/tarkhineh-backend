@@ -1,3 +1,4 @@
+import type { OrderCancellationCategory } from '../types/order-cancellation-category.type.js';
 import type { OrderFulfillmentType } from '../types/order-fulfillment-type.type.js';
 import type { OrderLifecycleActorType } from '../types/order-lifecycle-actor-type.type.js';
 import type { OrderPromotionReservationStatus } from '../types/order-promotion-reservation-status.type.js';
@@ -50,6 +51,7 @@ export interface OrderCancelledEvent extends BaseOrderDomainEvent {
   readonly previousStatus: OrderStatus;
   readonly cancelledByActorType: OrderLifecycleActorType;
   readonly cancelledByUserId: string | null;
+  readonly cancellationCategory: OrderCancellationCategory | null;
   readonly reason: string;
   readonly promotionReservationStatus: OrderPromotionReservationStatus;
 }

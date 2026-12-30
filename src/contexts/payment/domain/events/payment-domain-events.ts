@@ -46,8 +46,7 @@ export interface PaymentAttemptFailedEvent extends BasePaymentDomainEvent {
   readonly failureCode: string | null;
 }
 
-export interface PaymentRequiresReconciliationEvent
-  extends BasePaymentDomainEvent {
+export interface PaymentRequiresReconciliationEvent extends BasePaymentDomainEvent {
   readonly eventType: 'payment.requires_reconciliation';
   readonly aggregateType: 'Payment';
   readonly attemptId: string;
@@ -85,6 +84,27 @@ export interface PaymentCancelledEvent extends BasePaymentDomainEvent {
 export interface PaymentExpiredEvent extends BasePaymentDomainEvent {
   readonly eventType: 'payment.expired';
   readonly aggregateType: 'Payment';
+}
+
+export interface PaymentReopenedEvent extends BasePaymentDomainEvent {
+  readonly eventType: 'payment.reopened';
+  readonly aggregateType: 'Payment';
+  readonly fromStatus: string;
+  readonly reason: string | null;
+  readonly expiresAt: Date;
+}
+
+export interface PaymentExcessSettledEvent extends BasePaymentDomainEvent {
+  readonly eventType: 'payment.excess_settled';
+  readonly aggregateType: 'Payment';
+  readonly attemptId: string;
+  readonly authoritativeSucceededAttemptId: string;
+  readonly provider: string;
+  readonly merchantAccountId: string;
+  readonly providerTransactionId: string;
+  readonly amountInToman: number;
+  readonly currency: PaymentCurrency;
+  readonly lateSettlement: boolean;
 }
 
 export interface RefundRequestedEvent extends BasePaymentDomainEvent {
@@ -127,8 +147,7 @@ export interface RefundUnknownEvent extends BasePaymentDomainEvent {
   readonly reasonCode: string | null;
 }
 
-export interface RefundManualActionRequiredEvent
-  extends BasePaymentDomainEvent {
+export interface RefundManualActionRequiredEvent extends BasePaymentDomainEvent {
   readonly eventType: 'refund.manual_action_required';
   readonly aggregateType: 'Refund';
   readonly refundId: string;
@@ -165,6 +184,8 @@ export type PaymentDomainEvent =
   | PaymentFailedEvent
   | PaymentCancelledEvent
   | PaymentExpiredEvent
+  | PaymentReopenedEvent
+  | PaymentExcessSettledEvent
   | RefundRequestedEvent
   | RefundApprovedEvent
   | RefundRejectedEvent

@@ -6,6 +6,7 @@ import { OrderCancellationNotAllowedError } from '../errors/order-cancellation-n
 import { OrderCustomerMismatchError } from '../errors/order-customer-mismatch.error.js';
 import { OrderStatusTransitionNotAllowedError } from '../errors/order-status-transition-not-allowed.error.js';
 import { ORDER_FULFILLMENT_TYPE } from '../types/order-fulfillment-type.type.js';
+import { ORDER_CANCELLATION_CATEGORY } from '../types/order-cancellation-category.type.js';
 import { ORDER_LIFECYCLE_ACTOR_TYPE } from '../types/order-lifecycle-actor-type.type.js';
 import {
   ORDER_PRICE_SOURCE,
@@ -185,9 +186,9 @@ describe('Order Aggregate Root (Unit)', () => {
   it('rejects invalid state transitions, backwards timestamps, and empty items', () => {
     const order = buildOrderFixture(false);
 
-    expect(() =>
-      order.startPreparing({ startedByUserId: 'staff-1' }),
-    ).toThrow(OrderStatusTransitionNotAllowedError);
+    expect(() => order.startPreparing({ startedByUserId: 'staff-1' })).toThrow(
+      OrderStatusTransitionNotAllowedError,
+    );
 
     expect(() =>
       order.confirm({
@@ -290,6 +291,67 @@ describe('Order Aggregate Root (Unit)', () => {
         now: new Date('2026-12-20T10:05:00.000Z'),
       }),
     ).toThrow(OrderCancellationNotAllowedError);
+  });
+
+  it('distinguishes cancellation category from actor across staff cancel, branch reject, customer cancel, and system expiry', () => {
+    const tCancel = new Date('2026-12-20T10:03:00.000Z');
+
+    // Generic staff cancellation must default to OPERATIONAL_FAILURE (not BRANCH_REJECTED).
+    const staffOpOrder = buildOrderFixture(false);
+    staffOpOrder.cancelByStaff({
+      staffUserId: 'staff-1',
+      reason: 'Oven offline',
+      now: tCancel,
+    });
+    expect(staffOpOrder.cancellation?.cancelledByActorType).toBe(
+      ORDER_LIFECYCLE_ACTOR_TYPE.STAFF,
+    );
+    expect(staffOpOrder.cancellation?.cancellationCategory).toBe(
+      ORDER_CANCELLATION_CATEGORY.OPERATIONAL_FAILURE,
+    );
+
+    // Explicit branch rejection sets BRANCH_REJECTED even though actor is STAFF.
+    const rejectedOrder = buildOrderFixture(false);
+    rejectedOrder.rejectByBranch({
+      staffUserId: 'staff-1',
+      reason: 'Kitchen closed early',
+      now: tCancel,
+    });
+    expect(rejectedOrder.cancellation?.cancelledByActorType).toBe(
+      ORDER_LIFECYCLE_ACTOR_TYPE.STAFF,
+    );
+    expect(rejectedOrder.cancellation?.cancellationCategory).toBe(
+      ORDER_CANCELLATION_CATEGORY.BRANCH_REJECTED,
+    );
+
+    // Staff cancelling on customer request preserves CUSTOMER_REQUESTED category with STAFF actor.
+    const onBehalfOrder = buildOrderFixture(false);
+    onBehalfOrder.cancelByStaff({
+      staffUserId: 'staff-1',
+      reason: 'Customer phoned to cancel',
+      category: ORDER_CANCELLATION_CATEGORY.CUSTOMER_REQUESTED,
+      now: tCancel,
+    });
+    expect(onBehalfOrder.cancellation?.cancelledByActorType).toBe(
+      ORDER_LIFECYCLE_ACTOR_TYPE.STAFF,
+    );
+    expect(onBehalfOrder.cancellation?.cancellationCategory).toBe(
+      ORDER_CANCELLATION_CATEGORY.CUSTOMER_REQUESTED,
+    );
+
+    // Customer self-cancellation sets CUSTOMER_REQUESTED.
+    const customerOrder = buildOrderFixture(false);
+    customerOrder.cancelByCustomer({
+      customerId: 'customer-1',
+      reason: 'Changed mind',
+      now: tCancel,
+    });
+    expect(customerOrder.cancellation?.cancelledByActorType).toBe(
+      ORDER_LIFECYCLE_ACTOR_TYPE.CUSTOMER,
+    );
+    expect(customerOrder.cancellation?.cancellationCategory).toBe(
+      ORDER_CANCELLATION_CATEGORY.CUSTOMER_REQUESTED,
+    );
   });
 
   it('rejects inconsistent promotion reservation keys or broken financial reconciliation', () => {

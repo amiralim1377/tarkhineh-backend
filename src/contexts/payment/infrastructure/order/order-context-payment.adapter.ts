@@ -25,6 +25,16 @@ export class OrderContextPaymentAdapter implements PaymentOrderPort {
     );
   }
 
+  findOrderPaymentSnapshotForUpdate(
+    orderId: string,
+    transactionContext: TransactionContext,
+  ): Promise<OrderPaymentSnapshot | null> {
+    return this.orderPaymentContract.findOrderPaymentSnapshotForUpdate(
+      orderId,
+      transactionContext,
+    );
+  }
+
   recordOrderPaid(
     input: {
       readonly orderId: string;

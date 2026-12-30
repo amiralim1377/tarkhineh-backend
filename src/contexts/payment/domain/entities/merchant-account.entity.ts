@@ -1,6 +1,9 @@
 import { Entity } from '../../../../shared/domain/entities/entity.js';
 import { UniqueId } from '../../../../shared/domain/value-objects/unique-id.vo.js';
-import { InvalidPaymentDataError } from '../errors/payment-domain.errors.js';
+import {
+  InvalidPaymentDataError,
+  MerchantAccountCredentialRefLockedError,
+} from '../errors/payment-domain.errors.js';
 import { PAYMENT_ERROR_CODE } from '../errors/payment-error-code.js';
 import {
   BRANCH_ELIGIBILITY_MODE,
@@ -91,7 +94,9 @@ export class MerchantAccount extends Entity<UniqueId> {
       input.allowedBranchIds ?? [],
     );
     const status = input.status ?? MERCHANT_ACCOUNT_STATUS.ACTIVE;
-    if (!Object.values(MERCHANT_ACCOUNT_ENVIRONMENT).includes(input.environment)) {
+    if (
+      !Object.values(MERCHANT_ACCOUNT_ENVIRONMENT).includes(input.environment)
+    ) {
       throw new InvalidPaymentDataError(
         PAYMENT_ERROR_CODE.MERCHANT_ACCOUNT_INVALID,
         `Invalid merchant account environment "${String(input.environment)}".`,
@@ -132,7 +137,9 @@ export class MerchantAccount extends Entity<UniqueId> {
     });
   }
 
-  static reconstitute(input: ReconstituteMerchantAccountInput): MerchantAccount {
+  static reconstitute(
+    input: ReconstituteMerchantAccountInput,
+  ): MerchantAccount {
     assertPositiveVersion(input.version);
     if (input.ownerType !== MERCHANT_ACCOUNT_OWNER_TYPE.ORGANIZATION) {
       throw new InvalidPaymentDataError(
@@ -157,6 +164,7 @@ export class MerchantAccount extends Entity<UniqueId> {
   update(input: {
     readonly displayName?: string;
     readonly credentialSecretRef?: CredentialSecretRef;
+    readonly hasExistingTransactions?: boolean;
     readonly branchEligibilityMode?: BranchEligibilityMode;
     readonly allowedBranchIds?: readonly string[];
     readonly status?: MerchantAccountStatus;
@@ -173,6 +181,12 @@ export class MerchantAccount extends Entity<UniqueId> {
       );
     }
     if (input.credentialSecretRef !== undefined) {
+      if (
+        input.hasExistingTransactions &&
+        input.credentialSecretRef.value !== this._credentialSecretRef.value
+      ) {
+        throw new MerchantAccountCredentialRefLockedError(this.id);
+      }
       this._credentialSecretRef = input.credentialSecretRef;
     }
     if (
@@ -219,6 +233,14 @@ export class MerchantAccount extends Entity<UniqueId> {
       this._status === MERCHANT_ACCOUNT_STATUS.ACTIVE &&
       this._environment === environment
     );
+  }
+
+  /**
+   * Deactivated/suspended accounts remain authorized for verification,
+   * inquiry, reconciliation, and refund execution of historical attempts.
+   */
+  isUsableForHistoricalOperations(): boolean {
+    return true;
   }
 
   private static validateBranchEligibility(

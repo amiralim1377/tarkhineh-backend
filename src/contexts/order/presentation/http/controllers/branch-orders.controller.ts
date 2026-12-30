@@ -27,6 +27,7 @@ import { AuthType } from '../../../../identity-access/presentation/http/auth/con
 import type { AuthenticatedPrincipal } from '../../../../identity-access/presentation/http/auth/contracts/authentication-strategy.js';
 import { Auth } from '../../../../identity-access/presentation/http/auth/decorators/auth.decorator.js';
 import { CurrentUser } from '../../../../identity-access/presentation/http/auth/decorators/current-user.decorator.js';
+import { ORDER_CANCELLATION_CATEGORY } from '../../../domain/types/order-cancellation-category.type.js';
 import { CancelOrderByStaffCommand } from '../../../application/commands/cancel-order-by-staff/cancel-order-by-staff.command.js';
 import { CompleteOrderCommand } from '../../../application/commands/complete-order/complete-order.command.js';
 import { ConfirmOrderCommand } from '../../../application/commands/confirm-order/confirm-order.command.js';
@@ -46,6 +47,7 @@ import {
 } from '../dto/order-params.dto.js';
 import {
   CancelOrderRequestDto,
+  CancelStaffOrderRequestDto,
   ListBranchOrdersQueryDto,
   ListOrganizationOrdersQueryDto,
 } from '../dto/order-request.dto.js';
@@ -353,10 +355,12 @@ export class BranchOrdersController {
   @ApiOperation({
     summary: 'Cancel a branch order as staff',
     description:
-      'Cancels a non-completed order on behalf of branch management and releases held promotion reservations if the order was still pending.',
+      'Cancels a non-completed order by staff (defaults to OPERATIONAL_FAILURE unless explicit category such as BRANCH_REJECTED or CUSTOMER_REQUESTED is provided) and releases held promotion reservations if still pending.',
   })
   @ApiOkResponse({ type: OrderDetailResponseDto })
-  @ApiProblemBadRequestResponse({ description: 'Invalid cancellation request.' })
+  @ApiProblemBadRequestResponse({
+    description: 'Invalid cancellation request.',
+  })
   @ApiProblemUnauthorizedResponse({ description: 'Authentication required.' })
   @ApiProblemResponse(HttpStatus.FORBIDDEN, {
     description: 'Actor lacks permission to manage branch orders.',
@@ -368,12 +372,59 @@ export class BranchOrdersController {
     description: 'Order can no longer be cancelled.',
   })
   @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
-    description: 'Cancellation reason is invalid or missing.',
+    description: 'Cancellation reason or category is invalid.',
   })
   @ApiProblemServiceUnavailableResponse({
     description: 'Database dependency unavailable.',
   })
   async cancelOrderByStaff(
+    @CurrentUser() principal: AuthenticatedPrincipal,
+    @Param() params: BranchOrderItemParamsDto,
+    @Body() body: CancelStaffOrderRequestDto,
+  ): Promise<OrderDetailResponseDto> {
+    const result = await this.commandBus.execute<
+      CancelOrderByStaffCommand,
+      OrderDetailReadModel
+    >(
+      new CancelOrderByStaffCommand({
+        actorUserId: principal.userId,
+        organizationId: params.organizationId,
+        branchId: params.branchId,
+        orderId: params.orderId,
+        reason: body.reason,
+        category: body.category,
+      }),
+    );
+
+    return OrderDetailResponseDto.from(result);
+  }
+
+  @Post('branches/:branchId/orders/:orderId/reject')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Reject a branch order (explicit BRANCH_REJECTED cancellation)',
+    description:
+      'Explicit branch rejection endpoint recording cancellationCategory=BRANCH_REJECTED, releasing pending promotion reservations, and initiating an idempotent REQUESTED refund under ADR-025/OPEN-16 if paid.',
+  })
+  @ApiOkResponse({ type: OrderDetailResponseDto })
+  @ApiProblemBadRequestResponse({ description: 'Invalid rejection request.' })
+  @ApiProblemUnauthorizedResponse({ description: 'Authentication required.' })
+  @ApiProblemResponse(HttpStatus.FORBIDDEN, {
+    description: 'Actor lacks permission to manage branch orders.',
+  })
+  @ApiProblemResponse(HttpStatus.NOT_FOUND, {
+    description: 'Branch or order was not found.',
+  })
+  @ApiProblemResponse(HttpStatus.CONFLICT, {
+    description: 'Order can no longer be rejected.',
+  })
+  @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
+    description: 'Rejection reason is invalid or missing.',
+  })
+  @ApiProblemServiceUnavailableResponse({
+    description: 'Database dependency unavailable.',
+  })
+  async rejectOrderByBranch(
     @CurrentUser() principal: AuthenticatedPrincipal,
     @Param() params: BranchOrderItemParamsDto,
     @Body() body: CancelOrderRequestDto,
@@ -388,6 +439,7 @@ export class BranchOrdersController {
         branchId: params.branchId,
         orderId: params.orderId,
         reason: body.reason,
+        category: ORDER_CANCELLATION_CATEGORY.BRANCH_REJECTED,
       }),
     );
 

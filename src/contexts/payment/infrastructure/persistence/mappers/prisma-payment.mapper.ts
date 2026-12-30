@@ -2,6 +2,7 @@ import type { Prisma } from '../../../../../generated/prisma/client.js';
 import { UniqueId } from '../../../../../shared/domain/value-objects/unique-id.vo.js';
 import { MerchantAccount } from '../../../domain/entities/merchant-account.entity.js';
 import { PaymentAttempt } from '../../../domain/entities/payment-attempt.entity.js';
+import { PaymentInitiationOperation } from '../../../domain/entities/payment-initiation-operation.entity.js';
 import { Payment } from '../../../domain/entities/payment.entity.js';
 import { PaymentRoutingPolicy } from '../../../domain/entities/payment-routing-policy.entity.js';
 import { Refund } from '../../../domain/entities/refund.entity.js';
@@ -57,6 +58,7 @@ export class PrismaPaymentMapper {
       PaymentAttempt.reconstitute({
         id: new UniqueId(a.id),
         paymentId: a.paymentId,
+        initiationId: a.initiationId,
         merchantAccountId: a.merchantAccountId,
         provider: GatewayProviderCode.create(a.provider),
         attemptNumber: a.attemptNumber,
@@ -64,6 +66,11 @@ export class PrismaPaymentMapper {
         amount: PaymentMoney.fromBigIntToman(
           a.amountInToman,
           'attempt.amountInToman',
+          a.currency,
+        ),
+        refundedAmount: PaymentMoney.fromBigIntToman(
+          a.refundedAmountInToman,
+          'attempt.refundedAmountInToman',
           a.currency,
         ),
         routingDecisionMode: a.routingDecisionMode,
@@ -126,7 +133,9 @@ export class PrismaPaymentMapper {
         currency,
       ),
       status: record.status,
-      idempotencyKey: IdempotencyKey.create(record.idempotencyKey),
+      idempotencyKey: record.idempotencyKey
+        ? IdempotencyKey.create(record.idempotencyKey)
+        : null,
       requestFingerprint: record.requestFingerprint,
       deadline: PaymentDeadline.create(record.expiresAt),
       succeededAt: record.succeededAt,
@@ -241,6 +250,31 @@ export class PrismaPaymentMapper {
           occurredAt: h.occurredAt,
         }),
       ),
+    });
+  }
+
+  static initiationOperationToDomain(
+    record: Prisma.PaymentInitiationOperationModel,
+  ): PaymentInitiationOperation {
+    return PaymentInitiationOperation.reconstitute({
+      id: new UniqueId(record.id),
+      organizationId: record.organizationId,
+      orderId: record.orderId,
+      customerId: record.customerId,
+      paymentId: record.paymentId,
+      idempotencyKey: IdempotencyKey.create(record.idempotencyKey),
+      requestFingerprint: record.requestFingerprint,
+      fingerprintVersion: record.fingerprintVersion,
+      status: record.status,
+      finalAttemptId: record.finalAttemptId,
+      lastOutcomeCode: record.lastOutcomeCode,
+      leaseOwner: record.leaseOwner,
+      leaseExpiresAt: record.leaseExpiresAt,
+      completedAt: record.completedAt,
+      replayExpiresAt: record.replayExpiresAt,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      version: record.version,
     });
   }
 }

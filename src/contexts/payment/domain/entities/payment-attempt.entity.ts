@@ -26,6 +26,7 @@ import { ProviderTransactionRef } from '../value-objects/provider-transaction-re
 export interface CreatePaymentAttemptInput {
   readonly id?: UniqueId;
   readonly paymentId: string;
+  readonly initiationId?: string | null;
   readonly merchantAccountId: string;
   readonly provider: GatewayProviderCode;
   readonly attemptNumber: number;
@@ -38,11 +39,13 @@ export interface CreatePaymentAttemptInput {
 export interface ReconstitutePaymentAttemptInput {
   readonly id: UniqueId;
   readonly paymentId: string;
+  readonly initiationId?: string | null;
   readonly merchantAccountId: string;
   readonly provider: GatewayProviderCode;
   readonly attemptNumber: number;
   readonly status: PaymentAttemptStatus;
   readonly amount: PaymentMoney;
+  readonly refundedAmount?: PaymentMoney;
   readonly routingDecisionMode: RoutingDecisionMode;
   readonly callbackTokenHash: string;
   readonly providerTransactionId: string | null;
@@ -73,11 +76,13 @@ export interface VerifiedSettlementEvidence {
 
 export class PaymentAttempt extends Entity<UniqueId> {
   private readonly _paymentId: string;
+  private readonly _initiationId: string | null;
   private readonly _merchantAccountId: string;
   private readonly _provider: GatewayProviderCode;
   private readonly _attemptNumber: number;
   private _status: PaymentAttemptStatus;
   private readonly _amount: PaymentMoney;
+  private _refundedAmount: PaymentMoney;
   private readonly _routingDecisionMode: RoutingDecisionMode;
   private readonly _callbackTokenHash: string;
   private _providerTransactionId: string | null;
@@ -100,11 +105,14 @@ export class PaymentAttempt extends Entity<UniqueId> {
   private constructor(props: ReconstitutePaymentAttemptInput) {
     super(props.id);
     this._paymentId = props.paymentId;
+    this._initiationId = props.initiationId ?? null;
     this._merchantAccountId = props.merchantAccountId;
     this._provider = props.provider;
     this._attemptNumber = props.attemptNumber;
     this._status = props.status;
     this._amount = props.amount;
+    this._refundedAmount =
+      props.refundedAmount ?? PaymentMoney.zero(props.amount.currency);
     this._routingDecisionMode = props.routingDecisionMode;
     this._callbackTokenHash = props.callbackTokenHash;
     this._providerTransactionId = props.providerTransactionId;
@@ -143,7 +151,12 @@ export class PaymentAttempt extends Entity<UniqueId> {
 
     return new PaymentAttempt({
       id,
-      paymentId: normalizeRequiredPaymentText(input.paymentId, 'paymentId', 128),
+      paymentId: normalizeRequiredPaymentText(
+        input.paymentId,
+        'paymentId',
+        128,
+      ),
+      initiationId: input.initiationId?.trim() || null,
       merchantAccountId: normalizeRequiredPaymentText(
         input.merchantAccountId,
         'merchantAccountId',
@@ -153,6 +166,7 @@ export class PaymentAttempt extends Entity<UniqueId> {
       attemptNumber: input.attemptNumber,
       status: PAYMENT_ATTEMPT_STATUS.CREATED,
       amount: input.amount,
+      refundedAmount: PaymentMoney.zero(input.amount.currency),
       routingDecisionMode: input.routingDecisionMode,
       callbackTokenHash: normalizeRequiredPaymentText(
         input.callbackTokenHash,
@@ -192,8 +206,29 @@ export class PaymentAttempt extends Entity<UniqueId> {
         `Invalid PaymentAttempt status "${String(input.status)}".`,
       );
     }
+    const refundedAmount =
+      input.refundedAmount ?? PaymentMoney.zero(input.amount.currency);
+    if (refundedAmount.isGreaterThan(input.amount)) {
+      throw new InvalidPaymentDataError(
+        PAYMENT_ERROR_CODE.REFUND_EXCEEDS_REFUNDABLE_AMOUNT,
+        'Persisted PaymentAttempt refundedAmount cannot exceed attempt amount.',
+      );
+    }
+    if (
+      refundedAmount.isPositive() &&
+      input.status !== PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED
+    ) {
+      throw new InvalidPaymentDataError(
+        PAYMENT_ERROR_CODE.INVALID_DATA,
+        'Only EXCESS_SETTLED PaymentAttempts can carry attempt-level refundedAmount.',
+      );
+    }
 
-    return new PaymentAttempt(input);
+    return new PaymentAttempt({
+      ...input,
+      initiationId: input.initiationId?.trim() || null,
+      refundedAmount,
+    });
   }
 
   isActiveOrUnknown(): boolean {
@@ -341,6 +376,109 @@ export class PaymentAttempt extends Entity<UniqueId> {
     this._failureMessage = null;
     this._lateSettlement = late;
     this._updatedAt = verifiedAt;
+  }
+
+  markExcessSettled(evidence: VerifiedSettlementEvidence, late = false): void {
+    if (this._status === PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED) {
+      if (
+        this._providerTransactionId ===
+        evidence.transactionRef.providerTransactionId
+      ) {
+        return;
+      }
+      throw new PaymentSettlementMismatchError(
+        `Excess attempt "${this.id}" is already settled with a different provider transaction ID.`,
+      );
+    }
+    if (this._status === PAYMENT_ATTEMPT_STATUS.SUCCEEDED) {
+      throw new PaymentSettlementMismatchError(
+        `Attempt "${this.id}" is already the authoritative SUCCEEDED attempt.`,
+      );
+    }
+
+    const allowedStatuses: ReadonlySet<PaymentAttemptStatus> = late
+      ? new Set([
+          PAYMENT_ATTEMPT_STATUS.EXPIRED,
+          PAYMENT_ATTEMPT_STATUS.FAILED,
+          PAYMENT_ATTEMPT_STATUS.CANCELLED,
+          PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER,
+          PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING,
+          PAYMENT_ATTEMPT_STATUS.UNKNOWN,
+        ])
+      : new Set([
+          PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING,
+          PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER,
+          PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING,
+          PAYMENT_ATTEMPT_STATUS.UNKNOWN,
+          PAYMENT_ATTEMPT_STATUS.EXPIRED,
+          PAYMENT_ATTEMPT_STATUS.FAILED,
+          PAYMENT_ATTEMPT_STATUS.CANCELLED,
+        ]);
+
+    if (!allowedStatuses.has(this._status)) {
+      throw new PaymentStateTransitionNotAllowedError(
+        this._status,
+        PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED,
+        `PaymentAttempt cannot transition from "${this._status}" to "EXCESS_SETTLED".`,
+      );
+    }
+
+    this.assertEvidenceMatches(evidence);
+
+    const verifiedAt = assertValidPaymentTimestamp(
+      evidence.verifiedAt,
+      'verifiedAt',
+    );
+    this._status = PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED;
+    this._providerTransactionId = evidence.transactionRef.providerTransactionId;
+    if (evidence.transactionRef.providerReference !== null) {
+      this._providerReference = evidence.transactionRef.providerReference;
+    }
+    this._verifiedAt = verifiedAt;
+    this._completedAt = verifiedAt;
+    this._nextReconcileAt = null;
+    this._failureCode = null;
+    this._failureMessage = null;
+    this._lateSettlement = late;
+    this._updatedAt = verifiedAt;
+  }
+
+  applyExcessRefundCompleted(input: {
+    readonly refundedDelta: PaymentMoney;
+    readonly now: Date;
+  }): void {
+    if (this._status !== PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED) {
+      throw new PaymentStateTransitionNotAllowedError(
+        this._status,
+        PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED,
+        'Attempt-level excess refunds apply only to EXCESS_SETTLED attempts.',
+      );
+    }
+    if (!input.refundedDelta.isPositive()) {
+      throw new InvalidPaymentDataError(
+        PAYMENT_ERROR_CODE.MONEY_INVALID,
+        'Excess refund delta must be positive.',
+      );
+    }
+    const nextTotal = this._refundedAmount.add(
+      input.refundedDelta,
+      'attempt.refundedAmount',
+    );
+    if (nextTotal.isGreaterThan(this._amount)) {
+      throw new InvalidPaymentDataError(
+        PAYMENT_ERROR_CODE.REFUND_EXCEEDS_REFUNDABLE_AMOUNT,
+        'Excess refunded amount cannot exceed excess attempt captured amount.',
+      );
+    }
+    this._refundedAmount = nextTotal;
+    this._updatedAt = assertValidPaymentTimestamp(input.now, 'now');
+  }
+
+  getRemainingExcessRefundableAmount(): PaymentMoney {
+    if (this._status !== PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED) {
+      return PaymentMoney.zero(this._amount.currency);
+    }
+    return this._amount.subtract(this._refundedAmount);
   }
 
   markFailed(input: {
@@ -500,6 +638,14 @@ export class PaymentAttempt extends Entity<UniqueId> {
 
   get paymentId(): string {
     return this._paymentId;
+  }
+
+  get initiationId(): string | null {
+    return this._initiationId;
+  }
+
+  get refundedAmount(): PaymentMoney {
+    return this._refundedAmount;
   }
 
   get merchantAccountId(): string {

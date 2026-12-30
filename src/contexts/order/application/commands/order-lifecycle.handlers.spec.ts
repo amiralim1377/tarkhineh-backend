@@ -159,9 +159,12 @@ function createHarness(initialOrder: Order) {
   const txContext: TransactionContext = { [TRANSACTION_CONTEXT]: true };
 
   const orderRepository: OrderRepository = {
-    findById: vi.fn().mockImplementation(async (id) =>
-      id === stored.id ? stored : null,
-    ),
+    findById: vi
+      .fn()
+      .mockImplementation(async (id) => (id === stored.id ? stored : null)),
+    findByIdForUpdate: vi
+      .fn()
+      .mockImplementation(async (id) => (id === stored.id ? stored : null)),
     findByOrderNumber: vi.fn().mockResolvedValue(null),
     findByIdempotencyKey: vi.fn().mockResolvedValue(null),
     findBySourceCartId: vi.fn().mockResolvedValue(null),
@@ -250,6 +253,11 @@ function createHarness(initialOrder: Order) {
     error: vi.fn(),
   };
 
+  const branchRejectionContract = {
+    createRefundRequestForBranchRejection: vi.fn().mockResolvedValue(null),
+    onOrderCancelled: vi.fn().mockResolvedValue(null),
+  };
+
   return {
     orderRepository,
     authorizationPort,
@@ -257,6 +265,7 @@ function createHarness(initialOrder: Order) {
     promotionPort,
     customerPort,
     notificationPort,
+    branchRejectionContract,
     transactionRunner,
     clock,
     logger,
@@ -309,6 +318,7 @@ function createHarness(initialOrder: Order) {
       transactionRunner,
       clock,
       logger,
+      branchRejectionContract,
     ),
     staffCancelHandler: new CancelOrderByStaffHandler(
       orderRepository,
@@ -320,9 +330,7 @@ function createHarness(initialOrder: Order) {
       transactionRunner,
       clock,
       logger,
-      {
-        createRefundRequestForBranchRejection: vi.fn().mockResolvedValue(null),
-      },
+      branchRejectionContract,
     ),
   };
 }
@@ -520,5 +528,69 @@ describe('Order Lifecycle & Cancellation Handlers (Unit)', () => {
       ORDER_PROMOTION_RESERVATION_STATUS.REDEEMED,
     );
     expect(h2.promotionPort.releaseReservations).not.toHaveBeenCalled();
+  });
+
+  it('routes explicit BRANCH_REJECTED vs default OPERATIONAL_FAILURE vs CUSTOMER_REQUESTED to payment cancellation contract without misclassifying STAFF actor', async () => {
+    const hGeneric = createHarness(createOrder(false));
+    await hGeneric.staffCancelHandler.execute(
+      new CancelOrderByStaffCommand({
+        actorUserId: 'staff-1',
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        orderId: 'order-1',
+        reason: 'Kitchen设备 failure',
+      }),
+    );
+    expect(
+      hGeneric.branchRejectionContract.onOrderCancelled,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: 'order-1',
+        cancelledByActorType: 'STAFF',
+        cancellationCategory: 'OPERATIONAL_FAILURE',
+      }),
+      expect.anything(),
+    );
+
+    const hReject = createHarness(createOrder(false));
+    await hReject.staffCancelHandler.execute(
+      new CancelOrderByStaffCommand({
+        actorUserId: 'staff-1',
+        organizationId: 'org-1',
+        branchId: 'branch-1',
+        orderId: 'order-1',
+        reason: 'Out of stock',
+        category: 'BRANCH_REJECTED',
+      }),
+    );
+    expect(
+      hReject.branchRejectionContract.onOrderCancelled,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: 'order-1',
+        cancelledByActorType: 'STAFF',
+        cancellationCategory: 'BRANCH_REJECTED',
+      }),
+      expect.anything(),
+    );
+
+    const hCustomer = createHarness(createOrder(false));
+    await hCustomer.customerCancelHandler.execute(
+      new CancelOrderByCustomerCommand({
+        customerId: 'customer-1',
+        orderId: 'order-1',
+        reason: 'Ordered wrong branch',
+      }),
+    );
+    expect(
+      hCustomer.branchRejectionContract.onOrderCancelled,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: 'order-1',
+        cancelledByActorType: 'CUSTOMER',
+        cancellationCategory: 'CUSTOMER_REQUESTED',
+      }),
+      expect.anything(),
+    );
   });
 });

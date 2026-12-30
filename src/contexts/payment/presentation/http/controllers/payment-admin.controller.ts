@@ -195,7 +195,9 @@ export class PaymentAdminController {
 
   @Post('payment-accounts/:merchantAccountId/deactivate')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Deactivate an organization-owned merchant account' })
+  @ApiOperation({
+    summary: 'Deactivate an organization-owned merchant account',
+  })
   @ApiOkResponse({ type: MerchantAccountResponseDto })
   async deactivateMerchantAccount(
     @CurrentUser() principal: AuthenticatedPrincipal,
@@ -391,11 +393,13 @@ export class PaymentAdminController {
   @HttpCode(HttpStatus.CREATED)
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   @ApiOperation({
-    summary: 'Request a full or partial refund (awaits organization manager approval)',
+    summary:
+      'Request a full or partial refund (awaits organization manager approval)',
   })
   @ApiCreatedResponse({ type: RefundResponseDto })
   @ApiProblemResponse(HttpStatus.UNPROCESSABLE_ENTITY, {
-    description: 'Refund exceeds remaining refundable amount or payment not settled.',
+    description:
+      'Refund exceeds remaining refundable amount or payment not settled.',
   })
   async requestRefund(
     @CurrentUser() principal: AuthenticatedPrincipal,
@@ -413,6 +417,7 @@ export class PaymentAdminController {
         actorUserId: principal.userId,
         organizationId,
         paymentId,
+        paymentAttemptId: body.paymentAttemptId ?? null,
         amountInToman: body.amountInToman,
         idempotencyKey,
         reason: body.reason,
@@ -473,7 +478,8 @@ export class PaymentAdminController {
   @Post('refunds/:refundId/approve')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Approve and execute a requested refund (organization manager only)',
+    summary:
+      'Approve and execute a requested refund (organization manager only)',
   })
   @ApiOkResponse({ type: RefundResponseDto })
   async approveRefund(
@@ -498,7 +504,9 @@ export class PaymentAdminController {
 
   @Post('refunds/:refundId/reject')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Reject a requested refund (organization manager only)' })
+  @ApiOperation({
+    summary: 'Reject a requested refund (organization manager only)',
+  })
   @ApiOkResponse({ type: RefundResponseDto })
   async rejectRefund(
     @CurrentUser() principal: AuthenticatedPrincipal,
@@ -569,7 +577,8 @@ export class PaymentAdminController {
   @Post('refunds/:refundId/escalate-manual')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Escalate a refund to MANUAL_ACTION_REQUIRED for explicit ops payout',
+    summary:
+      'Escalate a refund to MANUAL_ACTION_REQUIRED for explicit ops payout',
   })
   @ApiOkResponse({ type: RefundResponseDto })
   async escalateManualRefund(
@@ -622,7 +631,8 @@ export class PaymentAdminController {
   @Post('refunds/:refundId/fail-manual')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Mark a MANUAL_ACTION_REQUIRED refund as failed (releases capacity)',
+    summary:
+      'Mark a MANUAL_ACTION_REQUIRED refund as failed (releases capacity)',
   })
   @ApiOkResponse({ type: RefundResponseDto })
   async failManualRefund(

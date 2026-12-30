@@ -7,8 +7,11 @@ import { ORDER_ERROR_CODE } from '../errors/order-error-code.js';
 import { OrderStatusTransitionNotAllowedError } from '../errors/order-status-transition-not-allowed.error.js';
 import type { OrderDomainEvent } from '../events/order-domain-events.js';
 import {
-  ORDER_LIFECYCLE_ACTOR_TYPE,
-} from '../types/order-lifecycle-actor-type.type.js';
+  ORDER_CANCELLATION_CATEGORY,
+  STAFF_ORDER_CANCELLATION_CATEGORIES,
+  type StaffOrderCancellationCategory,
+} from '../types/order-cancellation-category.type.js';
+import { ORDER_LIFECYCLE_ACTOR_TYPE } from '../types/order-lifecycle-actor-type.type.js';
 import {
   ORDER_PROMOTION_RESERVATION_STATUS,
   type OrderPromotionReservationStatus,
@@ -17,10 +20,7 @@ import {
   ORDER_PAYMENT_STATUS,
   type OrderPaymentStatus,
 } from '../types/order-payment-status.type.js';
-import {
-  ORDER_STATUS,
-  type OrderStatus,
-} from '../types/order-status.type.js';
+import { ORDER_STATUS, type OrderStatus } from '../types/order-status.type.js';
 import { OrderBranchSnapshot } from '../value-objects/order-branch-snapshot.vo.js';
 import { OrderCancellationDetails } from '../value-objects/order-cancellation-details.vo.js';
 import { OrderFulfillmentDetails } from '../value-objects/order-fulfillment-details.vo.js';
@@ -453,6 +453,7 @@ export class Order extends Entity<UniqueId> {
     return OrderCancellationDetails.create({
       cancelledByActorType: ORDER_LIFECYCLE_ACTOR_TYPE.CUSTOMER,
       cancelledByUserId: normalizedCustomerId,
+      cancellationCategory: ORDER_CANCELLATION_CATEGORY.CUSTOMER_REQUESTED,
       reason: input.reason,
       cancelledAt: now,
     });
@@ -470,6 +471,7 @@ export class Order extends Entity<UniqueId> {
   assertCanCancelByStaff(input: {
     readonly staffUserId: string;
     readonly reason: string;
+    readonly category?: StaffOrderCancellationCategory;
     readonly now?: Date;
   }): OrderCancellationDetails {
     if (!STAFF_CANCELLABLE_STATUSES.has(this._status)) {
@@ -484,10 +486,19 @@ export class Order extends Entity<UniqueId> {
       ORDER_ERROR_CODE.ACTOR_USER_ID_REQUIRED,
       'staffUserId',
     );
+    const cancellationCategory =
+      input.category ?? ORDER_CANCELLATION_CATEGORY.OPERATIONAL_FAILURE;
+    if (!STAFF_ORDER_CANCELLATION_CATEGORIES.includes(cancellationCategory)) {
+      throw new InvalidOrderDataError(
+        ORDER_ERROR_CODE.INVALID_DATA,
+        `Invalid staff cancellation category "${String(input.category)}".`,
+      );
+    }
     const now = this.resolveTransitionTimestamp(input.now);
     return OrderCancellationDetails.create({
       cancelledByActorType: ORDER_LIFECYCLE_ACTOR_TYPE.STAFF,
       cancelledByUserId: staffUserId,
+      cancellationCategory,
       reason: input.reason,
       cancelledAt: now,
     });
@@ -496,10 +507,22 @@ export class Order extends Entity<UniqueId> {
   cancelByStaff(input: {
     readonly staffUserId: string;
     readonly reason: string;
+    readonly category?: StaffOrderCancellationCategory;
     readonly now?: Date;
   }): void {
     const cancellation = this.assertCanCancelByStaff(input);
     this.applyCancellation(this._status, cancellation);
+  }
+
+  rejectByBranch(input: {
+    readonly staffUserId: string;
+    readonly reason: string;
+    readonly now?: Date;
+  }): void {
+    this.cancelByStaff({
+      ...input,
+      category: ORDER_CANCELLATION_CATEGORY.BRANCH_REJECTED,
+    });
   }
 
   cancelBySystem(input: {
@@ -517,6 +540,7 @@ export class Order extends Entity<UniqueId> {
     const cancellation = OrderCancellationDetails.create({
       cancelledByActorType: ORDER_LIFECYCLE_ACTOR_TYPE.SYSTEM,
       cancelledByUserId: null,
+      cancellationCategory: ORDER_CANCELLATION_CATEGORY.SYSTEM_EXPIRED,
       reason: input.reason,
       cancelledAt: now,
     });
@@ -722,6 +746,7 @@ export class Order extends Entity<UniqueId> {
       previousStatus,
       cancelledByActorType: cancellation.cancelledByActorType,
       cancelledByUserId: cancellation.cancelledByUserId,
+      cancellationCategory: cancellation.cancellationCategory,
       reason: cancellation.reason,
       promotionReservationStatus: this._promotionReservationStatus,
     });
@@ -1069,7 +1094,8 @@ export class Order extends Entity<UniqueId> {
           );
         }
 
-        const current = allocatedByOffering.get(allocation.branchMenuItemId) ?? 0n;
+        const current =
+          allocatedByOffering.get(allocation.branchMenuItemId) ?? 0n;
         allocatedByOffering.set(
           allocation.branchMenuItemId,
           current + allocation.allocatedDiscount.toBigInt(),
@@ -1111,7 +1137,10 @@ export class Order extends Entity<UniqueId> {
       }
 
       if (index === 0) {
-        if (entry.fromStatus !== null || entry.toStatus !== ORDER_STATUS.PENDING) {
+        if (
+          entry.fromStatus !== null ||
+          entry.toStatus !== ORDER_STATUS.PENDING
+        ) {
           throw new InvalidOrderDataError(
             ORDER_ERROR_CODE.STATUS_HISTORY_INVALID,
             'First statusHistory entry must transition from null to PENDING.',

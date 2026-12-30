@@ -26,6 +26,13 @@ import {
 } from '../ports/payment.repository.port.js';
 
 const EXPIRATION_BATCH_SIZE = 100;
+const EXPIRATION_TX_RETRY_OPTIONS = {
+  retry: {
+    maxAttempts: 3,
+    initialDelayMs: 20,
+    maxDelayMs: 200,
+  },
+} as const;
 
 @Injectable()
 export class PaymentExpirationService {
@@ -44,10 +51,11 @@ export class PaymentExpirationService {
 
   async expireDuePayments(): Promise<number> {
     const now = this.clock.now();
-    const paymentIds = await this.paymentRepository.findExpiredPendingPaymentIds(
-      now,
-      EXPIRATION_BATCH_SIZE,
-    );
+    const paymentIds =
+      await this.paymentRepository.findExpiredPendingPaymentIds(
+        now,
+        EXPIRATION_BATCH_SIZE,
+      );
 
     let expiredCount = 0;
     for (const paymentId of paymentIds) {
@@ -79,7 +87,7 @@ export class PaymentExpirationService {
           await this.paymentRepository.update(locked, expectedVersion, tx);
           await this.outboxRepository.enqueue(events, tx);
           return true;
-        });
+        }, EXPIRATION_TX_RETRY_OPTIONS);
 
         if (expired) {
           expiredCount += 1;

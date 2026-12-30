@@ -135,12 +135,28 @@ export class PlaceOrderRequestDto {
   readonly couponCodes?: string[];
 }
 
+import {
+  STAFF_ORDER_CANCELLATION_CATEGORIES,
+  type StaffOrderCancellationCategory,
+} from '../../../domain/types/order-cancellation-category.type.js';
+
 export class CancelOrderRequestDto {
   @ApiProperty({ maxLength: 500, example: 'Changed my mind' })
   @IsString()
   @IsNotEmpty()
   @MaxLength(500)
   readonly reason!: string;
+}
+
+export class CancelStaffOrderRequestDto extends CancelOrderRequestDto {
+  @ApiPropertyOptional({
+    enum: STAFF_ORDER_CANCELLATION_CATEGORIES,
+    description:
+      'Optional staff cancellation category (BRANCH_REJECTED, OPERATIONAL_FAILURE, or CUSTOMER_REQUESTED). Omit defaults to OPERATIONAL_FAILURE rather than misclassifying generic cancellations as branch rejections.',
+  })
+  @IsOptional()
+  @IsEnum(STAFF_ORDER_CANCELLATION_CATEGORIES)
+  readonly category?: StaffOrderCancellationCategory;
 }
 
 export class ListBranchOrdersQueryDto extends OffsetPaginationQueryDto {

@@ -96,8 +96,16 @@ export interface RefundRepository {
     transactionContext?: TransactionContext,
   ): Promise<readonly Refund[]>;
 
+  /** Bucket 1: Sums capacity-reserving non-excess refunds for the Payment. */
   sumCapacityReservingAmountForPayment(
     paymentId: string,
+    transactionContext: TransactionContext,
+    excludeRefundId?: string,
+  ): Promise<bigint>;
+
+  /** Bucket 2: Sums capacity-reserving EXCESS_PAYMENT refunds for a specific Attempt. */
+  sumCapacityReservingAmountForAttempt(
+    paymentAttemptId: string,
     transactionContext: TransactionContext,
     excludeRefundId?: string,
   ): Promise<bigint>;

@@ -11,13 +11,12 @@ import {
   type TransactionRunner,
 } from '../../../../shared/application/ports/transaction-runner.port.js';
 import { Refund } from '../../domain/entities/refund.entity.js';
-import {
-  InvalidPaymentDataError,
-  RefundExceedsRefundableAmountError,
-} from '../../domain/errors/payment-domain.errors.js';
+import { InvalidPaymentDataError } from '../../domain/errors/payment-domain.errors.js';
 import { PAYMENT_ERROR_CODE } from '../../domain/errors/payment-error-code.js';
+import { RefundCapacityPolicy } from '../../domain/policies/refund-capacity.policy.js';
 import {
   PAYMENT_ACTOR_TYPE,
+  PAYMENT_ATTEMPT_STATUS,
   PAYMENT_STATUS,
   REFUND_SOURCE_TYPE,
 } from '../../domain/types/payment.types.js';
@@ -52,12 +51,21 @@ import {
 import type { RefundReadModel } from '../read-models/payment.read-models.js';
 import { PaymentRefundExecutionService } from '../services/payment-refund-execution.service.js';
 
+const REFUND_TX_RETRY_OPTIONS = {
+  retry: {
+    maxAttempts: 3,
+    initialDelayMs: 20,
+    maxDelayMs: 200,
+  },
+} as const;
+
 export class RequestRefundCommand {
   constructor(
     readonly input: {
       readonly actorUserId: string;
       readonly organizationId: string;
       readonly paymentId: string;
+      readonly paymentAttemptId?: string | null;
       readonly amountInToman: number;
       readonly idempotencyKey: string;
       readonly reason?: string | null;
@@ -66,9 +74,10 @@ export class RequestRefundCommand {
 }
 
 @CommandHandler(RequestRefundCommand)
-export class RequestRefundHandler
-  implements ICommandHandler<RequestRefundCommand, RefundReadModel>
-{
+export class RequestRefundHandler implements ICommandHandler<
+  RequestRefundCommand,
+  RefundReadModel
+> {
   constructor(
     @Inject(PAYMENT_REPOSITORY_PORT)
     private readonly paymentRepository: PaymentRepository,
@@ -89,11 +98,14 @@ export class RequestRefundHandler
     const requestedAmount = PaymentMoney.fromPositiveToman(
       command.input.amountInToman,
     );
+    const requestedPaymentAttemptId =
+      command.input.paymentAttemptId?.trim() || null;
     const requestFingerprint = createHash('sha256')
       .update(
         JSON.stringify({
           organizationId: command.input.organizationId,
           paymentId: command.input.paymentId,
+          paymentAttemptId: requestedPaymentAttemptId,
           amountInToman: requestedAmount.amountInToman,
           reason: command.input.reason?.trim() ?? null,
         }),
@@ -132,7 +144,7 @@ export class RequestRefundHandler
 
     try {
       const created = await this.transactionRunner.execute(async (tx) => {
-        // Serialize concurrent refund requests against the parent Payment row lock.
+        // Canonical lock order: serialize concurrent refund requests under Payment row lock (Rank 2).
         const lockedPayment = await this.paymentRepository.findByIdForUpdate(
           command.input.paymentId,
           tx,
@@ -144,37 +156,54 @@ export class RequestRefundHandler
           throw new PaymentNotFoundError(command.input.paymentId);
         }
 
-        if (!lockedPayment.isSettled()) {
+        if (!lockedPayment.isSettled() || !lockedPayment.succeededAttemptId) {
           throw new InvalidPaymentDataError(
             PAYMENT_ERROR_CODE.REFUND_PAYMENT_NOT_SETTLED,
             'Refunds can only be requested for settled payments.',
           );
         }
 
-        const winningAttempt = lockedPayment.getSucceededAttempt();
-        if (!winningAttempt || !winningAttempt.providerTransactionId) {
-          throw new InvalidPaymentDataError(
-            PAYMENT_ERROR_CODE.REFUND_PAYMENT_NOT_SETTLED,
-            'Payment has no verified provider transaction eligible for refund.',
-          );
+        const targetAttemptId =
+          requestedPaymentAttemptId ?? lockedPayment.succeededAttemptId;
+        const targetAttempt = lockedPayment.requireAttempt(targetAttemptId);
+        const isExcessRefund =
+          targetAttempt.status === PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED &&
+          targetAttempt.id !== lockedPayment.succeededAttemptId;
+
+        if (isExcessRefund) {
+          const reservedExcessBigInt =
+            await this.refundRepository.sumCapacityReservingAmountForAttempt(
+              targetAttempt.id,
+              tx,
+            );
+          RefundCapacityPolicy.assertExcessRefundFitsCapacity({
+            attempt: targetAttempt,
+            requestedAmount,
+            reservedExcessBigInt,
+          });
+        } else {
+          if (targetAttempt.id !== lockedPayment.succeededAttemptId) {
+            throw new InvalidPaymentDataError(
+              PAYMENT_ERROR_CODE.REFUND_INVALID,
+              'Manual refund request for authoritative payment must target the settled winning attempt or an EXCESS_SETTLED attempt.',
+            );
+          }
+          const reservedBigInt =
+            await this.refundRepository.sumCapacityReservingAmountForPayment(
+              lockedPayment.id,
+              tx,
+            );
+          RefundCapacityPolicy.assertNormalRefundFitsCapacity({
+            payment: lockedPayment,
+            requestedAmount,
+            reservedNonExcessBigInt: reservedBigInt,
+          });
         }
 
-        const reservedBigInt =
-          await this.refundRepository.sumCapacityReservingAmountForPayment(
-            lockedPayment.id,
-            tx,
-          );
-        const reserved = PaymentMoney.fromBigIntToman(
-          reservedBigInt,
-          'reservedRefundAmount',
-          lockedPayment.currency,
-        );
-        const remaining = lockedPayment.payableAmount.subtract(reserved);
-
-        if (requestedAmount.isGreaterThan(remaining)) {
-          throw new RefundExceedsRefundableAmountError(
-            requestedAmount.amountInToman,
-            remaining.amountInToman,
+        if (!targetAttempt.providerTransactionId) {
+          throw new InvalidPaymentDataError(
+            PAYMENT_ERROR_CODE.REFUND_PAYMENT_NOT_SETTLED,
+            'Target settled payment attempt does not have a verified provider transaction reference.',
           );
         }
 
@@ -188,11 +217,13 @@ export class RequestRefundHandler
           branchId: lockedPayment.branchId,
           orderId: lockedPayment.orderId,
           paymentId: lockedPayment.id,
-          paymentAttemptId: winningAttempt.id,
-          provider: winningAttempt.provider,
-          merchantAccountId: winningAttempt.merchantAccountId,
-          providerTransactionId: winningAttempt.providerTransactionId,
-          sourceType: REFUND_SOURCE_TYPE.MANUAL_REQUEST,
+          paymentAttemptId: targetAttempt.id,
+          provider: targetAttempt.provider,
+          merchantAccountId: targetAttempt.merchantAccountId,
+          providerTransactionId: targetAttempt.providerTransactionId,
+          sourceType: isExcessRefund
+            ? REFUND_SOURCE_TYPE.EXCESS_PAYMENT
+            : REFUND_SOURCE_TYPE.MANUAL_REQUEST,
           sourceReferenceId: null,
           amount: requestedAmount,
           idempotencyKey,
@@ -208,7 +239,7 @@ export class RequestRefundHandler
         await this.refundRepository.save(refund, tx);
         await this.outboxRepository.enqueue(refund.pullDomainEvents(), tx);
         return refund;
-      });
+      }, REFUND_TX_RETRY_OPTIONS);
 
       return PaymentReadModelMapper.toRefundReadModel(created);
     } catch (error) {
@@ -247,9 +278,10 @@ export class ApproveRefundCommand {
 }
 
 @CommandHandler(ApproveRefundCommand)
-export class ApproveRefundHandler
-  implements ICommandHandler<ApproveRefundCommand, RefundReadModel>
-{
+export class ApproveRefundHandler implements ICommandHandler<
+  ApproveRefundCommand,
+  RefundReadModel
+> {
   constructor(
     @Inject(REFUND_REPOSITORY_PORT)
     private readonly refundRepository: RefundRepository,
@@ -292,7 +324,7 @@ export class ApproveRefundHandler
       const events = locked.pullDomainEvents();
       await this.refundRepository.update(locked, expectedVersion, tx);
       await this.outboxRepository.enqueue(events, tx);
-    });
+    }, REFUND_TX_RETRY_OPTIONS);
 
     // Execute provider refund strictly after approval TX commits.
     const executed = await this.refundExecutionService.executeApprovedRefund(
@@ -314,9 +346,10 @@ export class RejectRefundCommand {
 }
 
 @CommandHandler(RejectRefundCommand)
-export class RejectRefundHandler
-  implements ICommandHandler<RejectRefundCommand, RefundReadModel>
-{
+export class RejectRefundHandler implements ICommandHandler<
+  RejectRefundCommand,
+  RefundReadModel
+> {
   constructor(
     @Inject(REFUND_REPOSITORY_PORT)
     private readonly refundRepository: RefundRepository,
@@ -357,7 +390,7 @@ export class RejectRefundHandler
       await this.refundRepository.update(locked, expectedVersion, tx);
       await this.outboxRepository.enqueue(events, tx);
       return locked;
-    });
+    }, REFUND_TX_RETRY_OPTIONS);
 
     return PaymentReadModelMapper.toRefundReadModel(updated);
   }
@@ -375,9 +408,10 @@ export class CancelRefundCommand {
 }
 
 @CommandHandler(CancelRefundCommand)
-export class CancelRefundHandler
-  implements ICommandHandler<CancelRefundCommand, RefundReadModel>
-{
+export class CancelRefundHandler implements ICommandHandler<
+  CancelRefundCommand,
+  RefundReadModel
+> {
   constructor(
     @Inject(REFUND_REPOSITORY_PORT)
     private readonly refundRepository: RefundRepository,
@@ -419,7 +453,7 @@ export class CancelRefundHandler
       await this.refundRepository.update(locked, expectedVersion, tx);
       await this.outboxRepository.enqueue(events, tx);
       return locked;
-    });
+    }, REFUND_TX_RETRY_OPTIONS);
 
     return PaymentReadModelMapper.toRefundReadModel(updated);
   }
@@ -436,9 +470,10 @@ export class RetryRefundCommand {
 }
 
 @CommandHandler(RetryRefundCommand)
-export class RetryRefundHandler
-  implements ICommandHandler<RetryRefundCommand, RefundReadModel>
-{
+export class RetryRefundHandler implements ICommandHandler<
+  RetryRefundCommand,
+  RefundReadModel
+> {
   constructor(
     @Inject(PAYMENT_REPOSITORY_PORT)
     private readonly paymentRepository: PaymentRepository,
@@ -471,7 +506,7 @@ export class RetryRefundHandler
         throw new RefundNotFoundError(command.input.refundId);
       }
 
-      // Consistent lock order: Payment BEFORE Refund.
+      // Consistent lock order: Payment (Rank 2) BEFORE Refund (Rank 5).
       const lockedPayment = await this.paymentRepository.findByIdForUpdate(
         initial.paymentId,
         tx,
@@ -487,23 +522,33 @@ export class RetryRefundHandler
         throw new RefundNotFoundError(command.input.refundId);
       }
 
-      const reservedBigInt =
-        await this.refundRepository.sumCapacityReservingAmountForPayment(
-          lockedPayment.id,
-          tx,
-          lockedRefund.id,
+      if (lockedRefund.sourceType === REFUND_SOURCE_TYPE.EXCESS_PAYMENT) {
+        const targetAttempt = lockedPayment.requireAttempt(
+          lockedRefund.paymentAttemptId,
         );
-      const reserved = PaymentMoney.fromBigIntToman(
-        reservedBigInt,
-        'reservedRefundAmount',
-        lockedPayment.currency,
-      );
-      const remaining = lockedPayment.payableAmount.subtract(reserved);
-      if (lockedRefund.amount.isGreaterThan(remaining)) {
-        throw new RefundExceedsRefundableAmountError(
-          lockedRefund.amount.amountInToman,
-          remaining.amountInToman,
-        );
+        const reservedExcessBigInt =
+          await this.refundRepository.sumCapacityReservingAmountForAttempt(
+            targetAttempt.id,
+            tx,
+            lockedRefund.id,
+          );
+        RefundCapacityPolicy.assertExcessRefundFitsCapacity({
+          attempt: targetAttempt,
+          requestedAmount: lockedRefund.amount,
+          reservedExcessBigInt,
+        });
+      } else {
+        const reservedBigInt =
+          await this.refundRepository.sumCapacityReservingAmountForPayment(
+            lockedPayment.id,
+            tx,
+            lockedRefund.id,
+          );
+        RefundCapacityPolicy.assertNormalRefundFitsCapacity({
+          payment: lockedPayment,
+          requestedAmount: lockedRefund.amount,
+          reservedNonExcessBigInt: reservedBigInt,
+        });
       }
 
       const expectedVersion = lockedRefund.version;
@@ -512,7 +557,7 @@ export class RetryRefundHandler
         now: this.clock.now(),
       });
       await this.refundRepository.update(lockedRefund, expectedVersion, tx);
-    });
+    }, REFUND_TX_RETRY_OPTIONS);
 
     const executed = await this.refundExecutionService.executeApprovedRefund(
       command.input.refundId,
@@ -534,9 +579,10 @@ export class CompleteManualRefundCommand {
 }
 
 @CommandHandler(CompleteManualRefundCommand)
-export class CompleteManualRefundHandler
-  implements ICommandHandler<CompleteManualRefundCommand, RefundReadModel>
-{
+export class CompleteManualRefundHandler implements ICommandHandler<
+  CompleteManualRefundCommand,
+  RefundReadModel
+> {
   constructor(
     @Inject(PAYMENT_REPOSITORY_PORT)
     private readonly paymentRepository: PaymentRepository,
@@ -565,27 +611,37 @@ export class CompleteManualRefundHandler
       throw new PaymentAuthorizationDeniedError();
     }
 
+    const initialMeta = await this.refundRepository.findById(
+      command.input.refundId,
+    );
+    if (
+      !initialMeta ||
+      initialMeta.organizationId !== command.input.organizationId
+    ) {
+      throw new RefundNotFoundError(command.input.refundId);
+    }
+
     const updated = await this.transactionRunner.execute(async (tx) => {
-      const initial = await this.refundRepository.findById(
-        command.input.refundId,
+      // Canonical lock order: orders(1) -> payments(2) -> refunds(5).
+      await this.orderPort.findOrderPaymentSnapshotForUpdate(
+        initialMeta.orderId,
         tx,
       );
-      if (!initial || initial.organizationId !== command.input.organizationId) {
-        throw new RefundNotFoundError(command.input.refundId);
-      }
-
       const lockedPayment = await this.paymentRepository.findByIdForUpdate(
-        initial.paymentId,
+        initialMeta.paymentId,
         tx,
       );
       if (!lockedPayment) {
-        throw new PaymentNotFoundError(initial.paymentId);
+        throw new PaymentNotFoundError(initialMeta.paymentId);
       }
       const lockedRefund = await this.refundRepository.findByIdForUpdate(
         command.input.refundId,
         tx,
       );
-      if (!lockedRefund) {
+      if (
+        !lockedRefund ||
+        lockedRefund.organizationId !== command.input.organizationId
+      ) {
         throw new RefundNotFoundError(command.input.refundId);
       }
 
@@ -599,12 +655,21 @@ export class CompleteManualRefundHandler
         note: command.input.note,
         now,
       });
-      lockedPayment.applyRefundCompleted({
-        refundedDelta: lockedRefund.amount,
-        actorType: PAYMENT_ACTOR_TYPE.ORGANIZATION_MANAGER,
-        actorUserId: command.input.actorUserId,
-        now,
-      });
+
+      if (lockedRefund.sourceType === REFUND_SOURCE_TYPE.EXCESS_PAYMENT) {
+        lockedPayment.applyExcessRefundCompleted({
+          attemptId: lockedRefund.paymentAttemptId,
+          refundedDelta: lockedRefund.amount,
+          now,
+        });
+      } else {
+        lockedPayment.applyRefundCompleted({
+          refundedDelta: lockedRefund.amount,
+          actorType: PAYMENT_ACTOR_TYPE.ORGANIZATION_MANAGER,
+          actorUserId: command.input.actorUserId,
+          now,
+        });
+      }
 
       const events = [
         ...lockedRefund.pullDomainEvents(),
@@ -621,20 +686,22 @@ export class CompleteManualRefundHandler
         tx,
       );
       await this.outboxRepository.enqueue(events, tx);
-      await this.orderPort.recordOrderRefundStatus(
-        {
-          orderId: lockedPayment.orderId,
-          paymentId: lockedPayment.id,
-          status:
-            lockedPayment.status === PAYMENT_STATUS.REFUNDED
-              ? 'REFUNDED'
-              : 'PARTIALLY_REFUNDED',
-          updatedAt: now,
-        },
-        tx,
-      );
+      if (lockedRefund.sourceType !== REFUND_SOURCE_TYPE.EXCESS_PAYMENT) {
+        await this.orderPort.recordOrderRefundStatus(
+          {
+            orderId: lockedPayment.orderId,
+            paymentId: lockedPayment.id,
+            status:
+              lockedPayment.status === PAYMENT_STATUS.REFUNDED
+                ? 'REFUNDED'
+                : 'PARTIALLY_REFUNDED',
+            updatedAt: now,
+          },
+          tx,
+        );
+      }
       return lockedRefund;
-    });
+    }, REFUND_TX_RETRY_OPTIONS);
 
     return PaymentReadModelMapper.toRefundReadModel(updated);
   }
@@ -652,9 +719,10 @@ export class EscalateRefundToManualCommand {
 }
 
 @CommandHandler(EscalateRefundToManualCommand)
-export class EscalateRefundToManualHandler
-  implements ICommandHandler<EscalateRefundToManualCommand, RefundReadModel>
-{
+export class EscalateRefundToManualHandler implements ICommandHandler<
+  EscalateRefundToManualCommand,
+  RefundReadModel
+> {
   constructor(
     @Inject(PAYMENT_REPOSITORY_PORT)
     private readonly paymentRepository: PaymentRepository,
@@ -706,23 +774,33 @@ export class EscalateRefundToManualHandler
       }
 
       if (!lockedRefund.reservesCapacity()) {
-        const reservedBigInt =
-          await this.refundRepository.sumCapacityReservingAmountForPayment(
-            lockedPayment.id,
-            tx,
-            lockedRefund.id,
+        if (lockedRefund.sourceType === REFUND_SOURCE_TYPE.EXCESS_PAYMENT) {
+          const targetAttempt = lockedPayment.requireAttempt(
+            lockedRefund.paymentAttemptId,
           );
-        const reserved = PaymentMoney.fromBigIntToman(
-          reservedBigInt,
-          'reservedRefundAmount',
-          lockedPayment.currency,
-        );
-        const remaining = lockedPayment.payableAmount.subtract(reserved);
-        if (lockedRefund.amount.isGreaterThan(remaining)) {
-          throw new RefundExceedsRefundableAmountError(
-            lockedRefund.amount.amountInToman,
-            remaining.amountInToman,
-          );
+          const reservedExcessBigInt =
+            await this.refundRepository.sumCapacityReservingAmountForAttempt(
+              targetAttempt.id,
+              tx,
+              lockedRefund.id,
+            );
+          RefundCapacityPolicy.assertExcessRefundFitsCapacity({
+            attempt: targetAttempt,
+            requestedAmount: lockedRefund.amount,
+            reservedExcessBigInt,
+          });
+        } else {
+          const reservedBigInt =
+            await this.refundRepository.sumCapacityReservingAmountForPayment(
+              lockedPayment.id,
+              tx,
+              lockedRefund.id,
+            );
+          RefundCapacityPolicy.assertNormalRefundFitsCapacity({
+            payment: lockedPayment,
+            requestedAmount: lockedRefund.amount,
+            reservedNonExcessBigInt: reservedBigInt,
+          });
         }
       }
 
@@ -737,7 +815,7 @@ export class EscalateRefundToManualHandler
       await this.refundRepository.update(lockedRefund, expectedVersion, tx);
       await this.outboxRepository.enqueue(events, tx);
       return lockedRefund;
-    });
+    }, REFUND_TX_RETRY_OPTIONS);
 
     return PaymentReadModelMapper.toRefundReadModel(updated);
   }
@@ -755,9 +833,10 @@ export class FailManualRefundCommand {
 }
 
 @CommandHandler(FailManualRefundCommand)
-export class FailManualRefundHandler
-  implements ICommandHandler<FailManualRefundCommand, RefundReadModel>
-{
+export class FailManualRefundHandler implements ICommandHandler<
+  FailManualRefundCommand,
+  RefundReadModel
+> {
   constructor(
     @Inject(REFUND_REPOSITORY_PORT)
     private readonly refundRepository: RefundRepository,
@@ -800,7 +879,7 @@ export class FailManualRefundHandler
       await this.refundRepository.update(locked, expectedVersion, tx);
       await this.outboxRepository.enqueue(events, tx);
       return locked;
-    });
+    }, REFUND_TX_RETRY_OPTIONS);
 
     return PaymentReadModelMapper.toRefundReadModel(updated);
   }

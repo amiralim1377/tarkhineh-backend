@@ -100,7 +100,9 @@ export class PaymentAuthorizationDeniedError extends ApplicationError {
   override readonly code = 'PAYMENT.AUTHORIZATION_DENIED';
   override readonly category: ErrorCategory = ERROR_CATEGORY.AUTHORIZATION;
 
-  constructor(message = 'Actor is not authorized to perform this payment action.') {
+  constructor(
+    message = 'Actor is not authorized to perform this payment action.',
+  ) {
     super(message);
   }
 }
@@ -131,7 +133,9 @@ export class PaymentGatewayNotRegisteredError extends ApplicationError {
     ERROR_CATEGORY.DEPENDENCY_UNAVAILABLE;
 
   constructor(provider: string) {
-    super(`No payment gateway adapter is registered for provider "${provider}".`);
+    super(
+      `No payment gateway adapter is registered for provider "${provider}".`,
+    );
   }
 }
 
@@ -172,6 +176,17 @@ export class PaymentReconciliationRequiredError extends ApplicationError {
   constructor(paymentId: string) {
     super(
       `Payment "${paymentId}" has an unresolved UNKNOWN gateway outcome and requires reconciliation before retrying or rerouting.`,
+    );
+  }
+}
+
+export class PaymentInitiationInProgressError extends ApplicationError {
+  override readonly code = 'PAYMENT.INITIATION_IN_PROGRESS';
+  override readonly category: ErrorCategory = ERROR_CATEGORY.CONFLICT;
+
+  constructor(idempotencyKey: string) {
+    super(
+      `Payment initiation for idempotency key "${idempotencyKey}" is currently in progress. Retry or poll the payment status shortly.`,
     );
   }
 }
