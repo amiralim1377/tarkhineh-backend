@@ -13,7 +13,6 @@ import {
 
 // Default valid input used by tests.
 const validInput: CreateOrganizationInput = {
-  id: 'organization-123',
   name: 'Tarkhineh',
   slug: 'tarkhineh',
   ownerUserId: 'user-123',
@@ -48,7 +47,7 @@ describe('Organization', () => {
       const organization = createSut(input);
 
       // ASSERT
-      expect(organization.id).toBe('organization-123');
+      expect(organization.id).toBeTruthy();
       expect(organization.name).toBe('Tarkhineh Restaurant');
       expect(organization.slug).toBe('tarkhineh-restaurant');
       expect(organization.ownerUserId).toBe('user-123');
@@ -447,7 +446,8 @@ describe('Organization', () => {
       const organizationId = organization.id;
 
       // ASSERT
-      expect(organizationId).toBe('organization-123');
+      expect(organizationId).toEqual(expect.any(String));
+      expect(organizationId.length).toBeGreaterThan(0);
     });
 
     it('returns the organization name', () => {

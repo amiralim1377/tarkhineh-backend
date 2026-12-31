@@ -47,6 +47,7 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
 
       const actual = await repository.findById(
         organization.id,
+        branch.id,
         createdBranchMenuItem.id,
       );
 
@@ -67,13 +68,18 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
     it('should return null when the branch menu item does not exist', async () => {
       // Arrange
 
-      const { organization } = await menuContext.factories.fixture.create();
+      const { organization, branch } =
+        await menuContext.factories.fixture.create();
 
       const nonExistingId = 'non-existing-branch-menu-item';
 
       // Act
 
-      const actual = await repository.findById(organization.id, nonExistingId);
+      const actual = await repository.findById(
+        organization.id,
+        branch.id,
+        nonExistingId,
+      );
 
       // Assert
 
@@ -104,6 +110,7 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
 
       const actual = await repository.findById(
         secondOrganization.id,
+        branch.id,
         createdBranchMenuItem.id,
       );
 
@@ -271,6 +278,7 @@ describe('PrismaBranchMenuItemRepository (Integration)', () => {
 
       const branchMenuItem = await repository.findById(
         organization.id,
+        branch.id,
         createdBranchMenuItem.id,
       );
 

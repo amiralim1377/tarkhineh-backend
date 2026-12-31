@@ -21,6 +21,7 @@ import { Refund } from '../../domain/entities/refund.entity.js';
 import { CancelledOrderRefundPolicy } from '../../domain/policies/cancelled-order-refund.policy.js';
 import { RefundCapacityPolicy } from '../../domain/policies/refund-capacity.policy.js';
 import {
+  MAX_UNKNOWN_RECONCILE_ATTEMPTS,
   PAYMENT_ACTOR_TYPE,
   PAYMENT_ATTEMPT_STATUS,
   PAYMENT_INITIATION_STATUS,
@@ -177,12 +178,16 @@ export class PaymentSettlementService {
     const account = await this.merchantAccountRepository.findById(
       initialAttempt.merchantAccountId,
     );
-    if (!account) {
+    if (!account || account.organizationId !== initialPayment.organizationId) {
       throw new MerchantAccountNotFoundError(initialAttempt.merchantAccountId);
     }
 
     const credentials = this.secretResolver.resolveCredential(
-      account.credentialSecretRef.value,
+      initialAttempt.credentialSecretRef ?? account.credentialSecretRef.value,
+      {
+        organizationId: account.organizationId,
+        credentialVersion: initialAttempt.credentialVersion,
+      },
     );
     if (!credentials) {
       throw new PaymentCredentialUnavailableError();
@@ -578,30 +583,98 @@ export class PaymentSettlementService {
         return locked;
       }
 
-      if (input.result.outcome === 'FAILED_DEFINITIVE') {
-        if (attempt.status !== PAYMENT_ATTEMPT_STATUS.FAILED) {
+      if (
+        attempt.status === PAYMENT_ATTEMPT_STATUS.CANCELLED ||
+        attempt.status === PAYMENT_ATTEMPT_STATUS.EXPIRED ||
+        attempt.status === PAYMENT_ATTEMPT_STATUS.FAILED
+      ) {
+        if (
+          input.result.outcome === 'FAILED_DEFINITIVE' &&
+          attempt.initiationId
+        ) {
+          const op = await this.initiationOperationRepository.findByIdForUpdate(
+            attempt.initiationId,
+            tx,
+          );
           if (
-            attempt.status === PAYMENT_ATTEMPT_STATUS.UNKNOWN &&
-            locked.deadline.isExpired(now)
+            op &&
+            op.finalAttemptId === attempt.id &&
+            op.status === PAYMENT_INITIATION_STATUS.REQUIRES_RECONCILIATION
           ) {
-            locked.recordAttemptExpiredAfterInquiry({
-              attemptId: attempt.id,
-              now,
-            });
-          } else {
-            locked.recordAttemptFailed({
-              attemptId: attempt.id,
+            const expectedOpVersion = op.version;
+            op.markFailed({
+              finalAttemptId: attempt.id,
               failureCode: input.result.failureCode,
-              failureMessage: input.result.failureMessage,
-              actorType: input.actorType,
-              actorUserId: input.actorUserId,
               now,
             });
+            await this.initiationOperationRepository.update(
+              op,
+              expectedOpVersion,
+              tx,
+            );
           }
-          const events = locked.pullDomainEvents();
-          await this.paymentRepository.update(locked, expectedVersion, tx);
-          await this.outboxRepository.enqueue(events, tx);
         }
+
+        if (input.callbackInboxRef) {
+          if (
+            input.result.outcome === 'FAILED_DEFINITIVE' ||
+            attempt.status === PAYMENT_ATTEMPT_STATUS.CANCELLED ||
+            attempt.status === PAYMENT_ATTEMPT_STATUS.EXPIRED
+          ) {
+            await this.callbackInboxRepository.markProcessed(
+              { ...input.callbackInboxRef, processedAt: now },
+              tx,
+            );
+          } else {
+            await this.callbackInboxRepository.markRetryableFailure(
+              {
+                ...input.callbackInboxRef,
+                errorCode:
+                  input.result.outcome === 'PENDING'
+                    ? 'PROVIDER_PENDING'
+                    : input.result.reasonCode,
+                now,
+              },
+              tx,
+            );
+          }
+        }
+
+        this.logger.info(
+          'Handled non-success outcome idempotently on closed attempt',
+          {
+            event: 'payment.closed_attempt_non_success_idempotent',
+            paymentId: locked.id,
+            attemptId: attempt.id,
+            attemptStatus: attempt.status,
+            outcome: input.result.outcome,
+          },
+        );
+        return locked;
+      }
+
+      if (input.result.outcome === 'FAILED_DEFINITIVE') {
+        if (
+          attempt.status === PAYMENT_ATTEMPT_STATUS.UNKNOWN &&
+          locked.deadline.isExpired(now)
+        ) {
+          locked.recordAttemptExpiredAfterInquiry({
+            attemptId: attempt.id,
+            now,
+          });
+        } else {
+          locked.recordAttemptFailed({
+            attemptId: attempt.id,
+            failureCode: input.result.failureCode,
+            failureMessage: input.result.failureMessage,
+            actorType: input.actorType,
+            actorUserId: input.actorUserId,
+            now,
+          });
+        }
+        const events = locked.pullDomainEvents();
+        await this.paymentRepository.update(locked, expectedVersion, tx);
+        await this.outboxRepository.enqueue(events, tx);
 
         if (attempt.initiationId) {
           const op = await this.initiationOperationRepository.findByIdForUpdate(
@@ -638,43 +711,20 @@ export class PaymentSettlementService {
 
       if (input.result.outcome === 'PENDING') {
         if (input.mode === 'INQUIRE') {
-          const nextDelay = Math.min(
-            3600,
-            DEFAULT_RECONCILE_BACKOFF_SECONDS * 2 ** attempt.reconcileAttempts,
-          );
-          locked.recordAttemptUnknown({
+          await this.persistUnresolvedAttemptOutcomeInTx({
+            locked,
             attemptId: attempt.id,
+            initiationId: attempt.initiationId,
+            expectedVersion,
             reasonCode: input.result.statusCode ?? 'PROVIDER_STILL_PENDING',
             reasonMessage: 'Provider reports payment is still pending.',
-            nextReconcileAt: new Date(now.getTime() + nextDelay * 1000),
+            callbackRetryCode: 'PROVIDER_PENDING',
             actorType: input.actorType,
             actorUserId: input.actorUserId,
+            callbackInboxRef: input.callbackInboxRef,
             now,
+            tx,
           });
-          const events = locked.pullDomainEvents();
-          await this.paymentRepository.update(locked, expectedVersion, tx);
-          await this.outboxRepository.enqueue(events, tx);
-
-          if (attempt.initiationId) {
-            const op =
-              await this.initiationOperationRepository.findByIdForUpdate(
-                attempt.initiationId,
-                tx,
-              );
-            if (op && op.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS) {
-              const expectedOpVersion = op.version;
-              op.markRequiresReconciliation({
-                finalAttemptId: attempt.id,
-                reasonCode: input.result.statusCode ?? 'PROVIDER_STILL_PENDING',
-                now,
-              });
-              await this.initiationOperationRepository.update(
-                op,
-                expectedOpVersion,
-                tx,
-              );
-            }
-          }
         } else if (input.callbackInboxRef) {
           await this.callbackInboxRepository.markRetryableFailure(
             {
@@ -689,55 +739,124 @@ export class PaymentSettlementService {
       }
 
       // UNKNOWN outcome — never treat as definitive failure!
-      const nextDelay = Math.min(
-        3600,
-        DEFAULT_RECONCILE_BACKOFF_SECONDS * 2 ** attempt.reconcileAttempts,
-      );
-      locked.recordAttemptUnknown({
+      await this.persistUnresolvedAttemptOutcomeInTx({
+        locked,
         attemptId: attempt.id,
+        initiationId: attempt.initiationId,
+        expectedVersion,
         reasonCode: input.result.reasonCode,
         reasonMessage: input.result.reasonMessage,
-        nextReconcileAt: new Date(now.getTime() + nextDelay * 1000),
+        callbackRetryCode: input.result.reasonCode,
         actorType: input.actorType,
         actorUserId: input.actorUserId,
+        callbackInboxRef: input.callbackInboxRef,
         now,
+        tx,
       });
-      const events = locked.pullDomainEvents();
-      await this.paymentRepository.update(locked, expectedVersion, tx);
-      await this.outboxRepository.enqueue(events, tx);
-
-      if (attempt.initiationId) {
-        const op = await this.initiationOperationRepository.findByIdForUpdate(
-          attempt.initiationId,
-          tx,
-        );
-        if (op && op.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS) {
-          const expectedOpVersion = op.version;
-          op.markRequiresReconciliation({
-            finalAttemptId: attempt.id,
-            reasonCode: input.result.reasonCode,
-            now,
-          });
-          await this.initiationOperationRepository.update(
-            op,
-            expectedOpVersion,
-            tx,
-          );
-        }
-      }
-
-      if (input.callbackInboxRef) {
-        await this.callbackInboxRepository.markRetryableFailure(
-          {
-            ...input.callbackInboxRef,
-            errorCode: input.result.reasonCode,
-            now,
-          },
-          tx,
-        );
-      }
       return locked;
     }, TX_RETRY_OPTIONS);
+  }
+
+  private async persistUnresolvedAttemptOutcomeInTx(input: {
+    readonly locked: Payment;
+    readonly attemptId: string;
+    readonly initiationId: string | null;
+    readonly expectedVersion: number;
+    readonly reasonCode: string;
+    readonly reasonMessage: string;
+    readonly callbackRetryCode: string;
+    readonly actorType: PaymentActorType;
+    readonly actorUserId: string | null;
+    readonly callbackInboxRef?: CallbackInboxDeduplicationRef;
+    readonly now: Date;
+    readonly tx: TransactionContext;
+  }): Promise<void> {
+    const attempt = input.locked.requireAttempt(input.attemptId);
+    const shouldEscalate =
+      attempt.isUnknown() &&
+      attempt.reconcileAttempts + 1 >= MAX_UNKNOWN_RECONCILE_ATTEMPTS;
+
+    if (shouldEscalate) {
+      input.locked.escalateAttemptToManualReview({
+        attemptId: attempt.id,
+        reasonCode: input.reasonCode,
+        reasonMessage: input.reasonMessage,
+        actorType: input.actorType,
+        actorUserId: input.actorUserId,
+        now: input.now,
+      });
+      this.logger.warn(
+        'Payment attempt exhausted bounded UNKNOWN retries; escalated to MANUAL_REVIEW_REQUIRED',
+        {
+          event: 'payment.attempt_manual_review_escalated',
+          paymentId: input.locked.id,
+          attemptId: attempt.id,
+          reconcileAttempts: attempt.reconcileAttempts,
+          escalationReason: attempt.escalationReason,
+        },
+      );
+    } else {
+      const nextDelay = Math.min(
+        3600,
+        DEFAULT_RECONCILE_BACKOFF_SECONDS *
+          2 ** Math.min(attempt.reconcileAttempts, 10),
+      );
+      input.locked.recordAttemptUnknown({
+        attemptId: attempt.id,
+        reasonCode: input.reasonCode,
+        reasonMessage: input.reasonMessage,
+        nextReconcileAt: new Date(input.now.getTime() + nextDelay * 1000),
+        actorType: input.actorType,
+        actorUserId: input.actorUserId,
+        now: input.now,
+      });
+    }
+
+    const events = input.locked.pullDomainEvents();
+    await this.paymentRepository.update(
+      input.locked,
+      input.expectedVersion,
+      input.tx,
+    );
+    await this.outboxRepository.enqueue(events, input.tx);
+
+    if (input.initiationId) {
+      const op = await this.initiationOperationRepository.findByIdForUpdate(
+        input.initiationId,
+        input.tx,
+      );
+      if (
+        op &&
+        (op.status === PAYMENT_INITIATION_STATUS.IN_PROGRESS ||
+          (shouldEscalate &&
+            op.status === PAYMENT_INITIATION_STATUS.REQUIRES_RECONCILIATION))
+      ) {
+        const expectedOpVersion = op.version;
+        op.markRequiresReconciliation({
+          finalAttemptId: attempt.id,
+          reasonCode: shouldEscalate
+            ? 'MANUAL_REVIEW_REQUIRED'
+            : input.reasonCode,
+          now: input.now,
+        });
+        await this.initiationOperationRepository.update(
+          op,
+          expectedOpVersion,
+          input.tx,
+        );
+      }
+    }
+
+    if (input.callbackInboxRef) {
+      await this.callbackInboxRepository.markRetryableFailure(
+        {
+          ...input.callbackInboxRef,
+          errorCode: input.callbackRetryCode,
+          now: input.now,
+        },
+        input.tx,
+      );
+    }
   }
 
   private async createIdempotentCancelledOrderRefund(
@@ -819,6 +938,8 @@ export class PaymentSettlementService {
       paymentAttemptId: input.winningAttempt.id,
       provider: input.winningAttempt.provider,
       merchantAccountId: input.winningAttempt.merchantAccountId,
+      credentialSecretRef: input.winningAttempt.credentialSecretRef,
+      credentialVersion: input.winningAttempt.credentialVersion,
       providerTransactionId: input.winningAttempt.providerTransactionId,
       sourceType: decision.sourceType,
       sourceReferenceId: input.payment.orderId,
@@ -880,6 +1001,8 @@ export class PaymentSettlementService {
       paymentAttemptId: input.excessAttempt.id,
       provider: input.excessAttempt.provider,
       merchantAccountId: input.excessAttempt.merchantAccountId,
+      credentialSecretRef: input.excessAttempt.credentialSecretRef,
+      credentialVersion: input.excessAttempt.credentialVersion,
       providerTransactionId: input.excessAttempt.providerTransactionId,
       sourceType: REFUND_SOURCE_TYPE.EXCESS_PAYMENT,
       sourceReferenceId: input.excessAttempt.id,

@@ -260,7 +260,11 @@ export class PrismaPaymentRepository implements PaymentRepository {
           status: PAYMENT_ATTEMPT_STATUS.UNKNOWN,
           OR: [{ nextReconcileAt: null }, { nextReconcileAt: { lte: now } }],
         },
-        orderBy: [{ nextReconcileAt: 'asc' }, { updatedAt: 'asc' }],
+        orderBy: [
+          { nextReconcileAt: 'asc' },
+          { updatedAt: 'asc' },
+          { id: 'asc' },
+        ],
         take: limit,
         select: { id: true, paymentId: true },
       });
@@ -273,32 +277,80 @@ export class PrismaPaymentRepository implements PaymentRepository {
     }
   }
 
+  /**
+   * Selects stale in-flight attempts strictly by financial-risk priority:
+   * 1) VERIFY_PENDING (verification interrupted after customer return/callback)
+   * 2) INITIATION_PENDING (Phase 2 gateway initiation interrupted after Phase 1)
+   * 3) Expired AWAITING_CUSTOMER only after Payment deadline + grace (`awaitingCustomerExpiresBefore`)
+   * Bound total returned rows strictly to `limit` so abandoned checkouts can never starve Tier 1/2 crash recovery.
+   */
   async findStaleInFlightAttemptCandidates(
     staleBefore: Date,
     limit: number,
+    awaitingCustomerExpiresBefore?: Date,
   ): Promise<
     readonly { readonly paymentId: string; readonly attemptId: string }[]
   > {
     try {
-      const rows = await this.prisma.paymentAttempt.findMany({
+      if (limit <= 0) {
+        return [];
+      }
+      const candidates: { paymentId: string; attemptId: string }[] = [];
+
+      const pushRows = (
+        rows: readonly { readonly id: string; readonly paymentId: string }[],
+      ) => {
+        for (const row of rows) {
+          candidates.push({ paymentId: row.paymentId, attemptId: row.id });
+        }
+      };
+
+      const verifyPendingRows = await this.prisma.paymentAttempt.findMany({
         where: {
-          status: {
-            in: [
-              PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING,
-              PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING,
-              PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER,
-            ],
-          },
+          status: PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING,
           updatedAt: { lte: staleBefore },
         },
-        orderBy: { updatedAt: 'asc' },
+        orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
         take: limit,
         select: { id: true, paymentId: true },
       });
-      return rows.map((row) => ({
-        paymentId: row.paymentId,
-        attemptId: row.id,
-      }));
+      pushRows(verifyPendingRows);
+
+      let remaining = limit - candidates.length;
+      if (remaining > 0) {
+        const initiationPendingRows = await this.prisma.paymentAttempt.findMany(
+          {
+            where: {
+              status: PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING,
+              updatedAt: { lte: staleBefore },
+            },
+            orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+            take: remaining,
+            select: { id: true, paymentId: true },
+          },
+        );
+        pushRows(initiationPendingRows);
+        remaining = limit - candidates.length;
+      }
+
+      if (remaining > 0) {
+        const expiresCutoff = awaitingCustomerExpiresBefore ?? staleBefore;
+        const awaitingRows = await this.prisma.paymentAttempt.findMany({
+          where: {
+            status: PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER,
+            updatedAt: { lte: staleBefore },
+            payment: {
+              expiresAt: { lte: expiresCutoff },
+            },
+          },
+          orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+          take: remaining,
+          select: { id: true, paymentId: true },
+        });
+        pushRows(awaitingRows);
+      }
+
+      return candidates;
     } catch (error) {
       throw normalizePrismaError(error);
     }
@@ -315,6 +367,18 @@ export class PrismaPaymentRepository implements PaymentRepository {
             in: [PAYMENT_STATUS.PENDING, PAYMENT_STATUS.PROCESSING],
           },
           expiresAt: { lte: now },
+          attempts: {
+            none: {
+              status: {
+                in: [
+                  PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING,
+                  PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER,
+                  PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING,
+                  PAYMENT_ATTEMPT_STATUS.UNKNOWN,
+                ],
+              },
+            },
+          },
         },
         orderBy: { expiresAt: 'asc' },
         take: limit,
@@ -396,6 +460,8 @@ export class PrismaPaymentRepository implements PaymentRepository {
               initiationId: a.initiationId,
               merchantAccountId: a.merchantAccountId,
               provider: a.provider.value,
+              credentialSecretRef: a.credentialSecretRef,
+              credentialVersion: a.credentialVersion,
               attemptNumber: a.attemptNumber,
               status: a.status,
               currency: a.currency,
@@ -413,6 +479,8 @@ export class PrismaPaymentRepository implements PaymentRepository {
               lastUnknownAt: a.lastUnknownAt,
               nextReconcileAt: a.nextReconcileAt,
               reconcileAttempts: a.reconcileAttempts,
+              manualReviewRequiredAt: a.manualReviewRequiredAt,
+              escalationReason: a.escalationReason,
               failureCode: a.failureCode,
               failureMessage: a.failureMessage,
               lateSettlement: a.lateSettlement,
@@ -486,6 +554,8 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 initiationId: a.initiationId,
                 merchantAccountId: a.merchantAccountId,
                 provider: a.provider.value,
+                credentialSecretRef: a.credentialSecretRef,
+                credentialVersion: a.credentialVersion,
                 attemptNumber: a.attemptNumber,
                 status: a.status,
                 currency: a.currency,
@@ -503,6 +573,8 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 lastUnknownAt: a.lastUnknownAt,
                 nextReconcileAt: a.nextReconcileAt,
                 reconcileAttempts: a.reconcileAttempts,
+                manualReviewRequiredAt: a.manualReviewRequiredAt,
+                escalationReason: a.escalationReason,
                 failureCode: a.failureCode,
                 failureMessage: a.failureMessage,
                 lateSettlement: a.lateSettlement,
@@ -527,6 +599,8 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 lastUnknownAt: a.lastUnknownAt,
                 nextReconcileAt: a.nextReconcileAt,
                 reconcileAttempts: a.reconcileAttempts,
+                manualReviewRequiredAt: a.manualReviewRequiredAt,
+                escalationReason: a.escalationReason,
                 failureCode: a.failureCode,
                 failureMessage: a.failureMessage,
                 lateSettlement: a.lateSettlement,

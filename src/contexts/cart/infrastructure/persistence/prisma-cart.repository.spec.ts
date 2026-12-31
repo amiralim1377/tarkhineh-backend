@@ -3,6 +3,7 @@ import { Prisma } from '../../../../generated/prisma/client.js';
 import { ActiveCartAlreadyExistsError } from '../../application/errors/active-cart-already-exists.error.js';
 import { CartConcurrencyConflictError } from '../../application/errors/cart-concurrency-conflict.error.js';
 import { Cart } from '../../domain/entities/cart.js';
+import { CartOwnerType } from '../../domain/enums/cart-owner-type.enum.js';
 import { PrismaCartRepository } from './prisma-cart.repository.js';
 
 describe('PrismaCartRepository', () => {
@@ -38,7 +39,7 @@ describe('PrismaCartRepository', () => {
 
   it('throws ActiveCartAlreadyExistsError on P2002 active-cart unique violation', async () => {
     const cart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId: 'customer-1' },
+      owner: { type: CartOwnerType.CUSTOMER, customerId: 'customer-1' },
     });
     const p2002 = new Prisma.PrismaClientKnownRequestError('Unique failed', {
       code: 'P2002',
@@ -55,7 +56,7 @@ describe('PrismaCartRepository', () => {
 
   it('throws CartConcurrencyConflictError when optimistic version check fails on update', async () => {
     const cart = Cart.create({
-      owner: { type: 'GUEST', guestId: 'guest-1' },
+      owner: { type: CartOwnerType.GUEST, guestId: 'guest-1' },
     });
     prisma.cart.updateMany.mockResolvedValue({ count: 0 });
 
@@ -66,7 +67,7 @@ describe('PrismaCartRepository', () => {
 
   it('propagates P2034 serialization errors for TransactionRunner retry', async () => {
     const cart = Cart.create({
-      owner: { type: 'GUEST', guestId: 'guest-1' },
+      owner: { type: CartOwnerType.GUEST, guestId: 'guest-1' },
     });
     const p2034 = new Prisma.PrismaClientKnownRequestError('Conflict', {
       code: 'P2034',

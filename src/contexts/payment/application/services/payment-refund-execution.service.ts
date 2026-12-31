@@ -14,6 +14,7 @@ import {
 } from '../../../../shared/application/ports/transaction-runner.port.js';
 import type { Refund } from '../../domain/entities/refund.entity.js';
 import {
+  MAX_UNKNOWN_RECONCILE_ATTEMPTS,
   PAYMENT_ACTOR_TYPE,
   PAYMENT_STATUS,
   REFUND_SOURCE_TYPE,
@@ -39,8 +40,10 @@ import {
   type PaymentSecretResolverPort,
 } from '../ports/payment-secret-resolver.port.js';
 import {
+  PAYMENT_CONFIG_PORT,
   PAYMENT_ORDER_PORT,
   PAYMENT_OUTBOX_REPOSITORY_PORT,
+  type PaymentConfigPort,
   type PaymentOrderPort,
   type PaymentOutboxRepository,
 } from '../ports/payment-supporting.ports.js';
@@ -79,6 +82,8 @@ export class PaymentRefundExecutionService {
     private readonly gatewayRegistry: PaymentGatewayRegistry,
     @Inject(PAYMENT_SECRET_RESOLVER_PORT)
     private readonly secretResolver: PaymentSecretResolverPort,
+    @Inject(PAYMENT_CONFIG_PORT)
+    private readonly configPort: PaymentConfigPort,
     @Inject(TRANSACTION_RUNNER)
     private readonly transactionRunner: TransactionRunner,
     @Inject(CLOCK)
@@ -108,7 +113,7 @@ export class PaymentRefundExecutionService {
     const account = await this.merchantAccountRepository.findById(
       initial.merchantAccountId,
     );
-    if (!account) {
+    if (!account || account.organizationId !== initial.organizationId) {
       throw new MerchantAccountNotFoundError(initial.merchantAccountId);
     }
 
@@ -149,7 +154,13 @@ export class PaymentRefundExecutionService {
     }
 
     const credentials = this.secretResolver.resolveCredential(
-      account.credentialSecretRef.value,
+      initial.credentialSecretRef ??
+        targetAttempt.credentialSecretRef ??
+        account.credentialSecretRef.value,
+      {
+        organizationId: account.organizationId,
+        credentialVersion: initial.credentialVersion,
+      },
     );
     if (!credentials) {
       throw new PaymentCredentialUnavailableError();
@@ -168,7 +179,9 @@ export class PaymentRefundExecutionService {
         return { claimed: false as const, refund: lockedRefund };
       }
       const expectedVersion = lockedRefund.version;
-      lockedRefund.startExecution(this.clock.now());
+      const now = this.clock.now();
+      const leaseSeconds = this.configPort.getConfig().staleAttemptGraceSeconds;
+      lockedRefund.startExecution(now, leaseSeconds);
       await this.refundRepository.update(lockedRefund, expectedVersion, tx);
       return { claimed: true as const, refund: lockedRefund };
     }, REFUND_EXEC_TX_RETRY_OPTIONS);
@@ -218,24 +231,94 @@ export class PaymentRefundExecutionService {
     });
   }
 
-  async reconcileUnknownRefund(refundId: string): Promise<Refund> {
-    const initial = await this.refundRepository.findById(refundId);
-    if (!initial) {
-      throw new RefundNotFoundError(refundId);
-    }
-    if (initial.status !== REFUND_STATUS.UNKNOWN) {
-      return initial;
+  /**
+   * Escalates a Refund left in PROCESSING past its execution grace lease
+   * (e.g. worker crash after Phase 1 commit) to UNKNOWN under `FOR UPDATE` so it
+   * is inquired instead of ever re-submitting a duplicate refund payout.
+   */
+  async recoverStaleProcessingRefund(
+    refundId: string,
+    staleBefore: Date,
+  ): Promise<{ readonly escalated: boolean; readonly refund: Refund }> {
+    return this.transactionRunner.execute(async (tx) => {
+      const now = this.clock.now();
+      const lockedRefund = await this.refundRepository.findByIdForUpdate(
+        refundId,
+        tx,
+      );
+      if (!lockedRefund) {
+        throw new RefundNotFoundError(refundId);
+      }
+      if (!lockedRefund.isStaleProcessing(now, staleBefore)) {
+        return { escalated: false, refund: lockedRefund };
+      }
+
+      const expectedVersion = lockedRefund.version;
+      lockedRefund.markUnknown({
+        reasonCode: 'STALE_REFUND_PROCESSING',
+        reasonMessage:
+          'Refund remained in PROCESSING past execution grace window; outcome unknown and queued for provider inquiry.',
+        nextReconcileAt: now,
+        now,
+      });
+      const events = lockedRefund.pullDomainEvents();
+      await this.refundRepository.update(lockedRefund, expectedVersion, tx);
+      await this.outboxRepository.enqueue(events, tx);
+      return { escalated: true, refund: lockedRefund };
+    }, REFUND_EXEC_TX_RETRY_OPTIONS);
+  }
+
+  async reconcileUnknownRefund(
+    refundId: string,
+    options?: { readonly respectSchedule?: boolean },
+  ): Promise<Refund> {
+    const config = this.configPort.getConfig();
+    const claimed = await this.transactionRunner.execute(async (tx) => {
+      const now = this.clock.now();
+      const lockedRefund = await this.refundRepository.findByIdForUpdate(
+        refundId,
+        tx,
+      );
+      if (!lockedRefund) {
+        throw new RefundNotFoundError(refundId);
+      }
+      if (lockedRefund.status !== REFUND_STATUS.UNKNOWN) {
+        return { claimed: false as const, refund: lockedRefund };
+      }
+      if (
+        options?.respectSchedule &&
+        lockedRefund.nextReconcileAt &&
+        lockedRefund.nextReconcileAt.getTime() > now.getTime()
+      ) {
+        return { claimed: false as const, refund: lockedRefund };
+      }
+      const expectedVersion = lockedRefund.version;
+      const leaseUntil = new Date(
+        now.getTime() + config.staleAttemptGraceSeconds * 1000,
+      );
+      lockedRefund.claimInquiryLease(leaseUntil, now);
+      await this.refundRepository.update(lockedRefund, expectedVersion, tx);
+      return { claimed: true as const, refund: lockedRefund };
+    }, REFUND_EXEC_TX_RETRY_OPTIONS);
+
+    if (!claimed.claimed) {
+      return claimed.refund;
     }
 
+    const initial = claimed.refund;
     const account = await this.merchantAccountRepository.findById(
       initial.merchantAccountId,
     );
-    if (!account) {
+    if (!account || account.organizationId !== initial.organizationId) {
       throw new MerchantAccountNotFoundError(initial.merchantAccountId);
     }
     const adapter = this.gatewayRegistry.findAdapter(initial.provider.value);
     const credentials = this.secretResolver.resolveCredential(
-      account.credentialSecretRef.value,
+      initial.credentialSecretRef ?? account.credentialSecretRef.value,
+      {
+        organizationId: account.organizationId,
+        credentialVersion: initial.credentialVersion,
+      },
     );
     if (!adapter || !credentials) {
       return this.persistRefundOutcome({
@@ -245,6 +328,19 @@ export class PaymentRefundExecutionService {
           reasonCode: 'INQUIRY_UNAVAILABLE',
           reasonMessage:
             'Gateway adapter or credentials unavailable for refund inquiry.',
+        },
+        actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+        actorUserId: null,
+      });
+    }
+    if (!adapter.capabilities.supportsInquiry) {
+      // Never blindly re-submit a refund when outcome is uncertain and provider lacks inquiry.
+      return this.persistRefundOutcome({
+        refundId,
+        result: {
+          outcome: 'UNSUPPORTED',
+          reason:
+            'Provider does not support refund status inquiry; manual verification required before retrying.',
         },
         actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
         actorUserId: null,
@@ -413,23 +509,51 @@ export class PaymentRefundExecutionService {
         return lockedRefund;
       }
 
-      const nextDelay = Math.min(
-        3600,
-        DEFAULT_REFUND_RECONCILE_BACKOFF_SECONDS *
-          2 ** lockedRefund.reconcileAttempts,
-      );
-      lockedRefund.markUnknown({
-        reasonCode:
-          input.result.outcome === 'PROCESSING'
-            ? 'PROVIDER_REFUND_PROCESSING'
-            : input.result.reasonCode,
-        reasonMessage:
-          input.result.outcome === 'PROCESSING'
-            ? 'Provider accepted refund and is still processing.'
-            : input.result.reasonMessage,
-        nextReconcileAt: new Date(now.getTime() + nextDelay * 1000),
-        now,
-      });
+      const reasonCode =
+        input.result.outcome === 'PROCESSING'
+          ? 'PROVIDER_REFUND_PROCESSING'
+          : input.result.reasonCode;
+      const reasonMessage =
+        input.result.outcome === 'PROCESSING'
+          ? 'Provider accepted refund and is still processing.'
+          : input.result.reasonMessage;
+
+      if (lockedRefund.status === REFUND_STATUS.MANUAL_ACTION_REQUIRED) {
+        // Explicit inquiry on an already-escalated refund keeps manual status cleanly without failing.
+        return lockedRefund;
+      }
+
+      if (
+        lockedRefund.status === REFUND_STATUS.UNKNOWN &&
+        lockedRefund.reconcileAttempts + 1 >= MAX_UNKNOWN_RECONCILE_ATTEMPTS
+      ) {
+        lockedRefund.escalateUnknownToManualHandling({
+          reasonCode,
+          reasonMessage,
+          now,
+        });
+        this.logger.warn(
+          'Refund exhausted bounded UNKNOWN reconciliation retries; escalated to MANUAL_ACTION_REQUIRED',
+          {
+            event: 'payment.refund_manual_action_escalated',
+            refundId: lockedRefund.id,
+            reconcileAttempts: lockedRefund.reconcileAttempts,
+            reasonCode,
+          },
+        );
+      } else {
+        const nextDelay = Math.min(
+          3600,
+          DEFAULT_REFUND_RECONCILE_BACKOFF_SECONDS *
+            2 ** Math.min(lockedRefund.reconcileAttempts, 10),
+        );
+        lockedRefund.markUnknown({
+          reasonCode,
+          reasonMessage,
+          nextReconcileAt: new Date(now.getTime() + nextDelay * 1000),
+          now,
+        });
+      }
       const events = lockedRefund.pullDomainEvents();
       await this.refundRepository.update(
         lockedRefund,

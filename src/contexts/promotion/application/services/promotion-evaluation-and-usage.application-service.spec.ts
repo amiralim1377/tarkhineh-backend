@@ -9,6 +9,7 @@ import { DISCOUNT_TARGET_TYPE } from '../../domain/types/discount-target-type.ty
 import { ELIGIBILITY_REJECTION_REASON } from '../../domain/types/eligibility-rejection-reason.type.js';
 import { EXECUTION_SCOPE_TYPE } from '../../domain/types/execution-scope-type.type.js';
 import { PROMOTION_OWNER_TYPE } from '../../domain/types/owner-type.type.js';
+import { PROMOTION_STATUS } from '../../domain/types/promotion-status.type.js';
 import { STACKING_MODE } from '../../domain/types/stacking-mode.type.js';
 import { CouponValidationFailedError } from '../errors/coupon-validation-failed.error.js';
 import type { CampaignRepository } from '../ports/campaign.repository.port.js';
@@ -284,23 +285,41 @@ describe('PromotionEvaluationApplicationService & CouponUsageApplicationService'
 
   it('uses authoritative active ledger counts rather than stale reservedCount during evaluation', async () => {
     const deps = createDeps();
-    const limitedAutoPromo = Promotion.create({
+    const limitedAutoPromo = Promotion.reconstitute({
       id: 'p-limited-auto',
       organizationId: 'org-1',
       ownerType: PROMOTION_OWNER_TYPE.ORGANIZATION,
+      ownerBranchId: null,
+      campaignId: null,
       name: 'Limited Auto',
+      description: null,
       scopeType: EXECUTION_SCOPE_TYPE.ALL_ORGANIZATION_BRANCHES,
+      selectedBranchIds: [],
       startsAt: start,
       endsAt: end,
-      status: 'ENABLED',
+      status: PROMOTION_STATUS.ENABLED,
       activationMode: PROMOTION_ACTIVATION_MODE.AUTOMATIC,
       targetType: DISCOUNT_TARGET_TYPE.ORDER,
+      targetReferences: [],
       effectType: DISCOUNT_EFFECT_TYPE.PERCENTAGE,
       percentageBps: 1500,
-      maxTotalApplications: 1,
-      reservedCount: 1, // stale cached counter still 1 before cleanup runs
+      fixedAmountInToman: null,
+      applicationBasis: null,
+      maxDiscountAmountInToman: null,
+      minOrderSubtotalInToman: null,
+      minEligibleQuantity: null,
+      allowedFulfillmentTypes: null,
+      priority: 100,
       stackingMode: STACKING_MODE.COMBINABLE,
-      now: start,
+      exclusivityGroup: null,
+      maxTotalApplications: 1,
+      maxApplicationsPerCustomer: null,
+      reservedCount: 1, // stale cached counter still 1 before cleanup runs
+      redeemedCount: 0,
+      version: 1,
+      createdByUserId: null,
+      createdAt: start,
+      updatedAt: start,
     });
 
     vi.mocked(

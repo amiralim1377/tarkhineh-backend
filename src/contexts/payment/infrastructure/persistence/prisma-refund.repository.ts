@@ -167,6 +167,30 @@ export class PrismaRefundRepository implements RefundRepository {
     }
   }
 
+  async findStaleProcessingRefundIds(
+    now: Date,
+    staleBefore: Date,
+    limit: number,
+  ): Promise<readonly string[]> {
+    try {
+      const rows = await this.prisma.refund.findMany({
+        where: {
+          status: REFUND_STATUS.PROCESSING,
+          OR: [
+            { nextReconcileAt: { lte: now } },
+            { nextReconcileAt: null, updatedAt: { lte: staleBefore } },
+          ],
+        },
+        orderBy: [{ nextReconcileAt: 'asc' }, { updatedAt: 'asc' }],
+        take: limit,
+        select: { id: true },
+      });
+      return rows.map((r) => r.id);
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
   async findUnknownRefundIdsDueForReconciliation(
     now: Date,
     limit: number,
@@ -234,6 +258,8 @@ export class PrismaRefundRepository implements RefundRepository {
             paymentAttemptId: refund.paymentAttemptId,
             provider: refund.provider.value,
             merchantAccountId: refund.merchantAccountId,
+            credentialSecretRef: refund.credentialSecretRef,
+            credentialVersion: refund.credentialVersion,
             providerTransactionId: refund.providerTransactionId,
             providerRefundReference: refund.providerRefundReference,
             sourceType: refund.sourceType,

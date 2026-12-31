@@ -110,6 +110,12 @@ export interface RefundRepository {
     excludeRefundId?: string,
   ): Promise<bigint>;
 
+  findStaleProcessingRefundIds(
+    now: Date,
+    staleBefore: Date,
+    limit: number,
+  ): Promise<readonly string[]>;
+
   findUnknownRefundIdsDueForReconciliation(
     now: Date,
     limit: number,

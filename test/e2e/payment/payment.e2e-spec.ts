@@ -143,6 +143,7 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
 
   afterEach(async () => {
     fakeGateway.resetScenarios();
+    await clearTestRedisNamespace(testRateLimitKeyPrefix);
     try {
       if (createdOrderIds.size > 0) {
         const orderIds = [...createdOrderIds];
@@ -169,9 +170,24 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
       }
       if (createdOrgIds.size > 0) {
         const orgIds = [...createdOrgIds];
+        const orgAccounts = await prisma.merchantAccount.findMany({
+          where: { organizationId: { in: orgIds } },
+          select: { id: true },
+        });
+        const accountIds = orgAccounts.map((a) => a.id);
+        if (accountIds.length > 0) {
+          await prisma.paymentSettlementRecovery.deleteMany({
+            where: { merchantAccountId: { in: accountIds } },
+          });
+        }
         await prisma.refund.deleteMany({
           where: { organizationId: { in: orgIds } },
         });
+        if (accountIds.length > 0) {
+          await prisma.paymentCallbackInbox.deleteMany({
+            where: { merchantAccountId: { in: accountIds } },
+          });
+        }
         await prisma.paymentOutboxEvent.deleteMany({
           where: { organizationId: { in: orgIds } },
         });
@@ -815,5 +831,241 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
       .set('Authorization', `Bearer ${w.ownerToken}`)
       .send({ credentialSecretRef: 'E2E_SECONDARY' });
     expect([409, 422]).toContain(credUpdateRes.status);
+  });
+
+  it('prevents cross-tenant credential reference registration, probing, and usage without exposing secret existence', async () => {
+    const orgA = await setupWorld();
+
+    // Provision second independent Organization B with its own owner.
+    const suffixB = randomUUID().slice(0, 8);
+    const password = 'StrongPassword!123';
+    const passwordHash = await hash(password);
+    const ownerBId = randomUUID();
+    const ownerBEmail = `pay-owner-b-${suffixB}@example.com`;
+    await prisma.user.create({
+      data: {
+        id: ownerBId,
+        email: ownerBEmail,
+        passwordHash,
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date(),
+      },
+    });
+    createdUserIds.add(ownerBId);
+
+    const orgBId = randomUUID();
+    await prisma.organization.create({
+      data: {
+        id: orgBId,
+        name: `Pay Org B ${suffixB}`,
+        slug: `pay-org-b-${suffixB}`,
+        status: 'ACTIVE',
+        ownerUserId: ownerBId,
+      },
+    });
+    createdOrgIds.add(orgBId);
+
+    const ownerRole = await prisma.role.findFirstOrThrow({
+      where: { code: 'ORGANIZATION_OWNER', definitionScope: 'SYSTEM' },
+    });
+    const orgBMembershipId = randomUUID();
+    await prisma.organizationMembership.create({
+      data: {
+        id: orgBMembershipId,
+        organizationId: orgBId,
+        userId: ownerBId,
+        status: 'ACTIVE',
+      },
+    });
+    await prisma.roleAssignment.create({
+      data: {
+        id: randomUUID(),
+        roleId: ownerRole.id,
+        organizationMembershipId: orgBMembershipId,
+      },
+    });
+
+    const ownerBToken = await loginAs(ownerBEmail, password);
+
+    const tenantABoundRef = `TENANT_A_${suffixB.toUpperCase()}`;
+    const namespacedARef = `NS_A_${suffixB.toUpperCase()}`;
+    const orgANorm = orgA.orgId
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const namespacedEnvKey = `PAYMENT_CREDENTIAL_ORG_${orgANorm}__${namespacedARef}`;
+    const tenantBRef = `TENANT_B_${suffixB.toUpperCase()}`;
+
+    process.env[`PAYMENT_CREDENTIAL_${tenantABoundRef}`] = JSON.stringify({
+      organizationId: orgA.orgId,
+      merchantKey: 'org-a-bound-secret-key',
+    });
+    process.env[namespacedEnvKey] = JSON.stringify({
+      merchantKey: 'org-a-ns-secret-key',
+    });
+    process.env[`PAYMENT_CREDENTIAL_${tenantBRef}`] = JSON.stringify({
+      organizationId: orgBId,
+      merchantKey: 'org-b-own-secret-key',
+    });
+
+    try {
+      // 1) Probing Org A's already-claimed DB ref ('E2E_PRIMARY'), unregistered Org A JSON ref,
+      //    Org A namespaced env ref, and a nonexistent ref MUST return the exact same HTTP 422 code/message!
+      const probeRefs = [
+        'E2E_PRIMARY',
+        tenantABoundRef,
+        namespacedARef,
+        `NONEXISTENT_PROBE_${suffixB.toUpperCase()}`,
+      ];
+      for (const probeRef of probeRefs) {
+        const res = await request(app!.getHttpServer())
+          .post(`/organizations/${orgBId}/payment-accounts`)
+          .set('Authorization', `Bearer ${ownerBToken}`)
+          .send({
+            provider: 'FAKE',
+            displayName: 'Probe Attempt',
+            environment: 'SANDBOX',
+            credentialSecretRef: probeRef,
+          })
+          .expect(422);
+
+        expect(res.body.code).toBe(
+          'PAYMENT.MERCHANT_ACCOUNT_CREDENTIAL_UNAVAILABLE',
+        );
+        expect(JSON.stringify(res.body)).not.toContain('org-a');
+        expect(JSON.stringify(res.body)).not.toContain('PAYMENT_CREDENTIAL_');
+        expect(JSON.stringify(res.body)).not.toContain(probeRef);
+      }
+
+      // 2) Org B CAN legitimately register its own tenant-bound credential reference.
+      const orgBAccountRes = await request(app!.getHttpServer())
+        .post(`/organizations/${orgBId}/payment-accounts`)
+        .set('Authorization', `Bearer ${ownerBToken}`)
+        .send({
+          provider: 'FAKE',
+          displayName: 'Org B Own Fake',
+          environment: 'SANDBOX',
+          credentialSecretRef: tenantBRef,
+        })
+        .expect(201);
+      expect(orgBAccountRes.body.credentialConfigured).toBe(true);
+
+      // 3) Org B cannot update its account to hijack Org A's credential reference.
+      const patchProbeRes = await request(app!.getHttpServer())
+        .patch(`/organizations/${orgBId}/payment-accounts/${orgBAccountRes.body.id}`)
+        .set('Authorization', `Bearer ${ownerBToken}`)
+        .send({ credentialSecretRef: 'E2E_PRIMARY' })
+        .expect(422);
+      expect(patchProbeRes.body.code).toBe(
+        'PAYMENT.MERCHANT_ACCOUNT_CREDENTIAL_UNAVAILABLE',
+      );
+
+      // 4) Legitimate Org A CAN still register its own bound & namespaced refs.
+      const orgABoundRes = await request(app!.getHttpServer())
+        .post(`/organizations/${orgA.orgId}/payment-accounts`)
+        .set('Authorization', `Bearer ${orgA.ownerToken}`)
+        .send({
+          provider: 'FAKE',
+          displayName: 'Org A Bound Fake',
+          environment: 'SANDBOX',
+          credentialSecretRef: tenantABoundRef,
+        })
+        .expect(201);
+      expect(orgABoundRes.body.credentialConfigured).toBe(true);
+
+      const orgANsRes = await request(app!.getHttpServer())
+        .post(`/organizations/${orgA.orgId}/payment-accounts`)
+        .set('Authorization', `Bearer ${orgA.ownerToken}`)
+        .send({
+          provider: 'FAKE',
+          displayName: 'Org A Namespaced Fake',
+          environment: 'SANDBOX',
+          credentialSecretRef: namespacedARef,
+        })
+        .expect(201);
+      expect(orgANsRes.body.credentialConfigured).toBe(true);
+    } finally {
+      delete process.env[`PAYMENT_CREDENTIAL_${tenantABoundRef}`];
+      delete process.env[namespacedEnvKey];
+      delete process.env[`PAYMENT_CREDENTIAL_${tenantBRef}`];
+    }
+  });
+
+  it('Phase 8 (PAY-HIGH-07): supports explicit attemptId targeting on verify & reconcile endpoints and preserves historical account identity', async () => {
+    const w = await setupWorld();
+    const orderId = await createOrder(
+      w.orgId,
+      w.branchId,
+      w.customerId,
+      195_000n,
+    );
+
+    // 1. Initiate Attempt 1 on acc1Id -> declines/fails definitively at verify -> Payment returns to PENDING.
+    const init1Res = await request(app!.getHttpServer())
+      .post(`/orders/${orderId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', `e2e-p8-1-${randomUUID()}`)
+      .send({ selectedMerchantAccountId: w.acc1Id })
+      .expect(201);
+    const att1Id = init1Res.body.attempts[0].id as string;
+
+    fakeGateway.setScenario(att1Id, {
+      verifyOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'DECLINED_TEMP',
+        failureMessage: 'Temp bank failure',
+      },
+    });
+    // Empty-body POST /verify works cleanly without DTO errors.
+    const verifyFailRes = await request(app!.getHttpServer())
+      .post(`/payments/${init1Res.body.id}/verify`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .expect(200);
+    expect(verifyFailRes.body.status).toBe('PENDING');
+
+    // 2. Customer starts Attempt 2 on acc2Id, and org switches routing default to acc2 only & deactivates acc1.
+    const init2Res = await request(app!.getHttpServer())
+      .post(`/orders/${orderId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', `e2e-p8-2-${randomUUID()}`)
+      .send({ selectedMerchantAccountId: w.acc2Id })
+      .expect(201);
+    expect(init2Res.body.attempts).toHaveLength(2);
+
+    await request(app!.getHttpServer())
+      .post(`/organizations/${w.orgId}/payment-accounts/${w.acc1Id}/deactivate`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .expect(200);
+
+    // 3. Organization manager triggers explicit reconcile targeting historical Attempt 1 -> uses acc1Id cleanly & settles!
+    fakeGateway.setScenario(att1Id, {
+      inquireOutcome: {
+        outcome: 'SUCCEEDED',
+        providerTransactionId: init1Res.body.attempts[0].providerTransactionId,
+        providerReference: 'e2e-p8-hist-ref',
+        verifiedAmountInToman: 195_000,
+        verifiedCurrency: 'TOMAN',
+        verifiedAt: new Date(),
+      },
+    });
+    const recRes = await request(app!.getHttpServer())
+      .post(
+        `/organizations/${w.orgId}/payments/${init1Res.body.id}/reconcile`,
+      )
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .send({ attemptId: att1Id })
+      .expect(200);
+
+    expect(recRes.body.status).toBe('SUCCEEDED');
+    expect(recRes.body.succeededAttemptId).toBe(att1Id);
+
+    // 4. Subsequent explicit /verify with { attemptId: att1Id } stays idempotent.
+    const reVerifyRes = await request(app!.getHttpServer())
+      .post(`/payments/${init1Res.body.id}/verify`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .send({ attemptId: att1Id })
+      .expect(200);
+    expect(reVerifyRes.body.status).toBe('SUCCEEDED');
+    expect(reVerifyRes.body.succeededAttemptId).toBe(att1Id);
   });
 });

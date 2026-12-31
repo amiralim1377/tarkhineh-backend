@@ -49,13 +49,13 @@ describe('PrismaOrganizationOwnershipUnitOfWork', () => {
         PrismaOrganizationMembershipRepository,
       );
 
-      await context.assignOwnerRole({
+      await context.assignOrganizationOwnerRole({
         organizationId: 'org-1',
         organizationMembershipId: 'mem-1',
         assignedByUserId: 'user-1',
       });
 
-      await context.transferOwnerRole({
+      await context.transferOrganizationOwnerRole({
         organizationId: 'org-1',
         previousOwnerMembershipId: 'mem-1',
         newOwnerMembershipId: 'mem-2',

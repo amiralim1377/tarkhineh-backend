@@ -292,7 +292,10 @@ export class ListMerchantAccountsHandler
     return accounts.map((account) =>
       PaymentReadModelMapper.toMerchantAccountReadModel(
         account,
-        this.secretResolver.hasCredential(account.credentialSecretRef.value),
+        this.secretResolver.hasCredential(account.credentialSecretRef.value, {
+          organizationId: account.organizationId,
+          credentialVersion: account.activeCredentialVersion,
+        }),
       ),
     );
   }

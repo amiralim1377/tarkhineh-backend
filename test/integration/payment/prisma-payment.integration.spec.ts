@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DuplicateMerchantAccountError } from '../../../src/contexts/payment/application/ports/merchant-and-routing.repository.port.js';
 import {
   DuplicateActivePaymentAttemptError,
   DuplicateActivePaymentOrderError,
@@ -407,6 +408,7 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
       orderContract,
       registry,
       secretResolver,
+      configPort,
       txRunner,
       clock,
       logger,
@@ -453,7 +455,6 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
       paymentRepo,
       refundRepo,
       outboxRepo,
-      orderContract,
     );
     const [rA, rB] = await Promise.all([
       txRunner.execute((tx) =>
@@ -509,5 +510,46 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
     expect(
       ProviderTransactionRef.create({ providerTransactionId: 'recon-tx-1' }),
     ).toBeDefined();
+  });
+
+  it('enforces global uniqueness on MerchantAccount.credentialSecretRef across organizations', async () => {
+    const now = new Date('2026-12-30T10:00:00.000Z');
+    const orgA = randomUUID();
+    const orgB = randomUUID();
+    const sharedRef = `SHARED_REF_${randomUUID().slice(0, 8).toUpperCase()}`;
+
+    infrastructure.cleanup.add(async () => {
+      await prisma.merchantAccount.deleteMany({
+        where: { organizationId: { in: [orgA, orgB] } },
+      });
+    });
+
+    const accA = MerchantAccount.create({
+      id: new UniqueId(randomUUID()),
+      organizationId: orgA,
+      provider: GatewayProviderCode.FAKE,
+      displayName: 'Org A Global Unique',
+      environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
+      credentialSecretRef: CredentialSecretRef.create(sharedRef),
+      now,
+    });
+    const accB = MerchantAccount.create({
+      id: new UniqueId(randomUUID()),
+      organizationId: orgB,
+      provider: GatewayProviderCode.FAKE,
+      displayName: 'Org B Cross-Tenant Attempt',
+      environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
+      credentialSecretRef: CredentialSecretRef.create(sharedRef),
+      now,
+    });
+
+    await accountRepo.save(accA);
+    await expect(accountRepo.save(accB)).rejects.toThrow(
+      DuplicateMerchantAccountError,
+    );
+
+    const resolved = await accountRepo.findByCredentialSecretRef(sharedRef);
+    expect(resolved?.id).toBe(accA.id);
+    expect(resolved?.organizationId).toBe(orgA);
   });
 });

@@ -75,6 +75,7 @@ import {
   RefundReasonRequestDto,
   RequestRefundRequestDto,
   RequiredRefundReasonRequestDto,
+  TargetPaymentAttemptRequestDto,
   UpdateMerchantAccountRequestDto,
 } from '../dto/payment-request.dto.js';
 import {
@@ -185,6 +186,7 @@ export class PaymentAdminController {
         merchantAccountId,
         displayName: body.displayName,
         credentialSecretRef: body.credentialSecretRef,
+        rotateCredentialVersion: body.rotateCredentialVersion,
         branchEligibilityMode: body.branchEligibilityMode,
         allowedBranchIds: body.allowedBranchIds,
         status: body.status,
@@ -375,6 +377,7 @@ export class PaymentAdminController {
     @CurrentUser() principal: AuthenticatedPrincipal,
     @Param('organizationId') organizationId: string,
     @Param('paymentId') paymentId: string,
+    @Body() body?: TargetPaymentAttemptRequestDto,
   ): Promise<PaymentResponseDto> {
     const result = await this.commandBus.execute<
       ReconcilePaymentCommand,
@@ -384,6 +387,7 @@ export class PaymentAdminController {
         actorUserId: principal.userId,
         organizationId,
         paymentId,
+        attemptId: body?.attemptId ?? null,
       }),
     );
     return PaymentResponseDto.from(result);

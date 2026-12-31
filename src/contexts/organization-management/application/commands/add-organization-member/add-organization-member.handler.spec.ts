@@ -31,6 +31,7 @@ describe('AddOrganizationMemberHandler', () => {
 
   const userLookup = {
     findStatusById: vi.fn(),
+    findProfileById: vi.fn(),
   };
 
   const membershipRepository = {

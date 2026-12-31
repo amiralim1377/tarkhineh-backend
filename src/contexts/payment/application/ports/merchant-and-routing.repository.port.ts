@@ -39,6 +39,11 @@ export interface MerchantAccountRepository {
     transactionContext?: TransactionContext,
   ): Promise<MerchantAccount | null>;
 
+  findByIdForUpdate(
+    merchantAccountId: string,
+    transactionContext: TransactionContext,
+  ): Promise<MerchantAccount | null>;
+
   findByIds(
     organizationId: string,
     ids: readonly string[],
@@ -49,6 +54,11 @@ export interface MerchantAccountRepository {
     organizationId: string,
     transactionContext?: TransactionContext,
   ): Promise<readonly MerchantAccount[]>;
+
+  findByCredentialSecretRef(
+    credentialSecretRef: string,
+    transactionContext?: TransactionContext,
+  ): Promise<MerchantAccount | null>;
 
   hasTransactions(
     merchantAccountId: string,

@@ -18,6 +18,7 @@ import {
   TRANSACTION_RUNNER,
   type TransactionRunner,
 } from '../../../../shared/application/ports/transaction-runner.port.js';
+import { MerchantAccount } from '../../domain/entities/merchant-account.entity.js';
 import { Payment } from '../../domain/entities/payment.entity.js';
 import { PaymentInitiationOperation } from '../../domain/entities/payment-initiation-operation.entity.js';
 import {
@@ -64,6 +65,7 @@ import {
 import {
   PAYMENT_SECRET_RESOLVER_PORT,
   type PaymentSecretResolverPort,
+  type ResolvedGatewayCredentials,
 } from '../ports/payment-secret-resolver.port.js';
 import {
   DuplicateInitiationOperationError,
@@ -124,6 +126,8 @@ export class InitiatePaymentHandler implements ICommandHandler<
     private readonly paymentRepository: PaymentRepository,
     @Inject(PAYMENT_ORDER_PORT)
     private readonly orderPort: PaymentOrderPort,
+    @Inject(MERCHANT_ACCOUNT_REPOSITORY_PORT)
+    private readonly merchantAccountRepository: MerchantAccountRepository,
     @Inject(PAYMENT_OUTBOX_REPOSITORY_PORT)
     private readonly outboxRepository: PaymentOutboxRepository,
     @Inject(PAYMENT_GATEWAY_REGISTRY)
@@ -278,6 +282,13 @@ export class InitiatePaymentHandler implements ICommandHandler<
       if (existingPreFlight.status === PAYMENT_STATUS.REQUIRES_RECONCILIATION) {
         throw new PaymentReconciliationRequiredError(existingPreFlight.id);
       }
+      const pendingPreFlightRecovery =
+        await this.settlementRecoveryRepository.findUnresolvedByPaymentId(
+          existingPreFlight.id,
+        );
+      if (pendingPreFlightRecovery) {
+        throw new PaymentReconciliationRequiredError(existingPreFlight.id);
+      }
       const blocking = existingPreFlight.findActiveOrUnknownAttempt();
       if (blocking) {
         throw new PaymentAttemptBlockedError(
@@ -323,6 +334,10 @@ export class InitiatePaymentHandler implements ICommandHandler<
 
       const credentials = this.secretResolver.resolveCredential(
         selected.candidate.account.credentialSecretRef.value,
+        {
+          organizationId: selected.candidate.account.organizationId,
+          credentialVersion: selected.candidate.account.activeCredentialVersion,
+        },
       );
       if (!credentials) {
         triedAccountIds.push(selected.candidate.account.id);
@@ -335,6 +350,10 @@ export class InitiatePaymentHandler implements ICommandHandler<
               Boolean(
                 this.secretResolver.resolveCredential(
                   c.account.credentialSecretRef.value,
+                  {
+                    organizationId: c.account.organizationId,
+                    credentialVersion: c.account.activeCredentialVersion,
+                  },
                 ),
               ),
           );
@@ -367,6 +386,8 @@ export class InitiatePaymentHandler implements ICommandHandler<
             readonly branchId: string;
             readonly orderId: string;
             readonly operation: PaymentInitiationOperation;
+            readonly merchantAccount: MerchantAccount;
+            readonly credentials: ResolvedGatewayCredentials;
           }
         | {
             readonly kind: 'REPLAY';
@@ -509,6 +530,14 @@ export class InitiatePaymentHandler implements ICommandHandler<
             if (payment.status === PAYMENT_STATUS.REQUIRES_RECONCILIATION) {
               throw new PaymentReconciliationRequiredError(payment.id);
             }
+            const unresolvedRecovery =
+              await this.settlementRecoveryRepository.findUnresolvedByPaymentId(
+                payment.id,
+                tx,
+              );
+            if (unresolvedRecovery) {
+              throw new PaymentReconciliationRequiredError(payment.id);
+            }
             const blocking = payment.findActiveOrUnknownAttempt();
             if (blocking) {
               throw new PaymentAttemptBlockedError(payment.id, blocking.status);
@@ -586,6 +615,33 @@ export class InitiatePaymentHandler implements ICommandHandler<
             expectedPaymentVersion = 1;
           }
 
+          const lockedAccount =
+            await this.merchantAccountRepository.findByIdForUpdate(
+              selected.candidate.account.id,
+              tx,
+            );
+          if (
+            !lockedAccount ||
+            lockedAccount.organizationId !== lockedOrder.organizationId ||
+            !lockedAccount.isActiveForRouting(config.activeEnvironment) ||
+            !lockedAccount.isEligibleForBranch(lockedOrder.branchId)
+          ) {
+            throw new RoutingNoEligibleGatewayError(
+              'Selected merchant account is no longer active or eligible for this branch.',
+            );
+          }
+
+          const pinnedCredentials = this.secretResolver.resolveCredential(
+            lockedAccount.credentialSecretRef.value,
+            {
+              organizationId: lockedAccount.organizationId,
+              credentialVersion: lockedAccount.activeCredentialVersion,
+            },
+          );
+          if (!pinnedCredentials) {
+            throw new PaymentCredentialUnavailableError();
+          }
+
           let expectedOpVersion = op.version;
           if (isNewOp) {
             await this.initiationOperationRepository.save(op, tx);
@@ -593,8 +649,10 @@ export class InitiatePaymentHandler implements ICommandHandler<
           }
 
           const attempt = payment.startAttempt({
-            merchantAccountId: selected.candidate.account.id,
-            provider: selected.candidate.account.provider,
+            merchantAccountId: lockedAccount.id,
+            provider: lockedAccount.provider,
+            credentialSecretRef: lockedAccount.credentialSecretRef.value,
+            credentialVersion: lockedAccount.activeCredentialVersion,
             routingDecisionMode: selected.decisionMode,
             callbackTokenHash: issuedCallbackToken.tokenHash,
             initiationId: op.id,
@@ -631,6 +689,8 @@ export class InitiatePaymentHandler implements ICommandHandler<
             branchId: payment.branchId,
             orderId: payment.orderId,
             operation: op,
+            merchantAccount: lockedAccount,
+            credentials: pinnedCredentials,
           };
         }, PAYMENT_TX_RETRY_OPTIONS);
       } catch (error) {
@@ -681,6 +741,13 @@ export class InitiatePaymentHandler implements ICommandHandler<
             ) {
               throw new PaymentReconciliationRequiredError(winnerByOrder.id);
             }
+            const unresolvedWinnerRecovery =
+              await this.settlementRecoveryRepository.findUnresolvedByPaymentId(
+                winnerByOrder.id,
+              );
+            if (unresolvedWinnerRecovery) {
+              throw new PaymentReconciliationRequiredError(winnerByOrder.id);
+            }
             const blocking = winnerByOrder.findActiveOrUnknownAttempt();
             if (blocking) {
               throw new PaymentAttemptBlockedError(
@@ -704,7 +771,8 @@ export class InitiatePaymentHandler implements ICommandHandler<
       const paymentId = phase1Result.paymentId;
       const attemptId = phase1Result.attemptId;
       currentOperationId = phase1Result.operation.id;
-      const account = selected.candidate.account;
+      const account = phase1Result.merchantAccount;
+      const pinnedCredentials = phase1Result.credentials;
       const adapter = this.gatewayRegistry.getAdapter(account.provider.value);
       triedAccountIds.push(account.id);
 
@@ -790,7 +858,7 @@ export class InitiatePaymentHandler implements ICommandHandler<
             attemptId,
           ),
           callbackToken: issuedCallbackToken.rawToken,
-          credentials,
+          credentials: pinnedCredentials,
         });
       } catch (error) {
         this.logger.warn('Payment gateway initiate threw an exception', {
@@ -873,7 +941,9 @@ export class InitiatePaymentHandler implements ICommandHandler<
           await this.outboxRepository.enqueue(events, tx);
 
           const willTryFallback =
-            canEvaluateMoreFallback && locked.status !== PAYMENT_STATUS.EXPIRED;
+            canEvaluateMoreFallback &&
+            locked.status !== PAYMENT_STATUS.EXPIRED &&
+            !locked.isSettled();
           if (lockedOp && !willTryFallback) {
             const expectedOpVersion = lockedOp.version;
             lockedOp.markFailed({
@@ -952,7 +1022,8 @@ export class InitiatePaymentHandler implements ICommandHandler<
 
       if (
         !canEvaluateMoreFallback ||
-        phase3Outcome.payment.status === PAYMENT_STATUS.EXPIRED
+        phase3Outcome.payment.status === PAYMENT_STATUS.EXPIRED ||
+        phase3Outcome.payment.isSettled()
       ) {
         return PaymentReadModelMapper.toPaymentReadModel(
           phase3Outcome.payment,
@@ -1223,14 +1294,18 @@ export class ProcessPaymentCallbackHandler implements ICommandHandler<
     const account = await this.merchantAccountRepository.findById(
       attempt.merchantAccountId,
     );
-    if (!account) {
+    if (!account || account.organizationId !== payment.organizationId) {
       throw new PaymentCallbackInvalidError(
         'Merchant account associated with payment attempt was not found.',
       );
     }
 
     const credentials = this.secretResolver.resolveCredential(
-      account.credentialSecretRef.value,
+      attempt.credentialSecretRef ?? account.credentialSecretRef.value,
+      {
+        organizationId: account.organizationId,
+        credentialVersion: attempt.credentialVersion,
+      },
     );
     if (!credentials) {
       throw new PaymentCredentialUnavailableError();
@@ -1365,7 +1440,7 @@ export class VerifyPaymentHandler implements ICommandHandler<
 
     const attempt = command.input.attemptId
       ? payment.requireAttempt(command.input.attemptId)
-      : payment.findLatestAttempt();
+      : (payment.findActiveOrUnknownAttempt() ?? payment.findLatestAttempt());
 
     if (!attempt) {
       throw new PaymentAttemptNotFoundError(
@@ -1374,7 +1449,10 @@ export class VerifyPaymentHandler implements ICommandHandler<
     }
 
     const mode =
-      attempt.status === PAYMENT_ATTEMPT_STATUS.UNKNOWN ? 'INQUIRE' : 'VERIFY';
+      attempt.status === PAYMENT_ATTEMPT_STATUS.UNKNOWN ||
+      attempt.status === PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED
+        ? 'INQUIRE'
+        : 'VERIFY';
 
     const verified = await this.settlementService.verifyOrInquireAttempt({
       attemptId: attempt.id,
@@ -1395,6 +1473,7 @@ export class ReconcilePaymentCommand {
       readonly actorUserId: string;
       readonly organizationId: string;
       readonly paymentId: string;
+      readonly attemptId?: string | null;
     },
   ) {}
 }
@@ -1428,8 +1507,9 @@ export class ReconcilePaymentHandler implements ICommandHandler<
       throw new PaymentNotFoundError(command.input.paymentId);
     }
 
-    const attempt =
-      payment.findActiveOrUnknownAttempt() ?? payment.findLatestAttempt();
+    const attempt = command.input.attemptId
+      ? payment.requireAttempt(command.input.attemptId)
+      : (payment.findActiveOrUnknownAttempt() ?? payment.findLatestAttempt());
     if (!attempt) {
       return PaymentReadModelMapper.toPaymentReadModel(payment);
     }

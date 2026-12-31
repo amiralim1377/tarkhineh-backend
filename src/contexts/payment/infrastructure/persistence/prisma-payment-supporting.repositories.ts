@@ -22,14 +22,12 @@ import type { PaymentInitiationOperation } from '../../domain/entities/payment-i
 import type { PaymentDomainEvent } from '../../domain/events/payment-domain-events.js';
 import { PaymentMoney } from '../../domain/value-objects/payment-money.vo.js';
 import {
-  GATEWAY_HEALTH_STATUS,
   PAYMENT_ACTOR_TYPE,
   PAYMENT_CALLBACK_INBOX_STATUS,
   PAYMENT_CURRENCY,
   PAYMENT_INITIATION_STATUS,
   PAYMENT_OUTBOX_STATUS,
   PAYMENT_SETTLEMENT_RECOVERY_STATUS,
-  type GatewayHealthStatus,
   type PaymentActorType,
   type PaymentCallbackInboxStatus,
   type PaymentCurrency,
@@ -82,64 +80,91 @@ export class PrismaGatewayHealthRepository implements GatewayHealthRepository {
     readonly now: Date;
   }): Promise<void> {
     try {
-      await this.prisma.$transaction(async (tx) => {
-        const existing = await tx.gatewayAccountHealth.findUnique({
-          where: { merchantAccountId: input.merchantAccountId },
-        });
+      if (input.outcome === 'SUCCESS') {
+        await this.prisma.$executeRaw`
+          INSERT INTO "gateway_account_health" (
+            "merchantAccountId",
+            "status",
+            "consecutiveFailures",
+            "consecutiveSuccesses",
+            "lastFailureAt",
+            "lastSuccessAt",
+            "lastFailureCode",
+            "circuitOpenUntil",
+            "updatedAt"
+          )
+          VALUES (
+            ${input.merchantAccountId},
+            'HEALTHY'::"GatewayHealthStatus",
+            0,
+            1,
+            NULL,
+            ${input.now}::timestamp(3),
+            NULL,
+            NULL,
+            ${input.now}::timestamp(3)
+          )
+          ON CONFLICT ("merchantAccountId") DO UPDATE SET
+            "status" = 'HEALTHY'::"GatewayHealthStatus",
+            "consecutiveFailures" = 0,
+            "consecutiveSuccesses" = "gateway_account_health"."consecutiveSuccesses" + 1,
+            "lastSuccessAt" = ${input.now}::timestamp(3),
+            "circuitOpenUntil" = NULL,
+            "updatedAt" = ${input.now}::timestamp(3)
+        `;
+        return;
+      }
 
-        let consecutiveFailures = existing?.consecutiveFailures ?? 0;
-        let consecutiveSuccesses = existing?.consecutiveSuccesses ?? 0;
-        let status: GatewayHealthStatus =
-          existing?.status ?? GATEWAY_HEALTH_STATUS.HEALTHY;
-        let circuitOpenUntil: Date | null = existing?.circuitOpenUntil ?? null;
-        let lastSuccessAt: Date | null = existing?.lastSuccessAt ?? null;
-        let lastFailureAt: Date | null = existing?.lastFailureAt ?? null;
-        let lastFailureCode: string | null = existing?.lastFailureCode ?? null;
-
-        if (input.outcome === 'SUCCESS') {
-          consecutiveFailures = 0;
-          consecutiveSuccesses += 1;
-          status = GATEWAY_HEALTH_STATUS.HEALTHY;
-          circuitOpenUntil = null;
-          lastSuccessAt = input.now;
-        } else {
-          consecutiveSuccesses = 0;
-          consecutiveFailures += 1;
-          lastFailureAt = input.now;
-          lastFailureCode = input.failureCode ?? input.outcome;
-          if (consecutiveFailures >= input.unhealthyThreshold) {
-            status = GATEWAY_HEALTH_STATUS.UNHEALTHY;
-            circuitOpenUntil = new Date(
-              input.now.getTime() + input.circuitOpenDurationSeconds * 1000,
-            );
-          } else if (consecutiveFailures >= input.degradedThreshold) {
-            status = GATEWAY_HEALTH_STATUS.DEGRADED;
-          }
-        }
-
-        await tx.gatewayAccountHealth.upsert({
-          where: { merchantAccountId: input.merchantAccountId },
-          create: {
-            merchantAccountId: input.merchantAccountId,
-            status,
-            consecutiveFailures,
-            consecutiveSuccesses,
-            lastFailureAt,
-            lastSuccessAt,
-            lastFailureCode,
-            circuitOpenUntil,
-          },
-          update: {
-            status,
-            consecutiveFailures,
-            consecutiveSuccesses,
-            lastFailureAt,
-            lastSuccessAt,
-            lastFailureCode,
-            circuitOpenUntil,
-          },
-        });
-      });
+      const failureCode = input.failureCode ?? input.outcome;
+      const circuitOpenUntil = new Date(
+        input.now.getTime() + input.circuitOpenDurationSeconds * 1000,
+      );
+      await this.prisma.$executeRaw`
+        INSERT INTO "gateway_account_health" (
+          "merchantAccountId",
+          "status",
+          "consecutiveFailures",
+          "consecutiveSuccesses",
+          "lastFailureAt",
+          "lastSuccessAt",
+          "lastFailureCode",
+          "circuitOpenUntil",
+          "updatedAt"
+        )
+        VALUES (
+          ${input.merchantAccountId},
+          CASE
+            WHEN 1 >= ${input.unhealthyThreshold}::int THEN 'UNHEALTHY'::"GatewayHealthStatus"
+            WHEN 1 >= ${input.degradedThreshold}::int THEN 'DEGRADED'::"GatewayHealthStatus"
+            ELSE 'HEALTHY'::"GatewayHealthStatus"
+          END,
+          1,
+          0,
+          ${input.now}::timestamp(3),
+          NULL,
+          ${failureCode},
+          CASE
+            WHEN 1 >= ${input.unhealthyThreshold}::int THEN ${circuitOpenUntil}::timestamp(3)
+            ELSE NULL
+          END,
+          ${input.now}::timestamp(3)
+        )
+        ON CONFLICT ("merchantAccountId") DO UPDATE SET
+          "status" = CASE
+            WHEN "gateway_account_health"."consecutiveFailures" + 1 >= ${input.unhealthyThreshold}::int THEN 'UNHEALTHY'::"GatewayHealthStatus"
+            WHEN "gateway_account_health"."consecutiveFailures" + 1 >= ${input.degradedThreshold}::int THEN 'DEGRADED'::"GatewayHealthStatus"
+            ELSE "gateway_account_health"."status"
+          END,
+          "consecutiveFailures" = "gateway_account_health"."consecutiveFailures" + 1,
+          "consecutiveSuccesses" = 0,
+          "lastFailureAt" = ${input.now}::timestamp(3),
+          "lastFailureCode" = ${failureCode},
+          "circuitOpenUntil" = CASE
+            WHEN "gateway_account_health"."consecutiveFailures" + 1 >= ${input.unhealthyThreshold}::int THEN ${circuitOpenUntil}::timestamp(3)
+            ELSE "gateway_account_health"."circuitOpenUntil"
+          END,
+          "updatedAt" = ${input.now}::timestamp(3)
+      `;
     } catch (error) {
       throw normalizePrismaError(error);
     }
@@ -622,6 +647,52 @@ export class PrismaPaymentSettlementRecoveryRepository implements PaymentSettlem
         : this.prisma;
       const row = await client.paymentSettlementRecovery.findUnique({
         where: { attemptId },
+      });
+      return row ? this.toRecord(row) : null;
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
+  async findUnresolvedByPaymentId(
+    paymentId: string,
+    transactionContext?: TransactionContext,
+  ): Promise<PaymentSettlementRecoveryRecord | null> {
+    try {
+      if (transactionContext) {
+        const tx = this.requireTx(transactionContext);
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id"
+          FROM "payment_settlement_recoveries"
+          WHERE "paymentId" = ${paymentId}
+            AND "status" IN (
+              'PENDING_APPLY'::"PaymentSettlementRecoveryStatus",
+              'MANUAL_REVIEW_REQUIRED'::"PaymentSettlementRecoveryStatus"
+            )
+          ORDER BY "createdAt" ASC
+          LIMIT 1
+          FOR UPDATE
+        `;
+        if (locked.length === 0) {
+          return null;
+        }
+        const row = await tx.paymentSettlementRecovery.findUnique({
+          where: { id: locked[0]!.id },
+        });
+        return row ? this.toRecord(row) : null;
+      }
+
+      const row = await this.prisma.paymentSettlementRecovery.findFirst({
+        where: {
+          paymentId,
+          status: {
+            in: [
+              PAYMENT_SETTLEMENT_RECOVERY_STATUS.PENDING_APPLY,
+              PAYMENT_SETTLEMENT_RECOVERY_STATUS.MANUAL_REVIEW_REQUIRED,
+            ],
+          },
+        },
+        orderBy: { createdAt: 'asc' },
       });
       return row ? this.toRecord(row) : null;
     } catch (error) {

@@ -114,8 +114,11 @@ export class PaymentReconciliationProcessor extends WorkerHost {
     }
     const result = await this.reconciliationService.runReconciliationBatch();
     if (
+      result.appliedRecoveries > 0 ||
+      result.escalatedInitiations > 0 ||
       result.escalatedAttempts > 0 ||
       result.reconciledAttempts > 0 ||
+      result.escalatedRefunds > 0 ||
       result.reconciledRefunds > 0
     ) {
       this.logger.info('Payment reconciliation batch completed', {

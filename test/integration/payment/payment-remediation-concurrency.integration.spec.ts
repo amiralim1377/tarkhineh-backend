@@ -27,10 +27,13 @@ import {
   UpdateMerchantAccountHandler,
 } from '../../../src/contexts/payment/application/commands/routing.commands.js';
 import {
+  PaymentCallbackInvalidError,
   PaymentIdempotencyConflictError,
   PaymentInitiationInProgressError,
   PaymentOrderNotEligibleError,
+  PaymentReconciliationRequiredError,
 } from '../../../src/contexts/payment/application/errors/payment-application.errors.js';
+import type { PaymentSecretResolverPort } from '../../../src/contexts/payment/application/ports/payment-secret-resolver.port.js';
 import { PaymentBranchRejectionService } from '../../../src/contexts/payment/application/services/payment-branch-rejection.service.js';
 import { PaymentExpirationService } from '../../../src/contexts/payment/application/services/payment-expiration.service.js';
 import { PaymentReconciliationService } from '../../../src/contexts/payment/application/services/payment-reconciliation.service.js';
@@ -46,6 +49,7 @@ import {
   RefundExceedsRefundableAmountError,
 } from '../../../src/contexts/payment/domain/errors/payment-domain.errors.js';
 import {
+  GATEWAY_HEALTH_STATUS,
   MERCHANT_ACCOUNT_ENVIRONMENT,
   MERCHANT_ACCOUNT_STATUS,
   PAYMENT_ACTOR_TYPE,
@@ -68,6 +72,7 @@ import { RoutingEntry } from '../../../src/contexts/payment/domain/value-objects
 import { PaymentRoutingPolicy } from '../../../src/contexts/payment/domain/entities/payment-routing-policy.entity.js';
 import { FakePaymentGatewayAdapter } from '../../../src/contexts/payment/infrastructure/gateways/fake-payment-gateway.adapter.js';
 import { DefaultPaymentGatewayRegistry } from '../../../src/contexts/payment/infrastructure/gateways/payment-gateway.registry.js';
+import { EnvPaymentSecretResolver } from '../../../src/contexts/payment/infrastructure/secrets/env-payment-secret.resolver.js';
 import {
   PrismaMerchantAccountRepository,
   PrismaPaymentRoutingPolicyRepository,
@@ -189,7 +194,10 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
     registry.register(fakeGateway);
   });
 
-  function buildPaymentServices() {
+  function buildPaymentServices(
+    resolverOverride?: PaymentSecretResolverPort,
+  ) {
+    const activeSecretResolver = resolverOverride ?? secretResolver;
     const authPort = {
       canReadOrganizationPayments: vi.fn().mockResolvedValue(true),
       canManageOrganizationPayments: vi.fn().mockResolvedValue(true),
@@ -205,6 +213,11 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
           id: orgId,
           status: 'ACTIVE',
         })),
+      findBranchById: vi.fn().mockImplementation(async (branchId: string) => ({
+        id: branchId,
+        organizationId: orgByBranch.get(branchId) ?? '',
+        status: 'ACTIVE',
+      })),
       findBranchesByOrganizationAndIds: vi
         .fn()
         .mockImplementation(async (_orgId: string, ids: readonly string[]) =>
@@ -217,7 +230,7 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
       accountRepo,
       healthRepo,
       registry,
-      secretResolver,
+      activeSecretResolver,
       configPort,
       clock,
     );
@@ -232,7 +245,7 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
       settlementRecoveryRepo,
       orderContract,
       registry,
-      secretResolver,
+      activeSecretResolver,
       configPort,
       txRunner,
       clock,
@@ -245,7 +258,8 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
       outboxRepo,
       orderContract,
       registry,
-      secretResolver,
+      activeSecretResolver,
+      configPort,
       txRunner,
       clock,
       logger,
@@ -274,15 +288,15 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
       paymentRepo,
       refundRepo,
       outboxRepo,
-      orderContract,
     );
 
     const initiateHandler = new InitiatePaymentHandler(
       paymentRepo,
       orderContract,
+      accountRepo,
       outboxRepo,
       registry,
-      secretResolver,
+      activeSecretResolver,
       initiationOpRepo,
       settlementRecoveryRepo,
       configPort,
@@ -298,7 +312,7 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
       accountRepo,
       inboxRepo,
       registry,
-      secretResolver,
+      activeSecretResolver,
       settlementRecoveryRepo,
       clock,
       settlementService,
@@ -332,7 +346,8 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
       accountRepo,
       authPort,
       branchPort,
-      secretResolver,
+      activeSecretResolver,
+      txRunner,
       clock,
     );
 
@@ -424,6 +439,7 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
     const customerId = randomUUID();
     const orderId = randomUUID();
     const amount = options?.amountInToman ?? 250_000n;
+    const refSuffix = randomUUID().slice(0, 8).toUpperCase();
     const now = clock.now();
     orgByBranch.set(branchId, orgId);
 
@@ -433,7 +449,9 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
       provider: GatewayProviderCode.FAKE,
       displayName: 'Primary Account',
       environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
-      credentialSecretRef: CredentialSecretRef.create('ORG_CONC_1'),
+      credentialSecretRef: CredentialSecretRef.create(
+        `ORG_CONC_1_${refSuffix}`,
+      ),
       now,
     });
     const acc2 = MerchantAccount.create({
@@ -442,7 +460,9 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
       provider: GatewayProviderCode.FAKE,
       displayName: 'Secondary Account',
       environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
-      credentialSecretRef: CredentialSecretRef.create('ORG_CONC_2'),
+      credentialSecretRef: CredentialSecretRef.create(
+        `ORG_CONC_2_${refSuffix}`,
+      ),
       now,
     });
 
@@ -1186,7 +1206,7 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
           actorUserId: 'owner-1',
           organizationId: s.orgId,
           merchantAccountId: s.acc1.id,
-          credentialSecretRef: 'ORG_CONC_2',
+          credentialSecretRef: s.acc2.credentialSecretRef.value,
         }),
       ),
     ).rejects.toThrow(MerchantAccountCredentialRefLockedError);
@@ -1350,4 +1370,1453 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
       .reduce((acc, r) => acc + r.amount.amountInToman, 0);
     expect(totalReserved).toBeLessThanOrEqual(400_000);
   }, 15_000);
+
+  it('Phase 3 (PAY-CRIT-02): recovers late verified settlement on failed Attempt 1 while Attempt 2 is active, detects Attempt 2 EXCESS_SETTLED, and stays idempotent in PostgreSQL', async () => {
+    const s = await seedOrgAndOrder({
+      amountInToman: 320_000n,
+      status: 'PENDING',
+    });
+    const h = buildPaymentServices();
+
+    // 1. Start Attempt 1 on acc1 -> AWAITING_CUSTOMER -> fails definitively (Payment -> PENDING).
+    const firstInit = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: s.customerId,
+        orderId: s.orderId,
+        selectedMerchantAccountId: s.acc1.id,
+        idempotencyKey: `p3-1-${randomUUID()}`,
+      }),
+    );
+    const att1 = firstInit.attempts[0]!;
+    fakeGateway.setScenario(att1.id, {
+      verifyOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'BANK_TIMEOUT_LATE_CLEAR',
+        failureMessage: 'Timed out waiting for bank',
+      },
+    });
+    const afterFail1 = await h.settlementService.verifyOrInquireAttempt({
+      attemptId: att1.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    expect(afterFail1.status).toBe(PAYMENT_STATUS.PENDING);
+    expect(afterFail1.requireAttempt(att1.id).status).toBe('FAILED');
+
+    // 2. Start Attempt 2 on acc2 -> AWAITING_CUSTOMER (Payment -> PROCESSING).
+    const secondInit = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: s.customerId,
+        orderId: s.orderId,
+        selectedMerchantAccountId: s.acc2.id,
+        idempotencyKey: `p3-2-${randomUUID()}`,
+      }),
+    );
+    const att2 = secondInit.attempts.find((a) => a.attemptNumber === 2)!;
+    expect(secondInit.status).toBe(PAYMENT_STATUS.PROCESSING);
+    expect(att2.status).toBe('AWAITING_CUSTOMER');
+
+    // 3. Previously failed Attempt 1 later verifies as SUCCEEDED while Attempt 2 is active!
+    fakeGateway.setScenario(att1.id, {
+      verifyOutcome: {
+        outcome: 'SUCCEEDED',
+        providerTransactionId: att1.providerTransactionId!,
+        providerReference: 'late-ref-1',
+        verifiedAmountInToman: 320_000,
+        verifiedCurrency: 'TOMAN',
+        verifiedAt: new Date(),
+      },
+    });
+    const settledViaAtt1 = await h.settlementService.verifyOrInquireAttempt({
+      attemptId: att1.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    expect(settledViaAtt1.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    expect(settledViaAtt1.succeededAttemptId).toBe(att1.id);
+    expect(settledViaAtt1.lateSettlement).toBe(true);
+    expect(settledViaAtt1.requireAttempt(att1.id).status).toBe('SUCCEEDED');
+    expect(settledViaAtt1.requireAttempt(att2.id).status).toBe(
+      'AWAITING_CUSTOMER',
+    );
+
+    const paidOrder = await prisma.order.findUniqueOrThrow({
+      where: { id: s.orderId },
+    });
+    expect(paidOrder.paymentStatus).toBe('PAID');
+
+    // 4. Duplicate notification for Attempt 1 is idempotent no-op.
+    const dupAtt1 = await h.settlementService.verifyOrInquireAttempt({
+      attemptId: att1.id,
+      mode: 'INQUIRE',
+      actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+    });
+    expect(dupAtt1.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    expect(await refundRepo.findByPaymentId(firstInit.id)).toHaveLength(0);
+
+    // 5. Attempt 2 ALSO subsequently verifies as SUCCEEDED -> EXCESS_SETTLED + 1 EXCESS_PAYMENT Refund.
+    const settledAtt2Too = await h.settlementService.verifyOrInquireAttempt({
+      attemptId: att2.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      providerTransactionIdHint: att2.providerTransactionId,
+    });
+    expect(settledAtt2Too.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    expect(settledAtt2Too.succeededAttemptId).toBe(att1.id);
+    expect(settledAtt2Too.requireAttempt(att2.id).status).toBe('EXCESS_SETTLED');
+
+    const refunds = await refundRepo.findByPaymentId(firstInit.id);
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0]!.sourceType).toBe(REFUND_SOURCE_TYPE.EXCESS_PAYMENT);
+    expect(refunds[0]!.paymentAttemptId).toBe(att2.id);
+    expect(refunds[0]!.amount.amountInToman).toBe(320_000);
+
+    // 6. Sibling failure after Payment settled via Attempt 1 leaves Payment SUCCEEDED in PostgreSQL.
+    const sSibling = await seedOrgAndOrder({
+      amountInToman: 210_000n,
+      status: 'PENDING',
+    });
+    const initA = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: sSibling.customerId,
+        orderId: sSibling.orderId,
+        selectedMerchantAccountId: sSibling.acc1.id,
+        idempotencyKey: `p3-sib1-${randomUUID()}`,
+      }),
+    );
+    const sibAtt1 = initA.attempts[0]!;
+    fakeGateway.setScenario(sibAtt1.id, {
+      verifyOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'ERR_TEMP',
+        failureMessage: 'Temp',
+      },
+    });
+    await h.settlementService.verifyOrInquireAttempt({
+      attemptId: sibAtt1.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    const initB = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: sSibling.customerId,
+        orderId: sSibling.orderId,
+        selectedMerchantAccountId: sSibling.acc2.id,
+        idempotencyKey: `p3-sib2-${randomUUID()}`,
+      }),
+    );
+    const sibAtt2 = initB.attempts.find((a) => a.attemptNumber === 2)!;
+    fakeGateway.setScenario(sibAtt1.id, {
+      verifyOutcome: {
+        outcome: 'SUCCEEDED',
+        providerTransactionId: sibAtt1.providerTransactionId!,
+        providerReference: 'sib-late-1',
+        verifiedAmountInToman: 210_000,
+        verifiedCurrency: 'TOMAN',
+        verifiedAt: new Date(),
+      },
+    });
+    await h.settlementService.verifyOrInquireAttempt({
+      attemptId: sibAtt1.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    fakeGateway.setScenario(sibAtt2.id, {
+      verifyOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'CUSTOMER_ABANDONED',
+        failureMessage: 'Abandoned',
+      },
+    });
+    const afterSib2Fail = await h.settlementService.verifyOrInquireAttempt({
+      attemptId: sibAtt2.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    expect(afterSib2Fail.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    expect(afterSib2Fail.succeededAttemptId).toBe(sibAtt1.id);
+    expect(afterSib2Fail.requireAttempt(sibAtt2.id).status).toBe('FAILED');
+  }, 15_000);
+
+  it('Phase 4 (PAY-CRIT-05): blocks concurrent new initiations while PENDING_APPLY/MANUAL_REVIEW_REQUIRED settlement recovery exists, preserves replay, and allows next operation once applied', async () => {
+    const s = await seedOrgAndOrder({
+      amountInToman: 275_000n,
+      status: 'PENDING',
+    });
+    const h = buildPaymentServices();
+
+    // 1. Start Attempt 1 and definitively fail it -> Payment back to PENDING (no active attempt!).
+    const origKey = `p4-orig-${randomUUID()}`;
+    const init1 = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: s.customerId,
+        orderId: s.orderId,
+        selectedMerchantAccountId: s.acc1.id,
+        idempotencyKey: origKey,
+      }),
+    );
+    const att1 = init1.attempts[0]!;
+    fakeGateway.setScenario(att1.id, {
+      verifyOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'BANK_TIMEOUT',
+        failureMessage: 'Bank timed out initially',
+      },
+    });
+    const afterFail = await h.settlementService.verifyOrInquireAttempt({
+      attemptId: att1.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    expect(afterFail.status).toBe(PAYMENT_STATUS.PENDING);
+
+    // 2. Late provider verification succeeds, but DB persistence throws transiently -> PENDING_APPLY recovery recorded!
+    fakeGateway.setScenario(att1.id, {
+      verifyOutcome: {
+        outcome: 'SUCCEEDED',
+        providerTransactionId: att1.providerTransactionId!,
+        providerReference: 'p4-late-ref',
+        verifiedAmountInToman: 275_000,
+        verifiedCurrency: 'TOMAN',
+        verifiedAt: new Date(),
+      },
+    });
+    const spyOrderLock = vi
+      .spyOn(orderContract, 'findOrderPaymentSnapshotForUpdate')
+      .mockRejectedValueOnce(new Error('SIMULATED_PHASE3_DB_LOSS'));
+
+    await expect(
+      h.settlementService.verifyOrInquireAttempt({
+        attemptId: att1.id,
+        mode: 'VERIFY',
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      }),
+    ).rejects.toThrow('SIMULATED_PHASE3_DB_LOSS');
+    spyOrderLock.mockRestore();
+
+    const pendingRec = await settlementRecoveryRepo.findByAttemptId(att1.id);
+    expect(pendingRec?.status).toBe(
+      PAYMENT_SETTLEMENT_RECOVERY_STATUS.PENDING_APPLY,
+    );
+
+    // Payment still looks PENDING (no active attempt), YET new concurrent initiations MUST be blocked by recovery guard!
+    const concurrentResults = await Promise.allSettled([
+      h.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: s.customerId,
+          orderId: s.orderId,
+          idempotencyKey: `p4-race-1-${randomUUID()}`,
+        }),
+      ),
+      h.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: s.customerId,
+          orderId: s.orderId,
+          idempotencyKey: `p4-race-2-${randomUUID()}`,
+        }),
+      ),
+      h.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: s.customerId,
+          orderId: s.orderId,
+          idempotencyKey: `p4-race-3-${randomUUID()}`,
+        }),
+      ),
+    ]);
+    for (const res of concurrentResults) {
+      expect(res.status).toBe('rejected');
+      if (res.status === 'rejected') {
+        expect(res.reason).toBeInstanceOf(PaymentReconciliationRequiredError);
+      }
+    }
+
+    // No Attempt 2 was created!
+    const duringPending = await paymentRepo.findById(init1.id);
+    expect(duringPending?.attempts).toHaveLength(1);
+
+    // Idempotent replay using Attempt 1's original key is preserved without starting Attempt 2.
+    const replay = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: s.customerId,
+        orderId: s.orderId,
+        selectedMerchantAccountId: s.acc1.id,
+        idempotencyKey: origKey,
+      }),
+    );
+    expect(replay.initiation?.replay).toBe(true);
+    expect(replay.attempts).toHaveLength(1);
+
+    // Even when escalated to MANUAL_REVIEW_REQUIRED, new initiation stays blocked.
+    await prisma.paymentSettlementRecovery.update({
+      where: { attemptId: att1.id },
+      data: {
+        status: PAYMENT_SETTLEMENT_RECOVERY_STATUS.MANUAL_REVIEW_REQUIRED,
+        nextRetryAt: new Date(Date.now() - 10_000),
+      },
+    });
+    await expect(
+      h.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: s.customerId,
+          orderId: s.orderId,
+          idempotencyKey: `p4-manual-${randomUUID()}`,
+        }),
+      ),
+    ).rejects.toThrow(PaymentReconciliationRequiredError);
+
+    // Simulate a TOCTOU window where the non-transactional pre-flight read saw null right before PENDING_APPLY committed:
+    // the authoritative TX check (`FOR UPDATE` after `orders -> payments`) must STILL reject initiation!
+    const spyPreflight = vi
+      .spyOn(settlementRecoveryRepo, 'findUnresolvedByPaymentId')
+      .mockResolvedValueOnce(null);
+    await expect(
+      h.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: s.customerId,
+          orderId: s.orderId,
+          idempotencyKey: `p4-toctou-${randomUUID()}`,
+        }),
+      ),
+    ).rejects.toThrow(PaymentReconciliationRequiredError);
+    spyPreflight.mockRestore();
+
+    // Restore PENDING_APPLY due now and run reconciliation recovery -> applies settlement cleanly!
+    await prisma.paymentSettlementRecovery.update({
+      where: { attemptId: att1.id },
+      data: {
+        status: PAYMENT_SETTLEMENT_RECOVERY_STATUS.PENDING_APPLY,
+        nextRetryAt: new Date(Date.now() - 10_000),
+      },
+    });
+    const reconRes = await h.reconService.runReconciliationBatch();
+    expect(reconRes.appliedRecoveries).toBeGreaterThanOrEqual(1);
+
+    const appliedRec = await settlementRecoveryRepo.findByAttemptId(att1.id);
+    expect(appliedRec?.status).toBe(
+      PAYMENT_SETTLEMENT_RECOVERY_STATUS.APPLIED,
+    );
+
+    const settledPayment = await paymentRepo.findById(init1.id);
+    expect(settledPayment?.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+
+    // Once recovery completed and marked the Order PAID, next initiation is cleanly rejected as non-eligible (not blocked forever on reconciliation!).
+    await expect(
+      h.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: s.customerId,
+          orderId: s.orderId,
+          idempotencyKey: `p4-after-${randomUUID()}`,
+        }),
+      ),
+    ).rejects.toThrow(PaymentOrderNotEligibleError);
+
+    // Separately verify that once an unresolved recovery record transitions to APPLIED on an unsettled Payment, initiation proceeds normally.
+    const sNext = await seedOrgAndOrder({
+      amountInToman: 190_000n,
+      status: 'PENDING',
+    });
+    const nextInit = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: sNext.customerId,
+        orderId: sNext.orderId,
+        selectedMerchantAccountId: sNext.acc1.id,
+        idempotencyKey: `p4-clear-1-${randomUUID()}`,
+      }),
+    );
+    const nextAtt1 = nextInit.attempts[0]!;
+    fakeGateway.setScenario(nextAtt1.id, {
+      verifyOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'DECLINED',
+        failureMessage: 'Declined',
+      },
+    });
+    await h.settlementService.verifyOrInquireAttempt({
+      attemptId: nextAtt1.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    await settlementRecoveryRepo.recordPending({
+      paymentId: nextInit.id,
+      attemptId: nextAtt1.id,
+      orderId: sNext.orderId,
+      provider: 'FAKE',
+      merchantAccountId: sNext.acc1.id,
+      providerTransactionId: nextAtt1.providerTransactionId!,
+      providerReference: null,
+      verifiedAmountInToman: 190_000,
+      verifiedCurrency: 'TOMAN',
+      verifiedAt: new Date(),
+      actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+      actorUserId: null,
+      failureCode: 'SIMULATED',
+      failureMessage: 'Simulated pending',
+      nextRetryAt: new Date(),
+      now: new Date(),
+    });
+    await expect(
+      h.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: sNext.customerId,
+          orderId: sNext.orderId,
+          idempotencyKey: `p4-blocked-${randomUUID()}`,
+        }),
+      ),
+    ).rejects.toThrow(PaymentReconciliationRequiredError);
+
+    await settlementRecoveryRepo.markApplied(nextAtt1.id, new Date());
+    const allowedRetry = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: sNext.customerId,
+        orderId: sNext.orderId,
+        selectedMerchantAccountId: sNext.acc2.id,
+        idempotencyKey: `p4-retry-ok-${randomUUID()}`,
+      }),
+    );
+    expect(allowedRetry.attempts).toHaveLength(2);
+    expect(allowedRetry.attempts[1]!.attemptNumber).toBe(2);
+  }, 15_000);
+
+  it('Phase 5 (PAY-HIGH-01): allows retrying overdue PENDING Payment before expiration worker runs and keeps active AWAITING_CUSTOMER out of expiration batch', async () => {
+    const sOverdue = await seedOrgAndOrder({
+      amountInToman: 240_000n,
+      status: 'PENDING',
+    });
+    const h = buildPaymentServices();
+
+    // 1. Attempt 1 fails -> Payment back to PENDING; backdate expiresAt into past WITHOUT running PaymentExpirationService!
+    const init1 = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: sOverdue.customerId,
+        orderId: sOverdue.orderId,
+        selectedMerchantAccountId: sOverdue.acc1.id,
+        idempotencyKey: `p5-1-${randomUUID()}`,
+      }),
+    );
+    fakeGateway.setScenario(init1.attempts[0]!.id, {
+      verifyOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'DECLINED',
+        failureMessage: 'Declined',
+      },
+    });
+    await h.settlementService.verifyOrInquireAttempt({
+      attemptId: init1.attempts[0]!.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    await prisma.payment.update({
+      where: { id: init1.id },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+
+    // Retry succeeds directly despite PENDING + expiresAt < now!
+    const reopened = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: sOverdue.customerId,
+        orderId: sOverdue.orderId,
+        selectedMerchantAccountId: sOverdue.acc2.id,
+        idempotencyKey: `p5-2-${randomUUID()}`,
+      }),
+    );
+    expect(reopened.status).toBe(PAYMENT_STATUS.PROCESSING);
+    expect(reopened.attempts).toHaveLength(2);
+    expect(reopened.expiresAt.getTime()).toBeGreaterThan(Date.now());
+
+    // 2. Verify expiration query excludes active AWAITING_CUSTOMER (even when past expiresAt) and does not block idle PENDING expiration.
+    const sActive = await seedOrgAndOrder({
+      amountInToman: 150_000n,
+      status: 'PENDING',
+    });
+    const activePay = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: sActive.customerId,
+        orderId: sActive.orderId,
+        selectedMerchantAccountId: sActive.acc1.id,
+        idempotencyKey: `p5-active-${randomUUID()}`,
+      }),
+    );
+    const sIdle = await seedOrgAndOrder({
+      amountInToman: 160_000n,
+      status: 'PENDING',
+    });
+    const idlePayInit = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: sIdle.customerId,
+        orderId: sIdle.orderId,
+        selectedMerchantAccountId: sIdle.acc1.id,
+        idempotencyKey: `p5-idle-${randomUUID()}`,
+      }),
+    );
+    fakeGateway.setScenario(idlePayInit.attempts[0]!.id, {
+      verifyOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'DECLINED',
+        failureMessage: 'Declined',
+      },
+    });
+    await h.settlementService.verifyOrInquireAttempt({
+      attemptId: idlePayInit.attempts[0]!.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+
+    const pastTime = new Date(Date.now() - 120_000);
+    await prisma.payment.update({
+      where: { id: activePay.id },
+      data: { expiresAt: pastTime },
+    });
+    await prisma.payment.update({
+      where: { id: idlePayInit.id },
+      data: { expiresAt: pastTime },
+    });
+
+    const candidateIds = await paymentRepo.findExpiredPendingPaymentIds(
+      new Date(),
+      100,
+    );
+    expect(candidateIds).not.toContain(activePay.id);
+    expect(candidateIds).toContain(idlePayInit.id);
+
+    await h.expirationService.expireDuePayments();
+
+    const activeAfter = await paymentRepo.findById(activePay.id);
+    const idleAfter = await paymentRepo.findById(idlePayInit.id);
+    expect(activeAfter?.status).toBe(PAYMENT_STATUS.PROCESSING);
+    expect(idleAfter?.status).toBe(PAYMENT_STATUS.EXPIRED);
+  }, 15_000);
+
+  it('Phase 6 (PAY-CRIT-03): recovers stale PROCESSING Refund after Phase 1 crash in PostgreSQL without duplicate payout, preserving capacity and concurrent worker safety', async () => {
+    const s = await seedOrgAndOrder({
+      amountInToman: 300_000n,
+      status: 'PENDING',
+    });
+    const h = buildPaymentServices();
+
+    const initiated = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: s.customerId,
+        orderId: s.orderId,
+        selectedMerchantAccountId: s.acc1.id,
+        idempotencyKey: `p6-pay-${randomUUID()}`,
+      }),
+    );
+    await h.settlementService.verifyOrInquireAttempt({
+      attemptId: initiated.attempts[0]!.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      providerTransactionIdHint: initiated.attempts[0]!.providerTransactionId,
+    });
+
+    // Request refund A for 200k and simulate process crash immediately after Phase 1 (APPROVED -> PROCESSING) commit!
+    const rfdReq = await h.requestRefundHandler.execute(
+      new RequestRefundCommand({
+        actorUserId: 'staff-1',
+        organizationId: s.orgId,
+        paymentId: initiated.id,
+        amountInToman: 200_000,
+        idempotencyKey: `p6-rfd-a-${randomUUID()}`,
+      }),
+    );
+
+    const spyPersist = vi
+      .spyOn(h.refundExecService, 'persistRefundOutcome')
+      .mockRejectedValueOnce(new Error('SIMULATED_SIGKILL_AFTER_PHASE1'));
+    await expect(
+      h.approveRefundHandler.execute(
+        new ApproveRefundCommand({
+          actorUserId: 'mgr-1',
+          organizationId: s.orgId,
+          refundId: rfdReq.id,
+        }),
+      ),
+    ).rejects.toThrow('SIMULATED_SIGKILL_AFTER_PHASE1');
+    spyPersist.mockRestore();
+
+    const crashedRefund = await refundRepo.findById(rfdReq.id);
+    expect(crashedRefund?.status).toBe(REFUND_STATUS.PROCESSING);
+    expect(crashedRefund?.nextReconcileAt).not.toBeNull();
+
+    // Capacity MUST stay reserved while stuck in PROCESSING: requesting another 150k (> 100k remaining) fails!
+    await expect(
+      h.requestRefundHandler.execute(
+        new RequestRefundCommand({
+          actorUserId: 'staff-1',
+          organizationId: s.orgId,
+          paymentId: initiated.id,
+          amountInToman: 150_000,
+          idempotencyKey: `p6-rfd-over-${randomUUID()}`,
+        }),
+      ),
+    ).rejects.toThrow(RefundExceedsRefundableAmountError);
+
+    // Simulate stale execution grace elapsed (backdate nextReconcileAt & updatedAt into past).
+    const pastTime = new Date(Date.now() - 300_000);
+    await prisma.$executeRaw`
+      UPDATE "refunds"
+      SET "nextReconcileAt" = ${pastTime}, "updatedAt" = ${pastTime}
+      WHERE "id" = ${rfdReq.id}
+    `;
+
+    // Two concurrent reconcilers run simultaneously:
+    // - MUST NEVER call refundPayment again (0 calls).
+    // - MUST invoke inquireRefund at most once under exclusive inquiry lease!
+    const spyRefundPay = vi.spyOn(fakeGateway, 'refundPayment');
+    const spyInquireRefund = vi.spyOn(fakeGateway, 'inquireRefund');
+
+    await Promise.all([
+      h.reconService.runReconciliationBatch(),
+      h.reconService.runReconciliationBatch(),
+    ]);
+
+    expect(spyRefundPay).not.toHaveBeenCalled();
+    expect(spyInquireRefund).toHaveBeenCalledTimes(1);
+    spyRefundPay.mockRestore();
+    spyInquireRefund.mockRestore();
+
+    const recoveredRefund = await refundRepo.findById(rfdReq.id);
+    expect(recoveredRefund?.status).toBe(REFUND_STATUS.SUCCEEDED);
+
+    const updatedPayment = await paymentRepo.findById(initiated.id);
+    expect(updatedPayment?.status).toBe(PAYMENT_STATUS.PARTIALLY_REFUNDED);
+    expect(updatedPayment?.refundedAmount.amountInToman).toBe(200_000);
+
+    const updatedOrder = await prisma.order.findUniqueOrThrow({
+      where: { id: s.orderId },
+    });
+    expect(updatedOrder.paymentStatus).toBe('PARTIALLY_REFUNDED');
+
+    // Case B: Crashed PROCESSING refund whose provider inquiry confirms no refund happened (FAILED_DEFINITIVE) releases capacity safely!
+    const rfdReqB = await h.requestRefundHandler.execute(
+      new RequestRefundCommand({
+        actorUserId: 'staff-1',
+        organizationId: s.orgId,
+        paymentId: initiated.id,
+        amountInToman: 100_000,
+        idempotencyKey: `p6-rfd-b-${randomUUID()}`,
+      }),
+    );
+    const spyPersistB = vi
+      .spyOn(h.refundExecService, 'persistRefundOutcome')
+      .mockRejectedValueOnce(new Error('SIMULATED_SIGKILL_B'));
+    await expect(
+      h.approveRefundHandler.execute(
+        new ApproveRefundCommand({
+          actorUserId: 'mgr-1',
+          organizationId: s.orgId,
+          refundId: rfdReqB.id,
+        }),
+      ),
+    ).rejects.toThrow('SIMULATED_SIGKILL_B');
+    spyPersistB.mockRestore();
+
+    await prisma.$executeRaw`
+      UPDATE "refunds"
+      SET "nextReconcileAt" = ${pastTime}, "updatedAt" = ${pastTime}
+      WHERE "id" = ${rfdReqB.id}
+    `;
+    fakeGateway.setScenario(rfdReqB.id, {
+      inquireRefundOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'NOT_FOUND_AT_PROVIDER',
+        failureMessage: 'Refund request never executed at provider.',
+      },
+    });
+    await h.reconService.runReconciliationBatch();
+
+    const failedB = await refundRepo.findById(rfdReqB.id);
+    expect(failedB?.status).toBe(REFUND_STATUS.FAILED);
+
+    // Remaining 100k capacity is released and can be requested cleanly!
+    const rfdReplacement = await h.requestRefundHandler.execute(
+      new RequestRefundCommand({
+        actorUserId: 'staff-1',
+        organizationId: s.orgId,
+        paymentId: initiated.id,
+        amountInToman: 100_000,
+        idempotencyKey: `p6-rfd-c-${randomUUID()}`,
+      }),
+    );
+    expect(rfdReplacement.amountInToman).toBe(100_000);
+  }, 15_000);
+
+  it('Phase 7 (PAY-HIGH-02): prevents 55+ abandoned or expired AWAITING_CUSTOMER checkouts from starving VERIFY_PENDING and INITIATION_PENDING recovery', async () => {
+    const base = await seedOrgAndOrder({
+      amountInToman: 100_000n,
+      status: 'PENDING',
+    });
+    const h = buildPaymentServices();
+
+    const nowMs = Date.now();
+    const oldestAbandonedAt = new Date(nowMs - 600_000); // 10 min ago (> 120s stale grace)
+    const unexpiredExpiry = new Date(nowMs + 600_000); // still valid checkout window
+    const expiredExpiry = new Date(nowMs - 300_000); // already expired > grace ago
+    const newerCrashAt = new Date(nowMs - 180_000); // 3 min ago (newer updatedAt than abandoned checkouts!)
+
+    const createBulkCheckouts = async (
+      count: number,
+      expiresAt: Date,
+      updatedAtBase: Date,
+    ): Promise<string[]> => {
+      const orderIds: string[] = [];
+      const orderRows = [];
+      const paymentRows = [];
+      const attemptRows = [];
+      for (let i = 0; i < count; i += 1) {
+        const orderId = randomUUID();
+        const paymentId = randomUUID();
+        const attemptId = randomUUID();
+        const rowTime = new Date(updatedAtBase.getTime() + i * 10);
+        orderIds.push(attemptId);
+        orderRows.push({
+          id: orderId,
+          orderNumber: OrderNumber.generate().value,
+          organizationId: base.orgId,
+          branchId: base.branchId,
+          branchNameFa: 'شعبه صف',
+          customerId: base.customerId,
+          placedByUserId: base.customerId,
+          pricingQuoteId: `quote-${orderId}`,
+          isPolicyConfigured: false,
+          status: 'PENDING' as const,
+          paymentStatus: 'UNPAID' as const,
+          fulfillmentType: 'PICKUP' as const,
+          currency: 'TOMAN' as const,
+          itemsSubtotalInToman: 100_000n,
+          lineDiscountsTotalInToman: 0n,
+          orderDiscountsTotalInToman: 0n,
+          discountsTotalInToman: 0n,
+          discountedItemsSubtotalInToman: 100_000n,
+          chargesTotalInToman: 0n,
+          taxRateBps: 0,
+          taxCalculationBasis: 'ITEMS_SUBTOTAL' as const,
+          roundingMode: 'HALF_UP' as const,
+          taxableAmountInToman: 100_000n,
+          taxAmountInToman: 0n,
+          finalTotalInToman: 100_000n,
+          itemsCount: 1,
+          totalQuantity: 1,
+          placedAt: rowTime,
+          createdAt: rowTime,
+          updatedAt: rowTime,
+        });
+        paymentRows.push({
+          id: paymentId,
+          organizationId: base.orgId,
+          branchId: base.branchId,
+          orderId,
+          customerId: base.customerId,
+          pricingQuoteId: `quote-${orderId}`,
+          currency: 'TOMAN' as const,
+          orderPayableAmountInToman: 100_000n,
+          gatewayFeeAmountInToman: 0n,
+          payableAmountInToman: 100_000n,
+          refundedAmountInToman: 0n,
+          status: 'PROCESSING' as const,
+          idempotencyKey: `bulk-pay-${paymentId}`,
+          requestFingerprint: `fp-${paymentId}`,
+          expiresAt,
+          createdAt: rowTime,
+          updatedAt: rowTime,
+        });
+        attemptRows.push({
+          id: attemptId,
+          paymentId,
+          merchantAccountId: base.acc1.id,
+          provider: 'FAKE',
+          attemptNumber: 1,
+          status: 'AWAITING_CUSTOMER' as const,
+          currency: 'TOMAN' as const,
+          amountInToman: 100_000n,
+          routingDecisionMode: 'AUTOMATIC' as const,
+          callbackTokenHash: `tok-${attemptId}`,
+          providerTransactionId: `bulk-tx-${attemptId}`,
+          redirectUrl: 'https://fake.local/pay',
+          createdAt: rowTime,
+          updatedAt: rowTime,
+        });
+      }
+      await prisma.order.createMany({ data: orderRows });
+      await prisma.payment.createMany({ data: paymentRows });
+      // Set exact updatedAt via createMany -> updatedAt column preserves provided Date on create.
+      await prisma.paymentAttempt.createMany({ data: attemptRows });
+      // Ensure updatedAt stays strictly older than newerCrashAt (bypassing @updatedAt if needed).
+      await prisma.$executeRaw`
+        UPDATE "payment_attempts"
+        SET "updatedAt" = ${updatedAtBase}
+        WHERE "id" = ANY(${orderIds}::text[])
+      `;
+      return orderIds;
+    };
+
+    // Part A: 55 unexpired abandoned AWAITING_CUSTOMER checkouts (> 120s old) + 55 EXPIRED older AWAITING_CUSTOMER checkouts!
+    const unexpiredIdleIds = await createBulkCheckouts(
+      55,
+      unexpiredExpiry,
+      oldestAbandonedAt,
+    );
+    const expiredIdleIds = await createBulkCheckouts(
+      55,
+      expiredExpiry,
+      oldestAbandonedAt,
+    );
+
+    // Part B: 1 INITIATION_PENDING and 1 VERIFY_PENDING created MORE RECENTLY (still > staleBefore), behind all 110 checkouts!
+    const sVerify = await seedOrgAndOrder({
+      amountInToman: 145_000n,
+      status: 'PENDING',
+    });
+    const initVerify = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: sVerify.customerId,
+        orderId: sVerify.orderId,
+        selectedMerchantAccountId: sVerify.acc1.id,
+        idempotencyKey: `p7-ver-${randomUUID()}`,
+      }),
+    );
+    const verifyAtt = initVerify.attempts[0]!;
+    await prisma.$executeRaw`
+      UPDATE "payment_attempts"
+      SET "status" = 'VERIFY_PENDING'::"PaymentAttemptStatus", "updatedAt" = ${newerCrashAt}
+      WHERE "id" = ${verifyAtt.id}
+    `;
+
+    const sInitCrash = await seedOrgAndOrder({
+      amountInToman: 175_000n,
+      status: 'PENDING',
+    });
+    const initCrash = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: sInitCrash.customerId,
+        orderId: sInitCrash.orderId,
+        selectedMerchantAccountId: sInitCrash.acc1.id,
+        idempotencyKey: `p7-init-${randomUUID()}`,
+      }),
+    );
+    const initCrashAtt = initCrash.attempts[0]!;
+    await prisma.$executeRaw`
+      UPDATE "payment_attempts"
+      SET "status" = 'INITIATION_PENDING'::"PaymentAttemptStatus", "updatedAt" = ${newerCrashAt}
+      WHERE "id" = ${initCrashAtt.id}
+    `;
+
+    const staleBefore = new Date(nowMs - 120_000);
+    const prioritized = await paymentRepo.findStaleInFlightAttemptCandidates(
+      staleBefore,
+      50,
+      staleBefore,
+    );
+
+    // Bounded to 50 total, NEVER contains unexpired AWAITING_CUSTOMER, and puts VERIFY_PENDING then INITIATION_PENDING first!
+    expect(prioritized).toHaveLength(50);
+    expect(prioritized[0]!.attemptId).toBe(verifyAtt.id);
+    expect(prioritized[1]!.attemptId).toBe(initCrashAtt.id);
+    const returnedIds = new Set(prioritized.map((c) => c.attemptId));
+    for (const unexpId of unexpiredIdleIds) {
+      expect(returnedIds.has(unexpId)).toBe(false);
+    }
+    expect(
+      prioritized
+        .slice(2)
+        .every((c) => expiredIdleIds.includes(c.attemptId)),
+    ).toBe(true);
+
+    // Single reconciliation batch immediately escalates & reconciles both crashed critical attempts!
+    fakeGateway.setScenario(verifyAtt.id, {
+      inquireOutcome: {
+        outcome: 'SUCCEEDED',
+        providerTransactionId: verifyAtt.providerTransactionId!,
+        providerReference: 'p7-ver-ref',
+        verifiedAmountInToman: 145_000,
+        verifiedCurrency: 'TOMAN',
+        verifiedAt: new Date(),
+      },
+    });
+    fakeGateway.setScenario(initCrashAtt.id, {
+      inquireOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'NEVER_REACHED_PSP',
+        failureMessage: 'Not recorded at gateway',
+      },
+    });
+
+    await h.reconService.runReconciliationBatch();
+
+    const verifiedAfter = await paymentRepo.findById(initVerify.id);
+    expect(verifiedAfter?.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+
+    const initCrashAfter = await paymentRepo.findById(initCrash.id);
+    expect(initCrashAfter?.status).toBe(PAYMENT_STATUS.PENDING);
+    expect(initCrashAfter?.requireAttempt(initCrashAtt.id).status).toBe(
+      PAYMENT_ATTEMPT_STATUS.FAILED,
+    );
+  }, 30_000);
+
+  it('Phase 9: persists bounded UNKNOWN retries, escalates Payment & Refund to manual review stopping auto-polling, and settles cleanly on late recovery in PostgreSQL', async () => {
+    const s = await seedOrgAndOrder({
+      amountInToman: 280_000n,
+      status: 'PENDING',
+    });
+    const h = buildPaymentServices();
+
+    // 1. Trigger UNKNOWN initiation.
+    fakeGateway.setScenario(s.acc1.id, {
+      initiateOutcome: {
+        outcome: 'UNKNOWN',
+        reasonCode: 'GW_TIMEOUT',
+        reasonMessage: 'Timeout',
+      },
+      inquireOutcome: {
+        outcome: 'UNKNOWN',
+        reasonCode: 'BANK_PENDING_UNKNOWN',
+        reasonMessage: 'Still unresolved',
+      },
+    });
+    const init = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: s.customerId,
+        orderId: s.orderId,
+        selectedMerchantAccountId: s.acc1.id,
+        idempotencyKey: `p9-pay-${randomUUID()}`,
+      }),
+    );
+    const attId = init.attempts[0]!.id;
+
+    // 2. Drive 8 bounded UNKNOWN reconciliation rounds via real PostgreSQL persistence & scheduler query.
+    for (let round = 1; round <= 8; round += 1) {
+      await prisma.paymentAttempt.update({
+        where: { id: attId },
+        data: { nextReconcileAt: new Date(Date.now() - 10_000) },
+      });
+      await h.reconService.runReconciliationBatch();
+    }
+
+    const dbAttempt = await prisma.paymentAttempt.findUniqueOrThrow({
+      where: { id: attId },
+    });
+    expect(dbAttempt.status).toBe(
+      PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED,
+    );
+    expect(dbAttempt.reconcileAttempts).toBe(8);
+    expect(dbAttempt.nextReconcileAt).toBeNull();
+    expect(dbAttempt.manualReviewRequiredAt).not.toBeNull();
+    expect(dbAttempt.escalationReason).toBe('BANK_PENDING_UNKNOWN');
+
+    const escalatedPayment = await paymentRepo.findById(init.id);
+    expect(escalatedPayment?.status).toBe(
+      PAYMENT_STATUS.REQUIRES_RECONCILIATION,
+    );
+
+    // Must NO LONGER be polled infinitely by background reconciler!
+    const dueAfterEscalation = await paymentRepo.findUnknownAttemptCandidates(
+      new Date(Date.now() + 86_400_000),
+      50,
+    );
+    expect(dueAfterEscalation.some((c) => c.attemptId === attId)).toBe(false);
+
+    // Late verified settlement from provider still recovers and updates Order to PAID!
+    fakeGateway.setScenario(attId, {
+      inquireOutcome: {
+        outcome: 'SUCCEEDED',
+        providerTransactionId: `p9-late-tx-${attId}`,
+        providerReference: 'p9-late-ref',
+        verifiedAmountInToman: 280_000,
+        verifiedCurrency: 'TOMAN',
+        verifiedAt: new Date(),
+      },
+    });
+    const recoveredPayment = await h.settlementService.verifyOrInquireAttempt({
+      attemptId: attId,
+      mode: 'INQUIRE',
+      actorType: PAYMENT_ACTOR_TYPE.ORGANIZATION_MANAGER,
+      actorUserId: 'mgr-1',
+    });
+    expect(recoveredPayment.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    expect(recoveredPayment.requireAttempt(attId).status).toBe(
+      PAYMENT_ATTEMPT_STATUS.SUCCEEDED,
+    );
+    expect(
+      recoveredPayment.requireAttempt(attId).manualReviewRequiredAt,
+    ).not.toBeNull();
+
+    // 3. Verify Refund bounded reconciliation escalation -> MANUAL_ACTION_REQUIRED -> late SUCCEEDED.
+    fakeGateway.setScenario(s.acc1.id, {
+      refundOutcome: {
+        outcome: 'UNKNOWN',
+        reasonCode: 'REFUND_NET_ERR',
+        reasonMessage: 'Timeout',
+      },
+      inquireRefundOutcome: {
+        outcome: 'UNKNOWN',
+        reasonCode: 'REFUND_BANK_UNKNOWN',
+        reasonMessage: 'Pending',
+      },
+    });
+    const rfd = await h.requestRefundHandler.execute(
+      new RequestRefundCommand({
+        actorUserId: 'staff-1',
+        organizationId: s.orgId,
+        paymentId: init.id,
+        amountInToman: 140_000,
+        idempotencyKey: `p9-rfd-${randomUUID()}`,
+      }),
+    );
+    await h.approveRefundHandler.execute(
+      new ApproveRefundCommand({
+        actorUserId: 'mgr-1',
+        organizationId: s.orgId,
+        refundId: rfd.id,
+      }),
+    );
+
+    for (let round = 1; round <= 8; round += 1) {
+      await prisma.refund.update({
+        where: { id: rfd.id },
+        data: { nextReconcileAt: new Date(Date.now() - 10_000) },
+      });
+      await h.reconService.runReconciliationBatch();
+    }
+
+    const dbRefund = await prisma.refund.findUniqueOrThrow({
+      where: { id: rfd.id },
+    });
+    expect(dbRefund.status).toBe(REFUND_STATUS.MANUAL_ACTION_REQUIRED);
+    expect(dbRefund.reconcileAttempts).toBe(8);
+    expect(dbRefund.nextReconcileAt).toBeNull();
+
+    const dueRefundsAfterEsc =
+      await refundRepo.findUnknownRefundIdsDueForReconciliation(
+        new Date(Date.now() + 86_400_000),
+        50,
+      );
+    expect(dueRefundsAfterEsc).not.toContain(rfd.id);
+
+    const finalizedRefund = await h.refundExecService.persistRefundOutcome({
+      refundId: rfd.id,
+      result: {
+        outcome: 'SUCCEEDED',
+        providerRefundReference: 'p9-rfd-late-win',
+        completedAt: new Date(),
+      },
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      actorUserId: null,
+    });
+    expect(finalizedRefund.status).toBe(REFUND_STATUS.SUCCEEDED);
+  }, 20_000);
+
+  it('Phase 10 (PAY-HIGH-06): serializes UpdateMerchantAccount vs InitiatePayment race under FOR UPDATE and preserves historical v1 credentials across v1 -> v2 rotation', async () => {
+    const s = await seedOrgAndOrder({ amountInToman: 210_000n });
+    const orgToken = s.orgId
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const v1Ref = s.acc1.credentialSecretRef.value;
+    const altRef = `ALT_RACE_${s.orgId.slice(0, 8).toUpperCase()}`;
+
+    const envKeys = [
+      `PAYMENT_CREDENTIAL_ORG_${orgToken}__${v1Ref}__V1`,
+      `PAYMENT_CREDENTIAL_ORG_${orgToken}__${v1Ref}__V2`,
+      `PAYMENT_CREDENTIAL_ORG_${orgToken}__${altRef}__V1`,
+    ];
+    const prevEnv = new Map(envKeys.map((k) => [k, process.env[k]]));
+
+    process.env[envKeys[0]!] = JSON.stringify({
+      merchantKey: 'mk-p10-v1',
+      callbackSigningSecret: 'cb-p10-v1',
+    });
+    process.env[envKeys[1]!] = JSON.stringify({
+      merchantKey: 'mk-p10-v2',
+      callbackSigningSecret: 'cb-p10-v2',
+    });
+    process.env[envKeys[2]!] = JSON.stringify({
+      merchantKey: 'mk-p10-alt',
+      callbackSigningSecret: 'cb-p10-alt',
+    });
+
+    try {
+      const realResolver = new EnvPaymentSecretResolver(undefined, {
+        requireExplicitTenantBinding: true,
+      });
+      const h = buildPaymentServices(realResolver);
+      const initSpy = vi.spyOn(fakeGateway, 'initiatePayment');
+      const refundSpy = vi.spyOn(fakeGateway, 'refundPayment');
+
+      // 1. Concurrent race: InitiatePayment (FOR UPDATE merchant_accounts) vs UpdateMerchantAccount (changing credentialSecretRef).
+      const [updateRace, initRace] = await Promise.allSettled([
+        h.updateAccountHandler.execute(
+          new UpdateMerchantAccountCommand({
+            actorUserId: 'admin-1',
+            organizationId: s.orgId,
+            merchantAccountId: s.acc1.id,
+            credentialSecretRef: altRef,
+          }),
+        ),
+        h.initiateHandler.execute(
+          new InitiatePaymentCommand({
+            customerId: s.customerId,
+            orderId: s.orderId,
+            idempotencyKey: `p10-race-${randomUUID()}`,
+            selectedMerchantAccountId: s.acc1.id,
+            allowAutomaticFallback: false,
+          }),
+        ),
+      ]);
+
+      // Update succeeds ONLY if it ran before Initiate pinned v1Ref; if Initiate won first,
+      // Update waits on FOR UPDATE, observes the committed attempt, and fails closed with LockedError!
+      expect(initRace.status).toBe('fulfilled');
+      if (initRace.status === 'fulfilled') {
+        const persistedRaceAttempt =
+          await prisma.paymentAttempt.findFirstOrThrow({
+            where: { paymentId: initRace.value.id },
+          });
+        if (updateRace.status === 'fulfilled') {
+          expect(persistedRaceAttempt.credentialSecretRef).toBe(altRef);
+          expect(initSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+              credentials: expect.objectContaining({
+                merchantKey: 'mk-p10-alt',
+                credentialVersion: 1,
+              }),
+            }),
+          );
+        } else {
+          expect(updateRace.reason).toBeInstanceOf(
+            MerchantAccountCredentialRefLockedError,
+          );
+          expect(persistedRaceAttempt.credentialSecretRef).toBe(v1Ref);
+          expect(persistedRaceAttempt.credentialVersion).toBe(1);
+        }
+      }
+
+      const createExtraOrder = async (amountInToman: bigint) => {
+        const extraOrderId = randomUUID();
+        const now = clock.now();
+        infrastructure.cleanup.add(async () => {
+          await prisma.order.deleteMany({ where: { id: extraOrderId } });
+        });
+        await prisma.order.create({
+          data: {
+            id: extraOrderId,
+            orderNumber: OrderNumber.generate().value,
+            organizationId: s.orgId,
+            branchId: s.branchId,
+            branchNameFa: 'شعبه چرخش کلید',
+            customerId: s.customerId,
+            placedByUserId: s.customerId,
+            pricingQuoteId: `quote-${extraOrderId}`,
+            isPolicyConfigured: false,
+            status: 'PENDING',
+            paymentStatus: 'UNPAID',
+            fulfillmentType: 'PICKUP',
+            currency: 'TOMAN',
+            itemsSubtotalInToman: amountInToman,
+            lineDiscountsTotalInToman: 0n,
+            orderDiscountsTotalInToman: 0n,
+            discountsTotalInToman: 0n,
+            discountedItemsSubtotalInToman: amountInToman,
+            chargesTotalInToman: 0n,
+            taxRateBps: 0,
+            taxCalculationBasis: 'ITEMS_SUBTOTAL',
+            roundingMode: 'HALF_UP',
+            taxableAmountInToman: amountInToman,
+            taxAmountInToman: 0n,
+            finalTotalInToman: amountInToman,
+            itemsCount: 1,
+            totalQuantity: 1,
+            placedAt: now,
+            createdAt: now,
+            updatedAt: now,
+            items: {
+              create: {
+                id: randomUUID(),
+                lineOrder: 0,
+                branchMenuItemId: randomUUID(),
+                menuItemId: randomUUID(),
+                nameFa: 'غذا',
+                quantity: 1,
+                basePriceInToman: amountInToman,
+                effectiveUnitPriceInToman: amountInToman,
+                priceSource: 'BASE_PRICE',
+                lineTotalInToman: amountInToman,
+                lineDiscountTotalInToman: 0n,
+                orderDiscountAllocatedInToman: 0n,
+                totalDiscountInToman: 0n,
+                discountedLineTotalInToman: amountInToman,
+              },
+            },
+            statusHistory: {
+              create: {
+                sequence: 0,
+                fromStatus: null,
+                toStatus: 'PENDING',
+                changedByActorType: 'CUSTOMER',
+                changedByUserId: s.customerId,
+                occurredAt: now,
+              },
+            },
+          },
+        });
+        return extraOrderId;
+      };
+
+      // 2. Seed a clean order using acc2 (rotatable ref -> v1 -> v2) to verify end-to-end versioned settlement + refund!
+      const v1Order = await createExtraOrder(320_000n);
+      const rotRef = `ROT_PG_${s.orgId.slice(0, 8).toUpperCase()}`;
+      const rotV1Env = `PAYMENT_CREDENTIAL_ORG_${orgToken}__${rotRef}__V1`;
+      const rotV2Env = `PAYMENT_CREDENTIAL_ORG_${orgToken}__${rotRef}__V2`;
+      process.env[rotV1Env] = JSON.stringify({
+        merchantKey: 'mk-hist-v1',
+        callbackSigningSecret: 'cb-hist-v1',
+      });
+      process.env[rotV2Env] = JSON.stringify({
+        merchantKey: 'mk-hist-v2',
+        callbackSigningSecret: 'cb-hist-v2',
+      });
+      try {
+        await h.updateAccountHandler.execute(
+          new UpdateMerchantAccountCommand({
+            actorUserId: 'admin-1',
+            organizationId: s.orgId,
+            merchantAccountId: s.acc2.id,
+            credentialSecretRef: rotRef,
+          }),
+        );
+
+        const payment1 = await h.initiateHandler.execute(
+          new InitiatePaymentCommand({
+            customerId: s.customerId,
+            orderId: v1Order,
+            idempotencyKey: `p10-v1-${randomUUID()}`,
+            selectedMerchantAccountId: s.acc2.id,
+            allowAutomaticFallback: false,
+          }),
+        );
+        const att1 = payment1.attempts[0]!;
+        expect(att1.credentialVersion).toBe(1);
+
+        // Rotate acc2 from v1 -> v2 BEFORE Payment 1 settles or refunds!
+        const rotated = await h.updateAccountHandler.execute(
+          new UpdateMerchantAccountCommand({
+            actorUserId: 'admin-1',
+            organizationId: s.orgId,
+            merchantAccountId: s.acc2.id,
+            rotateCredentialVersion: true,
+          }),
+        );
+        expect(rotated.activeCredentialVersion).toBe(2);
+
+        const txId1 = att1.providerTransactionId!;
+        const eventId1 = `evt-p10-${randomUUID()}`;
+        const v2SignedForV1Attempt = createHmac('sha256', 'cb-hist-v2')
+          .update(`${att1.id}:${txId1}:${eventId1}`)
+          .digest('hex');
+
+        // Webhook signed with NEW v2 secret must be rejected for Payment 1's pinned v1 attempt!
+        await expect(
+          h.callbackHandler.execute(
+            new ProcessPaymentCallbackCommand({
+              provider: 'FAKE',
+              headers: { 'x-fake-signature': v2SignedForV1Attempt },
+              query: {},
+              body: { attemptId: att1.id, txId: txId1, eventId: eventId1 },
+            }),
+          ),
+        ).rejects.toThrow(PaymentCallbackInvalidError);
+
+        // Webhook signed with HISTORICAL v1 secret succeeds and settles Payment 1!
+        const v1SignedForV1Attempt = createHmac('sha256', 'cb-hist-v1')
+          .update(`${att1.id}:${txId1}:${eventId1}`)
+          .digest('hex');
+        const settled1 = await h.callbackHandler.execute(
+          new ProcessPaymentCallbackCommand({
+            provider: 'FAKE',
+            headers: { 'x-fake-signature': v1SignedForV1Attempt },
+            query: {},
+            body: { attemptId: att1.id, txId: txId1, eventId: eventId1 },
+          }),
+        );
+        expect(settled1.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+
+        // Request & approve Refund for Payment 1 -> pins credentialVersion=1 and executes using mk-hist-v1!
+        const rfd1 = await h.requestRefundHandler.execute(
+          new RequestRefundCommand({
+            actorUserId: 'staff-1',
+            organizationId: s.orgId,
+            paymentId: payment1.id,
+            amountInToman: 120_000,
+            idempotencyKey: `p10-rfd-${randomUUID()}`,
+          }),
+        );
+        expect(rfd1.credentialVersion).toBe(1);
+        const approvedRfd1 = await h.approveRefundHandler.execute(
+          new ApproveRefundCommand({
+            actorUserId: 'mgr-1',
+            organizationId: s.orgId,
+            refundId: rfd1.id,
+          }),
+        );
+        expect(approvedRfd1.status).toBe(REFUND_STATUS.SUCCEEDED);
+        expect(refundSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            refundId: rfd1.id,
+            credentials: expect.objectContaining({
+              merchantKey: 'mk-hist-v1',
+              credentialVersion: 1,
+            }),
+          }),
+        );
+
+        // Payment 2 initiated on acc2 AFTER rotation uses v2 (mk-hist-v2)!
+        const v2Order = await createExtraOrder(190_000n);
+        const payment2 = await h.initiateHandler.execute(
+          new InitiatePaymentCommand({
+            customerId: s.customerId,
+            orderId: v2Order,
+            idempotencyKey: `p10-v2-${randomUUID()}`,
+            selectedMerchantAccountId: s.acc2.id,
+            allowAutomaticFallback: false,
+          }),
+        );
+        expect(payment2.attempts[0]!.credentialVersion).toBe(2);
+        expect(initSpy).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            paymentId: payment2.id,
+            credentials: expect.objectContaining({
+              merchantKey: 'mk-hist-v2',
+              credentialVersion: 2,
+            }),
+          }),
+        );
+      } finally {
+        delete process.env[rotV1Env];
+        delete process.env[rotV2Env];
+      }
+    } finally {
+      for (const key of envKeys) {
+        const prev = prevEnv.get(key);
+        if (prev === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = prev;
+        }
+      }
+    }
+  }, 20_000);
+
+  it('Phase 11 (PAY-MEDIUM-03): atomic GatewayAccountHealth.recordOutcome prevents lost increments across concurrent workers', async () => {
+    const s = await seedOrgAndOrder({ amountInToman: 150_000n });
+    const t0 = new Date('2026-12-31T18:00:00.000Z');
+
+    // 12 concurrent initial failure updates on a brand-new row: zero PK errors, zero lost failure counts.
+    await Promise.all(
+      Array.from({ length: 12 }, (_, idx) =>
+        healthRepo.recordOutcome({
+          merchantAccountId: s.acc1.id,
+          outcome: 'DEFINITIVE_FAILURE',
+          failureCode: `NET_ERR_${idx}`,
+          degradedThreshold: 3,
+          unhealthyThreshold: 10,
+          circuitOpenDurationSeconds: 60,
+          now: new Date(t0.getTime() + idx * 100),
+        }),
+      ),
+    );
+
+    const afterFailures = await healthRepo.findByMerchantAccountIds([
+      s.acc1.id,
+    ]);
+    const hFail = afterFailures.get(s.acc1.id)!;
+    expect(hFail).toBeDefined();
+    expect(hFail.consecutiveFailures).toBe(12);
+    expect(hFail.consecutiveSuccesses).toBe(0);
+    expect(hFail.status).toBe(GATEWAY_HEALTH_STATUS.UNHEALTHY);
+    expect(hFail.circuitOpenUntil).not.toBeNull();
+
+    // 8 concurrent success updates reset failures to 0 and retain all 8 success increments.
+    await Promise.all(
+      Array.from({ length: 8 }, (_, idx) =>
+        healthRepo.recordOutcome({
+          merchantAccountId: s.acc1.id,
+          outcome: 'SUCCESS',
+          degradedThreshold: 3,
+          unhealthyThreshold: 10,
+          circuitOpenDurationSeconds: 60,
+          now: new Date(t0.getTime() + 5_000 + idx * 100),
+        }),
+      ),
+    );
+
+    const afterSuccesses = await healthRepo.findByMerchantAccountIds([
+      s.acc1.id,
+    ]);
+    const hOk = afterSuccesses.get(s.acc1.id)!;
+    expect(hOk.consecutiveFailures).toBe(0);
+    expect(hOk.consecutiveSuccesses).toBe(8);
+    expect(hOk.status).toBe(GATEWAY_HEALTH_STATUS.HEALTHY);
+    expect(hOk.circuitOpenUntil).toBeNull();
+
+    // Deterministic threshold transitions: 2 failures -> HEALTHY, 3rd -> DEGRADED, 5th -> UNHEALTHY.
+    await healthRepo.recordOutcome({
+      merchantAccountId: s.acc2.id,
+      outcome: 'AMBIGUOUS_FAILURE',
+      degradedThreshold: 3,
+      unhealthyThreshold: 5,
+      circuitOpenDurationSeconds: 60,
+      now: t0,
+    });
+    await healthRepo.recordOutcome({
+      merchantAccountId: s.acc2.id,
+      outcome: 'AMBIGUOUS_FAILURE',
+      degradedThreshold: 3,
+      unhealthyThreshold: 5,
+      circuitOpenDurationSeconds: 60,
+      now: t0,
+    });
+    const hAcc2Step2 = (await healthRepo.findByMerchantAccountIds([s.acc2.id])).get(
+      s.acc2.id,
+    )!;
+    expect(hAcc2Step2.consecutiveFailures).toBe(2);
+    expect(hAcc2Step2.status).toBe(GATEWAY_HEALTH_STATUS.HEALTHY);
+
+    await healthRepo.recordOutcome({
+      merchantAccountId: s.acc2.id,
+      outcome: 'DEFINITIVE_FAILURE',
+      degradedThreshold: 3,
+      unhealthyThreshold: 5,
+      circuitOpenDurationSeconds: 60,
+      now: t0,
+    });
+    const hAcc2Step3 = (await healthRepo.findByMerchantAccountIds([s.acc2.id])).get(
+      s.acc2.id,
+    )!;
+    expect(hAcc2Step3.consecutiveFailures).toBe(3);
+    expect(hAcc2Step3.status).toBe(GATEWAY_HEALTH_STATUS.DEGRADED);
+
+    await Promise.all([
+      healthRepo.recordOutcome({
+        merchantAccountId: s.acc2.id,
+        outcome: 'DEFINITIVE_FAILURE',
+        degradedThreshold: 3,
+        unhealthyThreshold: 5,
+        circuitOpenDurationSeconds: 60,
+        now: t0,
+      }),
+      healthRepo.recordOutcome({
+        merchantAccountId: s.acc2.id,
+        outcome: 'DEFINITIVE_FAILURE',
+        degradedThreshold: 3,
+        unhealthyThreshold: 5,
+        circuitOpenDurationSeconds: 60,
+        now: t0,
+      }),
+    ]);
+    const hAcc2Step5 = (await healthRepo.findByMerchantAccountIds([s.acc2.id])).get(
+      s.acc2.id,
+    )!;
+    expect(hAcc2Step5.consecutiveFailures).toBe(5);
+    expect(hAcc2Step5.status).toBe(GATEWAY_HEALTH_STATUS.UNHEALTHY);
+    expect(hAcc2Step5.circuitOpenUntil).not.toBeNull();
+  }, 20_000);
 });

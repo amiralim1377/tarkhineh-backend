@@ -61,6 +61,18 @@ export class CancelPaymentRequestDto {
   reason?: string;
 }
 
+export class TargetPaymentAttemptRequestDto {
+  @ApiPropertyOptional({
+    description:
+      'Optional specific PaymentAttempt ID to target instead of the active/latest attempt.',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  attemptId?: string;
+}
+
 export class CreateMerchantAccountRequestDto {
   @ApiProperty({ example: 'FAKE' })
   @IsString()
@@ -123,6 +135,14 @@ export class UpdateMerchantAccountRequestDto {
   @IsString()
   @Matches(/^[A-Z][A-Z0-9_]{2,63}$/)
   credentialSecretRef?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Increments activeCredentialVersion so new attempts use newly provisioned versioned credentials while historical attempts retain their pinned version.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  rotateCredentialVersion?: boolean;
 
   @ApiPropertyOptional({ enum: BRANCH_ELIGIBILITY_MODE })
   @IsOptional()

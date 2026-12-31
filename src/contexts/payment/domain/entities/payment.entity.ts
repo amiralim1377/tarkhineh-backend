@@ -261,7 +261,11 @@ export class Payment extends Entity<UniqueId> {
       throw new PaymentAttemptBlockedError(this.id, blockingAttempt.status);
     }
 
+    const isOverduePending =
+      this._status === PAYMENT_STATUS.PENDING && this._deadline.isExpired(now);
+
     if (
+      !isOverduePending &&
       this._status !== PAYMENT_STATUS.FAILED &&
       this._status !== PAYMENT_STATUS.CANCELLED &&
       this._status !== PAYMENT_STATUS.EXPIRED
@@ -273,7 +277,47 @@ export class Payment extends Entity<UniqueId> {
       );
     }
 
+    if (
+      this._status === PAYMENT_STATUS.CANCELLED &&
+      input.actorType === PAYMENT_ACTOR_TYPE.CUSTOMER
+    ) {
+      const latestCancellation = [...this._statusHistory]
+        .reverse()
+        .find((entry) => entry.toStatus === PAYMENT_STATUS.CANCELLED);
+      if (
+        latestCancellation &&
+        latestCancellation.changedByActorType !== PAYMENT_ACTOR_TYPE.CUSTOMER
+      ) {
+        throw new PaymentStateTransitionNotAllowedError(
+          this._status,
+          PAYMENT_STATUS.PENDING,
+          `Payment "${this.id}" was cancelled by "${latestCancellation.changedByActorType}" and cannot be reopened by customer.`,
+        );
+      }
+    }
+
     const nextDeadline = PaymentDeadline.create(input.expiresAt, now);
+    if (isOverduePending) {
+      this.transitionStatus(
+        PAYMENT_STATUS.EXPIRED,
+        PAYMENT_ACTOR_TYPE.SYSTEM,
+        null,
+        'DEADLINE_ELAPSED',
+        now,
+      );
+      this._domainEvents.push({
+        eventType: 'payment.expired',
+        schemaVersion: 1,
+        occurredAt: now,
+        organizationId: this._organizationId,
+        branchId: this._branchId,
+        orderId: this._orderId,
+        paymentId: this.id,
+        aggregateType: 'Payment',
+        aggregateId: this.id,
+      });
+    }
+
     const fromStatus = this._status;
     const reason =
       normalizeOptionalPaymentText(input.reason, 'reason', 500) ??
@@ -309,6 +353,8 @@ export class Payment extends Entity<UniqueId> {
     readonly initiationId?: string | null;
     readonly merchantAccountId: string;
     readonly provider: GatewayProviderCode;
+    readonly credentialSecretRef?: string | null;
+    readonly credentialVersion?: number;
     readonly routingDecisionMode: RoutingDecisionMode;
     readonly callbackTokenHash: string;
     readonly now: Date;
@@ -342,6 +388,8 @@ export class Payment extends Entity<UniqueId> {
       initiationId: input.initiationId ?? null,
       merchantAccountId: input.merchantAccountId,
       provider: input.provider,
+      credentialSecretRef: input.credentialSecretRef ?? null,
+      credentialVersion: input.credentialVersion ?? 1,
       attemptNumber,
       amount: this._payableAmount,
       routingDecisionMode: input.routingDecisionMode,
@@ -481,23 +529,43 @@ export class Payment extends Entity<UniqueId> {
       };
     }
 
-    const lateSettlement =
+    const isClosedPaymentStatus =
       this._status === PAYMENT_STATUS.EXPIRED ||
       this._status === PAYMENT_STATUS.CANCELLED ||
       this._status === PAYMENT_STATUS.FAILED;
+    const isSettleableUnsettledStatus =
+      isClosedPaymentStatus ||
+      this._status === PAYMENT_STATUS.PENDING ||
+      this._status === PAYMENT_STATUS.PROCESSING ||
+      this._status === PAYMENT_STATUS.REQUIRES_RECONCILIATION;
 
-    if (
-      !lateSettlement &&
-      this._status !== PAYMENT_STATUS.PROCESSING &&
-      this._status !== PAYMENT_STATUS.REQUIRES_RECONCILIATION
-    ) {
+    if (!isSettleableUnsettledStatus) {
       throw new PaymentStateTransitionNotAllowedError(
         this._status,
         PAYMENT_STATUS.SUCCEEDED,
       );
     }
 
+    const lateSettlement =
+      isClosedPaymentStatus ||
+      attempt.status === PAYMENT_ATTEMPT_STATUS.EXPIRED ||
+      attempt.status === PAYMENT_ATTEMPT_STATUS.FAILED ||
+      attempt.status === PAYMENT_ATTEMPT_STATUS.CANCELLED ||
+      this._deadline.isExpired(verifiedAt);
+
     attempt.markSucceeded(input.evidence, lateSettlement);
+
+    // Only cancel a sibling attempt that was never transmitted externally;
+    // any in-flight/unknown sibling retains its state so concurrent capture -> EXCESS_SETTLED.
+    for (const sibling of this._attempts) {
+      if (
+        sibling.id !== attempt.id &&
+        sibling.status === PAYMENT_ATTEMPT_STATUS.CREATED
+      ) {
+        sibling.cancel('SUPERSEDED_BY_VERIFIED_SETTLEMENT', verifiedAt);
+      }
+    }
+
     this._succeededAt = verifiedAt;
     this._succeededAttemptId = attempt.id;
     this._lateSettlement = lateSettlement;
@@ -566,6 +634,12 @@ export class Payment extends Entity<UniqueId> {
       failureCode: attempt.failureCode,
     });
 
+    if (this.isSettled()) {
+      // A prior winning Attempt already settled this Payment; losing siblings must not downgrade it.
+      this._updatedAt = now;
+      return;
+    }
+
     if (this._deadline.isExpired(now)) {
       this.transitionStatus(
         PAYMENT_STATUS.EXPIRED,
@@ -607,6 +681,17 @@ export class Payment extends Entity<UniqueId> {
   }): void {
     const attempt = this.requireAttempt(input.attemptId);
     const now = assertValidPaymentTimestamp(input.now, 'now');
+
+    if (attempt.isManualReviewRequired()) {
+      attempt.escalateToManualReview({
+        reasonCode: input.reasonCode,
+        reasonMessage: input.reasonMessage,
+        now,
+      });
+      this._updatedAt = now;
+      return;
+    }
+
     const wasAlreadyUnknown = attempt.isUnknown();
 
     if (wasAlreadyUnknown) {
@@ -626,6 +711,12 @@ export class Payment extends Entity<UniqueId> {
       nextReconcileAt: input.nextReconcileAt,
       now,
     });
+
+    if (this.isSettled()) {
+      // Keep settled Payment status intact while the sibling Attempt stays UNKNOWN for excess-capture inquiry.
+      this._updatedAt = now;
+      return;
+    }
 
     this.transitionStatus(
       PAYMENT_STATUS.REQUIRES_RECONCILIATION,
@@ -652,6 +743,79 @@ export class Payment extends Entity<UniqueId> {
     });
   }
 
+  /**
+   * Explicitly escalates an exhausted UNKNOWN attempt to MANUAL_REVIEW_REQUIRED
+   * while preserving audit history and without falsely treating unresolved state as FAILED.
+   */
+  escalateAttemptToManualReview(input: {
+    readonly attemptId: string;
+    readonly reasonCode?: string | null;
+    readonly reasonMessage?: string | null;
+    readonly actorType: PaymentActorType;
+    readonly actorUserId?: string | null;
+    readonly now: Date;
+  }): void {
+    const attempt = this.requireAttempt(input.attemptId);
+    const now = assertValidPaymentTimestamp(input.now, 'now');
+    const wasManualReview = attempt.isManualReviewRequired();
+
+    attempt.escalateToManualReview({
+      reasonCode: input.reasonCode,
+      reasonMessage: input.reasonMessage,
+      now,
+    });
+
+    if (wasManualReview) {
+      this._updatedAt = now;
+      return;
+    }
+
+    if (this.isSettled()) {
+      this._updatedAt = now;
+    } else if (this._status !== PAYMENT_STATUS.REQUIRES_RECONCILIATION) {
+      this.transitionStatus(
+        PAYMENT_STATUS.REQUIRES_RECONCILIATION,
+        input.actorType,
+        input.actorUserId ?? null,
+        `MANUAL_REVIEW_ESCALATED:${attempt.escalationReason ?? 'MAX_RETRIES'}`,
+        now,
+      );
+    } else {
+      this._updatedAt = now;
+      this._statusHistory.push(
+        PaymentStatusHistoryEntry.create({
+          fromStatus: this._status,
+          toStatus: this._status,
+          changedByActorType: input.actorType,
+          changedByUserId: input.actorUserId ?? null,
+          reason:
+            `MANUAL_REVIEW_ESCALATED:${attempt.escalationReason ?? 'MAX_RETRIES'}`.slice(
+              0,
+              500,
+            ),
+          occurredAt: now,
+        }),
+      );
+    }
+
+    this._domainEvents.push({
+      eventType: 'payment.attempt_manual_review_required',
+      schemaVersion: 1,
+      occurredAt: now,
+      organizationId: this._organizationId,
+      branchId: this._branchId,
+      orderId: this._orderId,
+      paymentId: this.id,
+      aggregateType: 'Payment',
+      aggregateId: this.id,
+      attemptId: attempt.id,
+      provider: attempt.provider.value,
+      merchantAccountId: attempt.merchantAccountId,
+      reconcileAttempts: attempt.reconcileAttempts,
+      escalationReason: attempt.escalationReason,
+    });
+  }
+
   recordAttemptExpiredAfterInquiry(input: {
     readonly attemptId: string;
     readonly now: Date;
@@ -666,6 +830,12 @@ export class Payment extends Entity<UniqueId> {
     }
 
     attempt.expire(now);
+
+    if (this.isSettled()) {
+      this._updatedAt = now;
+      return;
+    }
+
     this.transitionStatus(
       PAYMENT_STATUS.EXPIRED,
       PAYMENT_ACTOR_TYPE.SYSTEM,

@@ -20,6 +20,7 @@ enum PaymentAttemptStatus {
   AWAITING_CUSTOMER
   VERIFY_PENDING
   UNKNOWN
+  MANUAL_REVIEW_REQUIRED
   SUCCEEDED
   EXCESS_SETTLED
   FAILED
@@ -141,8 +142,9 @@ model MerchantAccount {
   provider              String
   displayName           String
   environment           MerchantAccountEnvironment
-  credentialSecretRef   String
-  branchEligibilityMode BranchEligibilityMode      @default(ALL_BRANCHES)
+  credentialSecretRef     String
+  activeCredentialVersion Int                        @default(1)
+  branchEligibilityMode   BranchEligibilityMode      @default(ALL_BRANCHES)
   allowedBranchIds      String[]                   @default([])
   status                MerchantAccountStatus      @default(ACTIVE)
   version               Int                        @default(1)
@@ -154,6 +156,7 @@ model MerchantAccount {
   refunds        Refund[]
   health         GatewayAccountHealth?
 
+  @@unique([credentialSecretRef], map: "merchant_accounts_credential_secret_ref_key")
   @@unique([organizationId, provider, environment, credentialSecretRef], map: "merchant_accounts_org_provider_env_ref_key")
   @@index([organizationId, status, environment])
   @@index([provider, environment])
@@ -286,6 +289,8 @@ model PaymentAttempt {
   initiationId          String?
   merchantAccountId     String
   provider              String
+  credentialSecretRef   String?
+  credentialVersion     Int                  @default(1)
   attemptNumber         Int
   status                PaymentAttemptStatus @default(CREATED)
   currency              PaymentCurrency      @default(TOMAN)
@@ -300,15 +305,17 @@ model PaymentAttempt {
   initiatedAt           DateTime?
   verifiedAt            DateTime?
   completedAt           DateTime?
-  lastUnknownAt         DateTime?
-  nextReconcileAt       DateTime?
-  reconcileAttempts     Int                  @default(0)
-  failureCode           String?
-  failureMessage        String?
-  lateSettlement        Boolean              @default(false)
-  version               Int                  @default(1)
-  createdAt             DateTime             @default(now())
-  updatedAt             DateTime             @updatedAt
+  lastUnknownAt          DateTime?
+  nextReconcileAt        DateTime?
+  reconcileAttempts      Int                  @default(0)
+  manualReviewRequiredAt DateTime?
+  escalationReason       String?
+  failureCode            String?
+  failureMessage         String?
+  lateSettlement         Boolean              @default(false)
+  version                Int                  @default(1)
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
 
   payment            Payment                     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   initiation         PaymentInitiationOperation? @relation(fields: [initiationId], references: [id], onDelete: Restrict)
@@ -317,11 +324,12 @@ model PaymentAttempt {
   settlementRecovery PaymentSettlementRecovery?
 
   @@unique([paymentId, attemptNumber])
-  @@unique([paymentId], map: "payment_attempts_active_payment_key", where: raw("\"status\" IN ('CREATED', 'INITIATION_PENDING', 'AWAITING_CUSTOMER', 'VERIFY_PENDING', 'UNKNOWN')"))
+  @@unique([paymentId], map: "payment_attempts_active_payment_key", where: raw("\"status\" IN ('CREATED', 'INITIATION_PENDING', 'AWAITING_CUSTOMER', 'VERIFY_PENDING', 'UNKNOWN', 'MANUAL_REVIEW_REQUIRED')"))
   @@unique([paymentId], map: "payment_attempts_succeeded_payment_key", where: raw("\"status\" = 'SUCCEEDED'"))
   @@unique([provider, merchantAccountId, providerTransactionId], map: "payment_attempts_provider_tx_key", where: raw("\"providerTransactionId\" IS NOT NULL"))
   @@index([initiationId, attemptNumber])
   @@index([status, nextReconcileAt])
+  @@index([status, manualReviewRequiredAt])
   @@index([status, updatedAt])
   @@index([merchantAccountId, createdAt(sort: Desc)])
   @@map("payment_attempts")
@@ -354,6 +362,8 @@ model Refund {
   paymentAttemptId        String
   provider                String
   merchantAccountId       String
+  credentialSecretRef     String?
+  credentialVersion       Int              @default(1)
   providerTransactionId   String
   providerRefundReference String?
   sourceType              RefundSourceType

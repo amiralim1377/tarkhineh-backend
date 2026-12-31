@@ -695,6 +695,554 @@ describe('Refund Aggregate Invariants', () => {
     expect(payment.refundedAmount.amountInToman).toBe(0);
   });
 
+  it('recovers late verified settlement after prior attempt failure in PENDING, pending Attempt 2, active Attempt 2, double settlement, and duplicate replay', () => {
+    const buildFailedAttemptOne = () => {
+      const payment = createTestPayment();
+      const att1 = payment.startAttempt({
+        attemptId: new UniqueId('att-p3-1'),
+        merchantAccountId: 'acct-1',
+        provider: GatewayProviderCode.FAKE,
+        routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC,
+        callbackTokenHash: 'hash-p3-1',
+        now: NOW,
+      });
+      payment.markAttemptInitiationPending(att1.id, NOW);
+      payment.markAttemptAwaitingCustomer({
+        attemptId: att1.id,
+        providerTransactionId: 'tx-p3-1',
+        redirectUrl: 'https://fake.local/p3-1',
+        now: NOW,
+      });
+      payment.recordAttemptFailed({
+        attemptId: att1.id,
+        failureCode: 'GATEWAY_TIMEOUT',
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+        now: new Date(NOW.getTime() + 10_000),
+      });
+      expect(payment.status).toBe(PAYMENT_STATUS.PENDING);
+      expect(att1.status).toBe(PAYMENT_ATTEMPT_STATUS.FAILED);
+      return { payment, att1 };
+    };
+
+    const makeEvidence = (
+      merchantAccountId: string,
+      txId: string,
+      verifiedAt = new Date(NOW.getTime() + 20_000),
+    ) => ({
+      provider: GatewayProviderCode.FAKE,
+      merchantAccountId,
+      amount: PaymentMoney.fromPositiveToman(250_000),
+      transactionRef: ProviderTransactionRef.create({
+        providerTransactionId: txId,
+      }),
+      verifiedAt,
+    });
+
+    // 1. Attempt 1 fails, Attempt 2 has not started (Payment is PENDING), Attempt 1 later verifies SUCCEEDED.
+    {
+      const { payment, att1 } = buildFailedAttemptOne();
+      const outcome = payment.recordAttemptSucceeded({
+        attemptId: att1.id,
+        evidence: makeEvidence('acct-1', 'tx-p3-1'),
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      });
+      expect(outcome).toEqual({
+        becameSettled: true,
+        excessSettled: false,
+        lateSettlement: true,
+      });
+      expect(payment.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+      expect(payment.succeededAttemptId).toBe(att1.id);
+      expect(payment.lateSettlement).toBe(true);
+      expect(att1.status).toBe(PAYMENT_ATTEMPT_STATUS.SUCCEEDED);
+      expect(att1.lateSettlement).toBe(true);
+    }
+
+    // 2a. Attempt 1 fails, Attempt 2 is CREATED (unsent pending), Attempt 1 later verifies SUCCEEDED.
+    {
+      const { payment, att1 } = buildFailedAttemptOne();
+      const att2 = payment.startAttempt({
+        attemptId: new UniqueId('att-p3-2-created'),
+        merchantAccountId: 'acct-2',
+        provider: GatewayProviderCode.FAKE,
+        routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC_FALLBACK,
+        callbackTokenHash: 'hash-p3-2',
+        now: new Date(NOW.getTime() + 15_000),
+      });
+      const outcome = payment.recordAttemptSucceeded({
+        attemptId: att1.id,
+        evidence: makeEvidence('acct-1', 'tx-p3-1'),
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      });
+      expect(outcome.becameSettled).toBe(true);
+      expect(outcome.lateSettlement).toBe(true);
+      expect(payment.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+      expect(payment.succeededAttemptId).toBe(att1.id);
+      expect(att1.status).toBe(PAYMENT_ATTEMPT_STATUS.SUCCEEDED);
+      expect(att2.status).toBe(PAYMENT_ATTEMPT_STATUS.CANCELLED);
+    }
+
+    // 2b. Attempt 1 fails, Attempt 2 is INITIATION_PENDING, Attempt 1 later verifies SUCCEEDED.
+    {
+      const { payment, att1 } = buildFailedAttemptOne();
+      const att2 = payment.startAttempt({
+        attemptId: new UniqueId('att-p3-2-init'),
+        merchantAccountId: 'acct-2',
+        provider: GatewayProviderCode.FAKE,
+        routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC_FALLBACK,
+        callbackTokenHash: 'hash-p3-2',
+        now: new Date(NOW.getTime() + 15_000),
+      });
+      payment.markAttemptInitiationPending(
+        att2.id,
+        new Date(NOW.getTime() + 15_000),
+      );
+      const outcome = payment.recordAttemptSucceeded({
+        attemptId: att1.id,
+        evidence: makeEvidence('acct-1', 'tx-p3-1'),
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      });
+      expect(outcome.becameSettled).toBe(true);
+      expect(payment.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+      expect(att1.status).toBe(PAYMENT_ATTEMPT_STATUS.SUCCEEDED);
+      // Must preserve INITIATION_PENDING rather than corrupting active outbound attempt.
+      expect(att2.status).toBe(PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING);
+
+      // Even if INITIATION_PENDING Attempt 2 later verifies after deadline -> EXCESS_SETTLED!
+      const delayedExcess = payment.recordAttemptSucceeded({
+        attemptId: att2.id,
+        evidence: makeEvidence('acct-2', 'tx-p3-2', AFTER_EXPIRY),
+        actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+      });
+      expect(delayedExcess.excessSettled).toBe(true);
+      expect(delayedExcess.lateSettlement).toBe(true);
+      expect(att2.status).toBe(PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED);
+    }
+
+    // 3. Attempt 1 fails, Attempt 2 is AWAITING_CUSTOMER (processing), Attempt 1 later verifies SUCCEEDED,
+    // and losing Attempt 2 transitions (FAILED / UNKNOWN / EXPIRED) never downgrade settled Payment!
+    {
+      const { payment, att1 } = buildFailedAttemptOne();
+      const att2 = payment.startAttempt({
+        attemptId: new UniqueId('att-p3-2-proc'),
+        merchantAccountId: 'acct-2',
+        provider: GatewayProviderCode.FAKE,
+        routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC_FALLBACK,
+        callbackTokenHash: 'hash-p3-2',
+        now: new Date(NOW.getTime() + 15_000),
+      });
+      payment.markAttemptInitiationPending(
+        att2.id,
+        new Date(NOW.getTime() + 15_000),
+      );
+      payment.markAttemptAwaitingCustomer({
+        attemptId: att2.id,
+        providerTransactionId: 'tx-p3-2',
+        redirectUrl: 'https://fake.local/p3-2',
+        now: new Date(NOW.getTime() + 16_000),
+      });
+
+      const win1 = payment.recordAttemptSucceeded({
+        attemptId: att1.id,
+        evidence: makeEvidence('acct-1', 'tx-p3-1'),
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      });
+      expect(win1).toEqual({
+        becameSettled: true,
+        excessSettled: false,
+        lateSettlement: true,
+      });
+      expect(payment.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+      expect(payment.succeededAttemptId).toBe(att1.id);
+      expect(att2.status).toBe(PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER);
+
+      // Unknown escalation on Attempt 2 must NOT move SUCCEEDED Payment to REQUIRES_RECONCILIATION.
+      payment.recordAttemptUnknown({
+        attemptId: att2.id,
+        reasonCode: 'STALE_IN_FLIGHT_ATTEMPT',
+        nextReconcileAt: new Date(NOW.getTime() + 60_000),
+        actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+        now: new Date(NOW.getTime() + 30_000),
+      });
+      expect(att2.status).toBe(PAYMENT_ATTEMPT_STATUS.UNKNOWN);
+      expect(payment.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+
+      // Subsequent inquiry expiration on Attempt 2 must NOT overwrite SUCCEEDED Payment with EXPIRED.
+      payment.recordAttemptExpiredAfterInquiry({
+        attemptId: att2.id,
+        now: AFTER_EXPIRY,
+      });
+      expect(att2.status).toBe(PAYMENT_ATTEMPT_STATUS.EXPIRED);
+      expect(payment.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    }
+
+    // 3b. Sibling recordAttemptFailed on SUCCEEDED Payment keeps Payment SUCCEEDED.
+    {
+      const { payment, att1 } = buildFailedAttemptOne();
+      const att2 = payment.startAttempt({
+        attemptId: new UniqueId('att-p3-2-fail'),
+        merchantAccountId: 'acct-2',
+        provider: GatewayProviderCode.FAKE,
+        routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC_FALLBACK,
+        callbackTokenHash: 'hash-p3-2',
+        now: new Date(NOW.getTime() + 15_000),
+      });
+      payment.markAttemptInitiationPending(
+        att2.id,
+        new Date(NOW.getTime() + 15_000),
+      );
+      payment.recordAttemptSucceeded({
+        attemptId: att1.id,
+        evidence: makeEvidence('acct-1', 'tx-p3-1'),
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      });
+      payment.recordAttemptFailed({
+        attemptId: att2.id,
+        failureCode: 'DECLINED',
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+        now: AFTER_EXPIRY,
+      });
+      expect(att2.status).toBe(PAYMENT_ATTEMPT_STATUS.FAILED);
+      expect(payment.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    }
+
+    // 4 & 5. Both attempts settle + idempotent duplicate notifications on both Attempts.
+    {
+      const { payment, att1 } = buildFailedAttemptOne();
+      const att2 = payment.startAttempt({
+        attemptId: new UniqueId('att-p3-2-both'),
+        merchantAccountId: 'acct-2',
+        provider: GatewayProviderCode.FAKE,
+        routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC_FALLBACK,
+        callbackTokenHash: 'hash-p3-2',
+        now: new Date(NOW.getTime() + 15_000),
+      });
+      payment.markAttemptInitiationPending(
+        att2.id,
+        new Date(NOW.getTime() + 15_000),
+      );
+      payment.markAttemptAwaitingCustomer({
+        attemptId: att2.id,
+        providerTransactionId: 'tx-p3-2',
+        redirectUrl: 'https://fake.local/p3-2',
+        now: new Date(NOW.getTime() + 16_000),
+      });
+
+      const first = payment.recordAttemptSucceeded({
+        attemptId: att1.id,
+        evidence: makeEvidence('acct-1', 'tx-p3-1'),
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      });
+      expect(first.becameSettled).toBe(true);
+      expect(att1.status).toBe(PAYMENT_ATTEMPT_STATUS.SUCCEEDED);
+
+      const dup1 = payment.recordAttemptSucceeded({
+        attemptId: att1.id,
+        evidence: makeEvidence('acct-1', 'tx-p3-1'),
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      });
+      expect(dup1).toEqual({
+        becameSettled: false,
+        excessSettled: false,
+        lateSettlement: true,
+      });
+
+      const second = payment.recordAttemptSucceeded({
+        attemptId: att2.id,
+        evidence: makeEvidence('acct-2', 'tx-p3-2'),
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      });
+      expect(second.becameSettled).toBe(false);
+      expect(second.excessSettled).toBe(true);
+      expect(att2.status).toBe(PAYMENT_ATTEMPT_STATUS.EXCESS_SETTLED);
+
+      const dup2 = payment.recordAttemptSucceeded({
+        attemptId: att2.id,
+        evidence: makeEvidence('acct-2', 'tx-p3-2'),
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      });
+      expect(dup2.becameSettled).toBe(false);
+      expect(dup2.excessSettled).toBe(false);
+      expect(payment.succeededAttemptId).toBe(att1.id);
+      expect(payment.getExcessSettledAttempts().map((a) => a.id)).toEqual([
+        att2.id,
+      ]);
+    }
+  });
+
+  it('Phase 5 (PAY-HIGH-01): reopens overdue PENDING Payment without scheduler, protects active processing, and preserves customer vs manager cancellation distinction', () => {
+    // 1. Overdue PENDING after prior failed attempt reopens cleanly before expiration job runs.
+    const payment = createTestPayment();
+    const att1 = payment.startAttempt({
+      attemptId: new UniqueId('att-overdue-1'),
+      merchantAccountId: 'acct-1',
+      provider: GatewayProviderCode.FAKE,
+      routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC,
+      callbackTokenHash: 'hash-o1',
+      now: NOW,
+    });
+    payment.markAttemptInitiationPending(att1.id, NOW);
+    payment.recordAttemptFailed({
+      attemptId: att1.id,
+      failureCode: 'DECLINED',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      now: new Date(NOW.getTime() + 10_000),
+    });
+    expect(payment.status).toBe(PAYMENT_STATUS.PENDING);
+
+    // Non-expired PENDING cannot be reopened yet.
+    expect(() =>
+      payment.reopenForNewAttempt({
+        expiresAt: new Date(EXPIRES_AT.getTime() + 900_000),
+        actorType: PAYMENT_ACTOR_TYPE.CUSTOMER,
+        actorUserId: 'cust-1',
+        now: new Date(NOW.getTime() + 20_000),
+      }),
+    ).toThrow(PaymentStateTransitionNotAllowedError);
+
+    // Once deadline passes (still PENDING in DB because cron has not run), reopen succeeds and preserves EXPIRED -> PENDING history!
+    const refreshedExpiry = new Date(AFTER_EXPIRY.getTime() + 900_000);
+    payment.reopenForNewAttempt({
+      expiresAt: refreshedExpiry,
+      actorType: PAYMENT_ACTOR_TYPE.CUSTOMER,
+      actorUserId: 'cust-1',
+      now: AFTER_EXPIRY,
+    });
+    expect(payment.status).toBe(PAYMENT_STATUS.PENDING);
+    expect(payment.expiresAt.getTime()).toBe(refreshedExpiry.getTime());
+    const transitions = payment.statusHistory.map(
+      (h) => `${h.fromStatus ?? 'NULL'}->${h.toStatus}`,
+    );
+    expect(transitions).toContain('PENDING->EXPIRED');
+    expect(transitions).toContain('EXPIRED->PENDING');
+
+    const att2 = payment.startAttempt({
+      attemptId: new UniqueId('att-overdue-2'),
+      merchantAccountId: 'acct-1',
+      provider: GatewayProviderCode.FAKE,
+      routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC,
+      callbackTokenHash: 'hash-o2',
+      now: AFTER_EXPIRY,
+    });
+    payment.markAttemptInitiationPending(att2.id, AFTER_EXPIRY);
+    payment.markAttemptAwaitingCustomer({
+      attemptId: att2.id,
+      providerTransactionId: 'tx-o2',
+      redirectUrl: 'https://fake.local/o2',
+      now: AFTER_EXPIRY,
+    });
+
+    // Active AWAITING_CUSTOMER attempt blocks both expire() and reopenForNewAttempt() even past new deadline.
+    const wayLater = new Date(refreshedExpiry.getTime() + 60_000);
+    expect(() => payment.expire(wayLater)).toThrow(
+      PaymentStateTransitionNotAllowedError,
+    );
+    expect(() =>
+      payment.reopenForNewAttempt({
+        expiresAt: new Date(wayLater.getTime() + 900_000),
+        actorType: PAYMENT_ACTOR_TYPE.CUSTOMER,
+        actorUserId: 'cust-1',
+        now: wayLater,
+      }),
+    ).toThrow(PaymentAttemptBlockedError);
+
+    // 2. Customer cancellation MAY be reopened by customer, whereas Organization Manager cancellation CANNOT be reopened by customer.
+    const customerCancelled = createTestPayment();
+    customerCancelled.cancel({
+      actorType: PAYMENT_ACTOR_TYPE.CUSTOMER,
+      actorUserId: 'cust-1',
+      reason: 'Changed mind temporarily',
+      now: NOW,
+    });
+    customerCancelled.reopenForNewAttempt({
+      expiresAt: EXPIRES_AT,
+      actorType: PAYMENT_ACTOR_TYPE.CUSTOMER,
+      actorUserId: 'cust-1',
+      now: new Date(NOW.getTime() + 5_000),
+    });
+    expect(customerCancelled.status).toBe(PAYMENT_STATUS.PENDING);
+
+    const managerCancelled = createTestPayment();
+    managerCancelled.cancel({
+      actorType: PAYMENT_ACTOR_TYPE.ORGANIZATION_MANAGER,
+      actorUserId: 'mgr-1',
+      reason: 'Suspended by finance review',
+      now: NOW,
+    });
+    expect(() =>
+      managerCancelled.reopenForNewAttempt({
+        expiresAt: EXPIRES_AT,
+        actorType: PAYMENT_ACTOR_TYPE.CUSTOMER,
+        actorUserId: 'cust-1',
+        now: new Date(NOW.getTime() + 5_000),
+      }),
+    ).toThrow(PaymentStateTransitionNotAllowedError);
+  });
+
+  it('Phase 6 (PAY-CRIT-03): tracks PROCESSING stale lease, prevents blind retry after crash, and supports exclusive inquiry lease', () => {
+    const refund = Refund.request({
+      id: new UniqueId('rfd-p6-1'),
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      orderId: 'order-1',
+      paymentId: 'pay-1',
+      paymentAttemptId: 'att-1',
+      provider: GatewayProviderCode.FAKE,
+      merchantAccountId: 'acct-1',
+      providerTransactionId: 'tx-1',
+      sourceType: REFUND_SOURCE_TYPE.MANUAL_REQUEST,
+      amount: PaymentMoney.fromPositiveToman(100_000),
+      idempotencyKey: IdempotencyKey.create('rfd-p6-key-1'),
+      requestFingerprint: 'fp-p6-1',
+      reason: 'Customer return',
+      requestedByUserId: 'staff-1',
+      requestedByActorType: PAYMENT_ACTOR_TYPE.STAFF,
+      now: NOW,
+    });
+    refund.approve({ managerUserId: 'mgr-1', now: NOW });
+    refund.startExecution(NOW, 120);
+
+    expect(refund.status).toBe(REFUND_STATUS.PROCESSING);
+    expect(refund.nextReconcileAt?.getTime()).toBe(NOW.getTime() + 120_000);
+    expect(
+      refund.isStaleProcessing(new Date(NOW.getTime() + 60_000), NOW),
+    ).toBe(false);
+    expect(
+      refund.isStaleProcessing(new Date(NOW.getTime() + 120_000), NOW),
+    ).toBe(true);
+
+    // Cannot reset back to APPROVED once PROCESSING started (must inquire / escalate to UNKNOWN!).
+    expect(() =>
+      refund.reopenForRetry({ managerUserId: 'mgr-1', now: AFTER_EXPIRY }),
+    ).toThrow(RefundStateTransitionNotAllowedError);
+
+    // Escalate stale PROCESSING -> UNKNOWN while reserving capacity; claimInquiryLease pushes schedule without bumping reconcileAttempts.
+    refund.markUnknown({
+      reasonCode: 'STALE_REFUND_PROCESSING',
+      nextReconcileAt: AFTER_EXPIRY,
+      now: AFTER_EXPIRY,
+    });
+    expect(refund.status).toBe(REFUND_STATUS.UNKNOWN);
+    expect(refund.reconcileAttempts).toBe(0);
+    expect(refund.reservesCapacity()).toBe(true);
+
+    const leaseUntil = new Date(AFTER_EXPIRY.getTime() + 60_000);
+    refund.claimInquiryLease(leaseUntil, AFTER_EXPIRY);
+    expect(refund.nextReconcileAt?.getTime()).toBe(leaseUntil.getTime());
+    expect(refund.reconcileAttempts).toBe(0);
+  });
+
+  it('Phase 9: escalates exhausted UNKNOWN Payment and Refund to manual review without treating as FAILED and permits late recovery', () => {
+    // 1. PaymentAttempt repeated UNKNOWN -> MANUAL_REVIEW_REQUIRED -> late SUCCEEDED recovery.
+    const payment = createTestPayment();
+    const att = payment.startAttempt({
+      attemptId: new UniqueId('att-p9-1'),
+      merchantAccountId: 'acct-1',
+      provider: GatewayProviderCode.FAKE,
+      routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC,
+      callbackTokenHash: 'hash-p9',
+      now: NOW,
+    });
+    payment.markAttemptInitiationPending(att.id, NOW);
+    payment.recordAttemptUnknown({
+      attemptId: att.id,
+      reasonCode: 'TIMEOUT',
+      nextReconcileAt: new Date(NOW.getTime() + 60_000),
+      actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+      now: NOW,
+    });
+    expect(att.reconcileAttempts).toBe(0);
+
+    for (let i = 1; i <= 7; i += 1) {
+      payment.recordAttemptUnknown({
+        attemptId: att.id,
+        reasonCode: 'STILL_UNKNOWN',
+        nextReconcileAt: new Date(NOW.getTime() + (i + 1) * 60_000),
+        actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+        now: new Date(NOW.getTime() + i * 60_000),
+      });
+    }
+    expect(att.reconcileAttempts).toBe(7);
+    expect(att.status).toBe(PAYMENT_ATTEMPT_STATUS.UNKNOWN);
+
+    const escalatedAt = new Date(NOW.getTime() + 600_000);
+    payment.escalateAttemptToManualReview({
+      attemptId: att.id,
+      reasonCode: 'PROVIDER_UNREACHABLE',
+      reasonMessage: 'Retry limit exhausted',
+      actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+      now: escalatedAt,
+    });
+    expect(att.status).toBe(PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED);
+    expect(att.reconcileAttempts).toBe(8);
+    expect(att.nextReconcileAt).toBeNull();
+    expect(att.manualReviewRequiredAt?.getTime()).toBe(escalatedAt.getTime());
+    expect(att.escalationReason).toBe('PROVIDER_UNREACHABLE');
+    expect(payment.status).toBe(PAYMENT_STATUS.REQUIRES_RECONCILIATION);
+    expect(payment.status).not.toBe(PAYMENT_STATUS.FAILED);
+
+    // Late verified settlement succeeds cleanly from MANUAL_REVIEW_REQUIRED!
+    const lateWin = payment.recordAttemptSucceeded({
+      attemptId: att.id,
+      evidence: {
+        provider: GatewayProviderCode.FAKE,
+        merchantAccountId: 'acct-1',
+        amount: PaymentMoney.fromPositiveToman(250_000),
+        transactionRef: ProviderTransactionRef.create({
+          providerTransactionId: 'tx-p9-late',
+        }),
+        verifiedAt: new Date(escalatedAt.getTime() + 60_000),
+      },
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+    });
+    expect(lateWin.becameSettled).toBe(true);
+    expect(payment.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    expect(att.status).toBe(PAYMENT_ATTEMPT_STATUS.SUCCEEDED);
+    expect(att.manualReviewRequiredAt?.getTime()).toBe(escalatedAt.getTime());
+
+    // 2. Refund UNKNOWN exhaustion -> MANUAL_ACTION_REQUIRED -> late provider SUCCEEDED.
+    const refund = Refund.request({
+      id: new UniqueId('rfd-p9-1'),
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      orderId: 'order-1',
+      paymentId: 'pay-1',
+      paymentAttemptId: 'att-1',
+      provider: GatewayProviderCode.FAKE,
+      merchantAccountId: 'acct-1',
+      providerTransactionId: 'tx-1',
+      sourceType: REFUND_SOURCE_TYPE.MANUAL_REQUEST,
+      amount: PaymentMoney.fromPositiveToman(50_000),
+      idempotencyKey: IdempotencyKey.create('rfd-p9-key-1'),
+      requestFingerprint: 'fp-p9',
+      reason: 'Timeout test',
+      requestedByUserId: 'staff-1',
+      requestedByActorType: PAYMENT_ACTOR_TYPE.STAFF,
+      now: NOW,
+    });
+    refund.approve({ managerUserId: 'mgr-1', now: NOW });
+    refund.startExecution(NOW, 120);
+    refund.markUnknown({
+      reasonCode: 'TIMEOUT',
+      nextReconcileAt: new Date(NOW.getTime() + 60_000),
+      now: NOW,
+    });
+    refund.escalateUnknownToManualHandling({
+      reasonCode: 'MAX_RETRY',
+      reasonMessage: 'Exhausted',
+      now: escalatedAt,
+    });
+    expect(refund.status).toBe(REFUND_STATUS.MANUAL_ACTION_REQUIRED);
+    expect(refund.nextReconcileAt).toBeNull();
+    expect(refund.reservesCapacity()).toBe(true);
+
+    refund.markSucceeded({
+      providerRefundReference: 'rfd-p9-late-ref',
+      now: new Date(escalatedAt.getTime() + 120_000),
+    });
+    expect(refund.status).toBe(REFUND_STATUS.SUCCEEDED);
+  });
+
   it('enforces CancelledOrderRefundPolicy, PaymentInitiationOperation lifecycle, and MerchantAccount credential immutability', () => {
     const branchDecision = CancelledOrderRefundPolicy.evaluate({
       cancellationCategory: 'BRANCH_REJECTED',
@@ -803,5 +1351,52 @@ describe('Refund Aggregate Invariants', () => {
     account.deactivate(NOW);
     expect(account.status).toBe(MERCHANT_ACCOUNT_STATUS.INACTIVE);
     expect(account.isUsableForHistoricalOperations()).toBe(true);
+
+    // Phase 10 (PAY-HIGH-06): credential version rotation & historical pinning on Attempt and Refund.
+    expect(account.activeCredentialVersion).toBe(1);
+    expect(() =>
+      account.rotateCredentialVersion({ nextVersion: 1, now: NOW }),
+    ).toThrow(InvalidPaymentDataError);
+    expect(() =>
+      account.rotateCredentialVersion({ nextVersion: 0, now: NOW }),
+    ).toThrow(InvalidPaymentDataError);
+    expect(account.rotateCredentialVersion({ now: NOW })).toBe(2);
+    expect(account.activeCredentialVersion).toBe(2);
+
+    const pinnedPayment = createTestPayment();
+    const pinnedAttempt = pinnedPayment.startAttempt({
+      attemptId: new UniqueId('att-pinned-v1'),
+      merchantAccountId: account.id,
+      provider: GatewayProviderCode.FAKE,
+      credentialSecretRef: 'ORG_PRIMARY',
+      credentialVersion: 1,
+      routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC,
+      callbackTokenHash: 'hash-pinned-v1',
+      now: NOW,
+    });
+    expect(pinnedAttempt.credentialSecretRef).toBe('ORG_PRIMARY');
+    expect(pinnedAttempt.credentialVersion).toBe(1);
+
+    const pinnedRefund = Refund.request({
+      organizationId: pinnedPayment.organizationId,
+      branchId: pinnedPayment.branchId,
+      orderId: pinnedPayment.orderId,
+      paymentId: pinnedPayment.id,
+      paymentAttemptId: pinnedAttempt.id,
+      provider: pinnedAttempt.provider,
+      merchantAccountId: pinnedAttempt.merchantAccountId,
+      credentialSecretRef: pinnedAttempt.credentialSecretRef,
+      credentialVersion: pinnedAttempt.credentialVersion,
+      providerTransactionId: 'tx-pinned-v1',
+      sourceType: REFUND_SOURCE_TYPE.MANUAL_REQUEST,
+      amount: PaymentMoney.fromToman(50_000),
+      idempotencyKey: IdempotencyKey.create('rfd-pinned-v1'),
+      requestFingerprint: 'fp-pinned-v1',
+      requestedByUserId: 'staff-1',
+      requestedByActorType: PAYMENT_ACTOR_TYPE.STAFF,
+      now: NOW,
+    });
+    expect(pinnedRefund.credentialSecretRef).toBe('ORG_PRIMARY');
+    expect(pinnedRefund.credentialVersion).toBe(1);
   });
 });

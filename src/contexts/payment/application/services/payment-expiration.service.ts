@@ -69,7 +69,10 @@ export class PaymentExpirationService {
             return false;
           }
 
-          if (locked.status === PAYMENT_STATUS.REQUIRES_RECONCILIATION) {
+          if (
+            locked.status !== PAYMENT_STATUS.PENDING &&
+            locked.status !== PAYMENT_STATUS.PROCESSING
+          ) {
             return false;
           }
 

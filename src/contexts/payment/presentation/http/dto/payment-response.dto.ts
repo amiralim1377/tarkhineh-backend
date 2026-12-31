@@ -30,6 +30,7 @@ export class PaymentAttemptResponseDto {
   @ApiPropertyOptional({ nullable: true }) initiationId!: string | null;
   @ApiProperty() merchantAccountId!: string;
   @ApiProperty() provider!: string;
+  @ApiProperty() credentialVersion!: number;
   @ApiProperty() attemptNumber!: number;
   @ApiProperty() status!: string;
   @ApiProperty() amountInToman!: number;
@@ -47,6 +48,11 @@ export class PaymentAttemptResponseDto {
   @ApiPropertyOptional({ nullable: true }) failureMessage!: string | null;
   @ApiProperty() lateSettlement!: boolean;
   @ApiProperty() reconcileAttempts!: number;
+  @ApiPropertyOptional({ nullable: true }) nextReconcileAt!: Date | null;
+  @ApiPropertyOptional({ nullable: true }) manualReviewRequiredAt!:
+    | Date
+    | null;
+  @ApiPropertyOptional({ nullable: true }) escalationReason!: string | null;
   @ApiProperty() version!: number;
   @ApiProperty() createdAt!: Date;
   @ApiProperty() updatedAt!: Date;
@@ -126,6 +132,7 @@ export class MerchantAccountResponseDto {
   @ApiProperty() displayName!: string;
   @ApiProperty() environment!: string;
   @ApiProperty() credentialConfigured!: boolean;
+  @ApiProperty() activeCredentialVersion!: number;
   @ApiProperty() branchEligibilityMode!: string;
   @ApiProperty({ type: [String] }) allowedBranchIds!: string[];
   @ApiProperty() status!: string;
@@ -195,6 +202,7 @@ export class RefundResponseDto {
   @ApiProperty() paymentAttemptId!: string;
   @ApiProperty() provider!: string;
   @ApiProperty() merchantAccountId!: string;
+  @ApiProperty() credentialVersion!: number;
   @ApiProperty() providerTransactionId!: string;
   @ApiPropertyOptional({ nullable: true }) providerRefundReference!:
     string | null;
@@ -217,6 +225,7 @@ export class RefundResponseDto {
     string | null;
   @ApiProperty() executionAttempts!: number;
   @ApiProperty() reconcileAttempts!: number;
+  @ApiPropertyOptional({ nullable: true }) nextReconcileAt!: Date | null;
   @ApiPropertyOptional({ nullable: true }) failureCode!: string | null;
   @ApiPropertyOptional({ nullable: true }) failureMessage!: string | null;
   @ApiProperty() requestedAt!: Date;

@@ -176,6 +176,11 @@ export interface PaymentSettlementRecoveryRepository {
     transactionContext?: TransactionContext,
   ): Promise<PaymentSettlementRecoveryRecord | null>;
 
+  findUnresolvedByPaymentId(
+    paymentId: string,
+    transactionContext?: TransactionContext,
+  ): Promise<PaymentSettlementRecoveryRecord | null>;
+
   markApplied(
     attemptId: string,
     appliedAt: Date,

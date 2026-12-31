@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Cart } from '../../../domain/entities/cart.js';
+import { CartOwnerType } from '../../../domain/enums/cart-owner-type.enum.js';
 import { CartOwnerMismatchDomainError } from '../../../domain/errors/cart-owner-mismatch.error.js';
 import { CartNotFoundError } from '../../errors/cart-not-found.error.js';
 import type { CartMenuReadPort } from '../../ports/cart-menu-read.port.js';
@@ -48,6 +49,8 @@ describe('GetCartByIdHandler', () => {
       findActiveByOwner: vi.fn(),
       save: vi.fn(),
       update: vi.fn(),
+      findCartsEligibleForAbandonment: vi.fn().mockResolvedValue([]),
+      findCartsEligibleForExpiration: vi.fn().mockResolvedValue([]),
     };
 
     const handler = new GetCartByIdHandler(
@@ -73,7 +76,7 @@ describe('GetCartByIdHandler', () => {
 
   it('throws CartOwnerMismatchDomainError when another customer or guest accesses the cart', async () => {
     const cart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId: 'customer-1' },
+      owner: { type: CartOwnerType.CUSTOMER, customerId: 'customer-1' },
     });
     const { handler } = createSut(cart);
 
@@ -98,7 +101,7 @@ describe('GetCartByIdHandler', () => {
 
   it('returns assembled cart read model for the owning actor', async () => {
     const cart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId: 'customer-1' },
+      owner: { type: CartOwnerType.CUSTOMER, customerId: 'customer-1' },
     });
     const { handler } = createSut(cart);
 

@@ -100,6 +100,7 @@ describe('Order Queries Handlers (Unit)', () => {
       findById: vi.fn().mockImplementation(async (id) =>
         id === sampleOrder.id ? sampleOrder : null,
       ),
+      findByIdForUpdate: vi.fn().mockResolvedValue(null),
       findByOrderNumber: vi.fn(),
       findByIdempotencyKey: vi.fn(),
       findBySourceCartId: vi.fn(),

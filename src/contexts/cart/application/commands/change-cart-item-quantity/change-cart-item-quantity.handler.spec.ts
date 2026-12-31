@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Clock } from '../../../../../shared/application/ports/clock.port.js';
 import { Cart } from '../../../domain/entities/cart.js';
+import { CartOwnerType } from '../../../domain/enums/cart-owner-type.enum.js';
 import { CartMenuItemNotAvailableError } from '../../errors/cart-menu-item-not-available.error.js';
 import { GuestCartSessionInvalidError } from '../../errors/guest-cart-session-invalid.error.js';
 import type {
@@ -37,7 +38,7 @@ describe('ChangeCartItemQuantityHandler', () => {
 
   function createSut(offering: CartMenuOffering) {
     const cart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId: 'customer-1' },
+      owner: { type: CartOwnerType.CUSTOMER, customerId: 'customer-1' },
     });
     const added = cart.addItem({
       branchId: 'branch-1',
@@ -50,6 +51,8 @@ describe('ChangeCartItemQuantityHandler', () => {
       findActiveByOwner: vi.fn().mockResolvedValue(cart),
       save: vi.fn(),
       update: vi.fn().mockResolvedValue(undefined),
+      findCartsEligibleForAbandonment: vi.fn().mockResolvedValue([]),
+      findCartsEligibleForExpiration: vi.fn().mockResolvedValue([]),
     };
     const guestCartSessionRepository: GuestCartSessionRepository = {
       findByTokenHash: vi.fn(),

@@ -12,6 +12,10 @@ import {
   InitiatePaymentHandler,
   ProcessPaymentCallbackCommand,
   ProcessPaymentCallbackHandler,
+  ReconcilePaymentCommand,
+  ReconcilePaymentHandler,
+  VerifyPaymentCommand,
+  VerifyPaymentHandler,
 } from './commands/payment.commands.js';
 import {
   ApproveRefundCommand,
@@ -20,11 +24,18 @@ import {
   RequestRefundHandler,
 } from './commands/refund.commands.js';
 import {
+  CreateMerchantAccountCommand,
+  CreateMerchantAccountHandler,
+  UpdateMerchantAccountCommand,
+  UpdateMerchantAccountHandler,
+} from './commands/routing.commands.js';
+import {
+  MerchantAccountCredentialRefUnavailableError,
+  MerchantAccountDuplicateError,
   PaymentAuthorizationDeniedError,
   PaymentCallbackInvalidError,
   PaymentGatewayNotRegisteredError,
   PaymentIdempotencyConflictError,
-  PaymentInitiationInProgressError,
   PaymentOrderNotEligibleError,
   PaymentReconciliationRequiredError,
 } from './errors/payment-application.errors.js';
@@ -38,6 +49,8 @@ import type { PaymentInitiationOperation } from '../domain/entities/payment-init
 import type { Refund } from '../domain/entities/refund.entity.js';
 import {
   MERCHANT_ACCOUNT_ENVIRONMENT,
+  PAYMENT_ACTOR_TYPE,
+  PAYMENT_ATTEMPT_STATUS,
   PAYMENT_CALLBACK_INBOX_STATUS,
   PAYMENT_INITIATION_STATUS,
   PAYMENT_SETTLEMENT_RECOVERY_STATUS,
@@ -86,6 +99,9 @@ const tokenFactory = {
 describe('EnvPaymentSecretResolver & GatewayRegistry', () => {
   const originalTestCred = process.env.PAYMENT_CREDENTIAL_UNIT_TEST_REF;
   const originalJsonCred = process.env.PAYMENT_CREDENTIAL_UNIT_JSON_REF;
+  const originalTenantACred = process.env.PAYMENT_CREDENTIAL_UNIT_TENANT_A_REF;
+  const originalNamespacedCred =
+    process.env.PAYMENT_CREDENTIAL_ORG_ORG_1__UNIT_NS_REF;
 
   afterEach(() => {
     if (originalTestCred === undefined) {
@@ -98,27 +114,208 @@ describe('EnvPaymentSecretResolver & GatewayRegistry', () => {
     } else {
       process.env.PAYMENT_CREDENTIAL_UNIT_JSON_REF = originalJsonCred;
     }
+    if (originalTenantACred === undefined) {
+      delete process.env.PAYMENT_CREDENTIAL_UNIT_TENANT_A_REF;
+    } else {
+      process.env.PAYMENT_CREDENTIAL_UNIT_TENANT_A_REF = originalTenantACred;
+    }
+    if (originalNamespacedCred === undefined) {
+      delete process.env.PAYMENT_CREDENTIAL_ORG_ORG_1__UNIT_NS_REF;
+    } else {
+      process.env.PAYMENT_CREDENTIAL_ORG_ORG_1__UNIT_NS_REF =
+        originalNamespacedCred;
+    }
   });
 
-  it('strictly allowlists PAYMENT_CREDENTIAL_* and blocks arbitrary env vars', () => {
+  it('strictly allowlists PAYMENT_CREDENTIAL_* and enforces tenant ownership binding', () => {
     process.env.PAYMENT_CREDENTIAL_UNIT_TEST_REF = 'secret-merchant-key';
     process.env.PAYMENT_CREDENTIAL_UNIT_JSON_REF = JSON.stringify({
       merchantKey: 'mk-1',
       callbackSigningSecret: 'sig-1',
     });
+    process.env.PAYMENT_CREDENTIAL_UNIT_TENANT_A_REF = JSON.stringify({
+      organizationId: 'org-1',
+      merchantKey: 'mk-tenant-1',
+      callbackSigningSecret: 'sig-tenant-1',
+    });
+    process.env.PAYMENT_CREDENTIAL_ORG_ORG_1__UNIT_NS_REF = JSON.stringify({
+      merchantKey: 'mk-ns-1',
+      callbackSigningSecret: 'sig-ns-1',
+    });
 
     const resolver = new EnvPaymentSecretResolver();
-    expect(resolver.resolveCredential('UNIT_TEST_REF')).toEqual({
+    expect(
+      resolver.resolveCredential('UNIT_TEST_REF', { organizationId: 'org-1' }),
+    ).toEqual({
       merchantKey: 'secret-merchant-key',
+      credentialVersion: 1,
     });
-    expect(resolver.resolveCredential('UNIT_JSON_REF')).toEqual({
+    expect(
+      resolver.resolveCredential('UNIT_JSON_REF', { organizationId: 'org-1' }),
+    ).toEqual({
       merchantKey: 'mk-1',
       callbackSigningSecret: 'sig-1',
+      credentialVersion: 1,
     });
-    // Cannot read DATABASE_URL / JWT_ACCESS_SECRET or invalid patterns.
-    expect(resolver.resolveCredential('DATABASE_URL')).toBeNull();
-    expect(resolver.resolveCredential('database_url')).toBeNull();
-    expect(resolver.resolveCredential('../SECRET')).toBeNull();
+    // Tenant-bound JSON and org-namespaced credentials resolve ONLY for org-1.
+    expect(
+      resolver.hasCredential('UNIT_TENANT_A_REF', { organizationId: 'org-1' }),
+    ).toBe(true);
+    expect(
+      resolver.resolveCredential('UNIT_TENANT_A_REF', {
+        organizationId: 'org-1',
+      }),
+    ).toEqual({
+      merchantKey: 'mk-tenant-1',
+      callbackSigningSecret: 'sig-tenant-1',
+      credentialVersion: 1,
+    });
+    expect(
+      resolver.hasCredential('UNIT_TENANT_A_REF', { organizationId: 'org-2' }),
+    ).toBe(false);
+    expect(
+      resolver.resolveCredential('UNIT_TENANT_A_REF', {
+        organizationId: 'org-2',
+      }),
+    ).toBeNull();
+
+    expect(
+      resolver.hasCredential('UNIT_NS_REF', { organizationId: 'org-1' }),
+    ).toBe(true);
+    expect(
+      resolver.hasCredential('UNIT_NS_REF', { organizationId: 'org-2' }),
+    ).toBe(false);
+    expect(
+      resolver.resolveCredential('UNIT_NS_REF', { organizationId: 'org-2' }),
+    ).toBeNull();
+
+    // Production / strict binding rejects unbound global env vars completely.
+    const strictResolver = new EnvPaymentSecretResolver(undefined, {
+      requireExplicitTenantBinding: true,
+    });
+    expect(
+      strictResolver.resolveCredential('UNIT_TEST_REF', {
+        organizationId: 'org-1',
+      }),
+    ).toBeNull();
+    expect(
+      strictResolver.resolveCredential('UNIT_JSON_REF', {
+        organizationId: 'org-1',
+      }),
+    ).toBeNull();
+    expect(
+      strictResolver.resolveCredential('UNIT_TENANT_A_REF', {
+        organizationId: 'org-1',
+      }),
+    ).toEqual({
+      merchantKey: 'mk-tenant-1',
+      callbackSigningSecret: 'sig-tenant-1',
+      credentialVersion: 1,
+    });
+    expect(
+      strictResolver.resolveCredential('UNIT_NS_REF', {
+        organizationId: 'org-1',
+      }),
+    ).toEqual({
+      merchantKey: 'mk-ns-1',
+      callbackSigningSecret: 'sig-ns-1',
+      credentialVersion: 1,
+    });
+
+    // Versioned rotation lookup (__V1/__V2, JSON versions map, and fail-closed version checks).
+    process.env.PAYMENT_CREDENTIAL_ORG_ORG_1__UNIT_ROT_REF__V1 = JSON.stringify(
+      {
+        merchantKey: 'mk-rot-v1',
+        callbackSigningSecret: 'sig-rot-v1',
+      },
+    );
+    process.env.PAYMENT_CREDENTIAL_ORG_ORG_1__UNIT_ROT_REF__V2 = JSON.stringify(
+      {
+        merchantKey: 'mk-rot-v2',
+        callbackSigningSecret: 'sig-rot-v2',
+      },
+    );
+    process.env.PAYMENT_CREDENTIAL_ORG_ORG_1__UNIT_VER_MAP = JSON.stringify({
+      versions: {
+        1: { merchantKey: 'mk-map-v1', callbackSigningSecret: 'sig-map-v1' },
+        2: { merchantKey: 'mk-map-v2', callbackSigningSecret: 'sig-map-v2' },
+      },
+    });
+    process.env.PAYMENT_CREDENTIAL_ORG_ORG_1__UNIT_PINNED_V2_ONLY =
+      JSON.stringify({
+        version: 2,
+        merchantKey: 'mk-only-v2',
+      });
+
+    expect(
+      strictResolver.resolveCredential('UNIT_ROT_REF', {
+        organizationId: 'org-1',
+        credentialVersion: 1,
+      }),
+    ).toEqual({
+      merchantKey: 'mk-rot-v1',
+      callbackSigningSecret: 'sig-rot-v1',
+      credentialVersion: 1,
+    });
+    expect(
+      strictResolver.resolveCredential('UNIT_ROT_REF', {
+        organizationId: 'org-1',
+        credentialVersion: 2,
+      }),
+    ).toEqual({
+      merchantKey: 'mk-rot-v2',
+      callbackSigningSecret: 'sig-rot-v2',
+      credentialVersion: 2,
+    });
+    expect(
+      strictResolver.resolveCredential('UNIT_VER_MAP', {
+        organizationId: 'org-1',
+        credentialVersion: 1,
+      }),
+    ).toEqual({
+      merchantKey: 'mk-map-v1',
+      callbackSigningSecret: 'sig-map-v1',
+      credentialVersion: 1,
+    });
+    expect(
+      strictResolver.resolveCredential('UNIT_VER_MAP', {
+        organizationId: 'org-1',
+        credentialVersion: 2,
+      }),
+    ).toEqual({
+      merchantKey: 'mk-map-v2',
+      callbackSigningSecret: 'sig-map-v2',
+      credentialVersion: 2,
+    });
+    // Fails closed if v1 is requested against an unversioned/overwritten v2 secret or unprovisioned v2.
+    expect(
+      strictResolver.resolveCredential('UNIT_PINNED_V2_ONLY', {
+        organizationId: 'org-1',
+        credentialVersion: 1,
+      }),
+    ).toBeNull();
+    expect(
+      strictResolver.resolveCredential('UNIT_NS_REF', {
+        organizationId: 'org-1',
+        credentialVersion: 2,
+      }),
+    ).toBeNull();
+
+    // Cannot read DATABASE_URL / JWT_ACCESS_SECRET or invalid patterns or blank orgs.
+    expect(
+      resolver.resolveCredential('DATABASE_URL', { organizationId: 'org-1' }),
+    ).toBeNull();
+    expect(
+      resolver.resolveCredential('database_url', { organizationId: 'org-1' }),
+    ).toBeNull();
+    expect(
+      resolver.resolveCredential('../SECRET', { organizationId: 'org-1' }),
+    ).toBeNull();
+    expect(
+      resolver.resolveCredential('UNIT_TENANT_A_REF', {
+        organizationId: '   ',
+      }),
+    ).toBeNull();
   });
 
   it('fails explicitly when a provider adapter is not registered', () => {
@@ -324,6 +521,7 @@ describe('Payment Application Workflows (Unit)', () => {
               r.reservesCapacity(),
           )
           .reduce((acc, r) => acc + r.amount.toBigInt(), 0n),
+      findStaleProcessingRefundIds: async () => [],
       findUnknownRefundIdsDueForReconciliation: async () => [],
       listPage: async () => ({
         items: [...refunds.values()],
@@ -371,6 +569,14 @@ describe('Payment Application Workflows (Unit)', () => {
       findDuePending: async () => [],
       findByAttemptId: async (attemptId: string) =>
         (recoveries.get(attemptId) as never) ?? null,
+      findUnresolvedByPaymentId: async (paymentId: string) =>
+        ([...recoveries.values()].find(
+          (r) =>
+            r.paymentId === paymentId &&
+            (r.status === PAYMENT_SETTLEMENT_RECOVERY_STATUS.PENDING_APPLY ||
+              r.status ===
+                PAYMENT_SETTLEMENT_RECOVERY_STATUS.MANUAL_REVIEW_REQUIRED),
+        ) as never) ?? null,
       markApplied: async (attemptId: string, appliedAt: Date) => {
         const cur = recoveries.get(attemptId);
         if (cur) {
@@ -387,9 +593,13 @@ describe('Payment Application Workflows (Unit)', () => {
     const accountRepo = {
       findById: async (id: string) =>
         [acc1, acc2].find((a) => a.id === id) ?? null,
+      findByIdForUpdate: async (id: string) =>
+        [acc1, acc2].find((a) => a.id === id) ?? null,
       findByIds: async (_orgId: string, ids: readonly string[]) =>
         [acc1, acc2].filter((a) => ids.includes(a.id)),
       findByOrganization: async () => [acc1, acc2],
+      findByCredentialSecretRef: async (ref: string) =>
+        [acc1, acc2].find((a) => a.credentialSecretRef.value === ref) ?? null,
       hasTransactions: async () => false,
       save: async () => {},
       update: async () => {},
@@ -538,6 +748,7 @@ describe('Payment Application Workflows (Unit)', () => {
       orderPort as never,
       registry,
       secretResolver,
+      configPort,
       txRunner,
       clock,
       logger,
@@ -558,6 +769,7 @@ describe('Payment Application Workflows (Unit)', () => {
       initiateHandler: new InitiatePaymentHandler(
         paymentRepo as never,
         orderPort as never,
+        accountRepo as never,
         outboxRepo as never,
         registry,
         secretResolver,
@@ -597,6 +809,21 @@ describe('Payment Application Workflows (Unit)', () => {
         clock,
         refundExecService,
       ),
+      verifyPaymentHandler: new VerifyPaymentHandler(
+        paymentRepo as never,
+        authPort,
+        settlementService,
+      ),
+      reconcilePaymentHandler: new ReconcilePaymentHandler(
+        paymentRepo as never,
+        authPort,
+        settlementService,
+      ),
+      paymentRepo,
+      acc1,
+      acc2,
+      settlementService,
+      refundExecService,
     };
   }
 
@@ -932,5 +1159,790 @@ describe('Payment Application Workflows (Unit)', () => {
       ),
     ).rejects.toThrow(PaymentOrderNotEligibleError);
     expect(initSpy).not.toHaveBeenCalled();
+  });
+
+  it('prevents cross-tenant credential reference registration, probing, and updates', async () => {
+    const accounts = new Map<string, MerchantAccount>();
+    const orgRepo = {
+      findById: async (id: string) => accounts.get(id) ?? null,
+      findByIdForUpdate: async (id: string) => accounts.get(id) ?? null,
+      findByIds: async (orgId: string, ids: readonly string[]) =>
+        [...accounts.values()].filter(
+          (a) => a.organizationId === orgId && ids.includes(a.id),
+        ),
+      findByOrganization: async (orgId: string) =>
+        [...accounts.values()].filter((a) => a.organizationId === orgId),
+      findByCredentialSecretRef: async (ref: string) =>
+        [...accounts.values()].find(
+          (a) => a.credentialSecretRef.value === ref,
+        ) ?? null,
+      hasTransactions: async () => false,
+      save: async (account: MerchantAccount) => {
+        accounts.set(account.id, account);
+      },
+      update: async (account: MerchantAccount) => {
+        accounts.set(account.id, account);
+      },
+    };
+
+    const orgSecretKey = 'ORG_A_ONLY_UNIT_REF';
+    const orgSecretKeyB = 'ORG_B_ONLY_UNIT_REF';
+    const prevA = process.env[`PAYMENT_CREDENTIAL_${orgSecretKey}`];
+    const prevB = process.env[`PAYMENT_CREDENTIAL_${orgSecretKeyB}`];
+    process.env[`PAYMENT_CREDENTIAL_${orgSecretKey}`] = JSON.stringify({
+      organizationId: 'org-a',
+      merchantKey: 'secret-org-a',
+    });
+    process.env[`PAYMENT_CREDENTIAL_${orgSecretKeyB}`] = JSON.stringify({
+      organizationId: 'org-b',
+      merchantKey: 'secret-org-b',
+    });
+
+    try {
+      const resolver = new EnvPaymentSecretResolver(undefined, {
+        requireExplicitTenantBinding: true,
+      });
+      const fakeGateway = new FakePaymentGatewayAdapter();
+      const registry = new DefaultPaymentGatewayRegistry();
+      registry.register(fakeGateway);
+      const authPort = {
+        canReadOrganizationPayments: async () => true,
+        canManageOrganizationPayments: async () => true,
+        canReadBranchPayments: async () => true,
+        canManageBranchRouting: async () => true,
+        canRequestRefund: async () => true,
+        canApproveRefund: async () => true,
+      };
+      const orgBranchPort = {
+        findOrganizationById: async (id: string) => ({
+          id,
+          status: 'ACTIVE',
+        }),
+        findBranchById: async () => null,
+        findBranchesByOrganizationAndIds: async () => [],
+      };
+
+      const createHandler = new CreateMerchantAccountHandler(
+        orgRepo,
+        authPort,
+        orgBranchPort,
+        registry,
+        resolver,
+        clock,
+      );
+      const updateHandler = new UpdateMerchantAccountHandler(
+        orgRepo,
+        authPort,
+        orgBranchPort,
+        resolver,
+        {
+          execute: async <T>(work: (tx: unknown) => Promise<T>) =>
+            work({} as never),
+        } as never,
+        clock,
+      );
+
+      // Org A creates its own account legitimately.
+      const orgAAccount = await createHandler.execute(
+        new CreateMerchantAccountCommand({
+          actorUserId: 'admin-a',
+          organizationId: 'org-a',
+          provider: 'FAKE',
+          displayName: 'Org A Fake',
+          environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
+          credentialSecretRef: orgSecretKey,
+        }),
+      );
+      expect(orgAAccount.credentialConfigured).toBe(true);
+
+      // Same-org duplicate is reported cleanly as MerchantAccountDuplicateError.
+      await expect(
+        createHandler.execute(
+          new CreateMerchantAccountCommand({
+            actorUserId: 'admin-a',
+            organizationId: 'org-a',
+            provider: 'FAKE',
+            displayName: 'Org A Dup',
+            environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
+            credentialSecretRef: orgSecretKey,
+          }),
+        ),
+      ).rejects.toThrow(MerchantAccountDuplicateError);
+
+      // Org B receives identical error for Org A's claimed ref AND for nonexistent refs (no existence oracle).
+      await expect(
+        createHandler.execute(
+          new CreateMerchantAccountCommand({
+            actorUserId: 'admin-b',
+            organizationId: 'org-b',
+            provider: 'FAKE',
+            displayName: 'Probe A',
+            environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
+            credentialSecretRef: orgSecretKey,
+          }),
+        ),
+      ).rejects.toThrow(MerchantAccountCredentialRefUnavailableError);
+
+      await expect(
+        createHandler.execute(
+          new CreateMerchantAccountCommand({
+            actorUserId: 'admin-b',
+            organizationId: 'org-b',
+            provider: 'FAKE',
+            displayName: 'Probe Missing',
+            environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
+            credentialSecretRef: 'COMPLETELY_UNSET_REF_XYZ',
+          }),
+        ),
+      ).rejects.toThrow(MerchantAccountCredentialRefUnavailableError);
+
+      // Org B creates its own legitimate account, then cannot switch ref to Org A's ref.
+      const orgBAccount = await createHandler.execute(
+        new CreateMerchantAccountCommand({
+          actorUserId: 'admin-b',
+          organizationId: 'org-b',
+          provider: 'FAKE',
+          displayName: 'Org B Fake',
+          environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
+          credentialSecretRef: orgSecretKeyB,
+        }),
+      );
+      await expect(
+        updateHandler.execute(
+          new UpdateMerchantAccountCommand({
+            actorUserId: 'admin-b',
+            organizationId: 'org-b',
+            merchantAccountId: orgBAccount.id,
+            credentialSecretRef: orgSecretKey,
+          }),
+        ),
+      ).rejects.toThrow(MerchantAccountCredentialRefUnavailableError);
+    } finally {
+      if (prevA === undefined) {
+        delete process.env[`PAYMENT_CREDENTIAL_${orgSecretKey}`];
+      } else {
+        process.env[`PAYMENT_CREDENTIAL_${orgSecretKey}`] = prevA;
+      }
+      if (prevB === undefined) {
+        delete process.env[`PAYMENT_CREDENTIAL_${orgSecretKeyB}`];
+      } else {
+        process.env[`PAYMENT_CREDENTIAL_${orgSecretKeyB}`] = prevB;
+      }
+    }
+  });
+
+  it('blocks new initiation while settlement recovery is PENDING_APPLY and allows proceeding once applied', async () => {
+    const h = setupHarness();
+
+    const first = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        idempotencyKey: 'idem-p4-1',
+      }),
+    );
+    const att1 = first.attempts[0]!;
+    h.recoveries.set(att1.id, {
+      id: 'rec-p4-1',
+      paymentId: first.id,
+      attemptId: att1.id,
+      orderId: 'order-1',
+      status: PAYMENT_SETTLEMENT_RECOVERY_STATUS.PENDING_APPLY,
+    });
+
+    await expect(
+      h.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: 'cust-1',
+          orderId: 'order-1',
+          idempotencyKey: 'idem-p4-2',
+        }),
+      ),
+    ).rejects.toThrow(PaymentReconciliationRequiredError);
+
+    // Same-key replay returns existing operation rather than failing or starting another attempt.
+    const replay = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        idempotencyKey: 'idem-p4-1',
+      }),
+    );
+    expect(replay.initiation?.replay).toBe(true);
+    expect(replay.attempts).toHaveLength(1);
+  });
+
+  it('Phase 5 (PAY-HIGH-01): InitiatePaymentHandler reopens overdue PENDING payment before scheduler and blocks customer reopen after manager cancellation', async () => {
+    const h = setupHarness();
+
+    // Fail attempt 1 so Payment returns to PENDING, then advance clock past Payment deadline without running expiration worker.
+    h.fakeGateway.setScenario('acct-1', {
+      initiateOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'GW_DOWN',
+        failureMessage: 'Down',
+      },
+    });
+    h.fakeGateway.setScenario('acct-2', {
+      initiateOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'GW_DOWN_2',
+        failureMessage: 'Down 2',
+      },
+    });
+
+    const first = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        idempotencyKey: 'idem-p5-1',
+      }),
+    );
+    expect(first.status).toBe(PAYMENT_STATUS.PENDING);
+
+    h.fakeGateway.resetScenarios();
+    // Advance clock beyond default 900s timeout (expiration scheduler has NOT run).
+    const clockSpy = vi
+      .spyOn(clock, 'now')
+      .mockReturnValue(new Date(NOW.getTime() + 2_000_000));
+    try {
+      const retried = await h.initiateHandler.execute(
+        new InitiatePaymentCommand({
+          customerId: 'cust-1',
+          orderId: 'order-1',
+          idempotencyKey: 'idem-p5-2',
+        }),
+      );
+      expect(retried.status).toBe(PAYMENT_STATUS.PROCESSING);
+      expect(retried.attempts.length).toBeGreaterThanOrEqual(3);
+    } finally {
+      clockSpy.mockRestore();
+    }
+  });
+
+  it('Phase 6 (PAY-CRIT-03): escalates stale PROCESSING refund to UNKNOWN -> MANUAL_ACTION_REQUIRED when provider lacks inquiry without resubmitting payout', async () => {
+    const h = setupHarness();
+    const initiated = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        idempotencyKey: 'idem-p6-1',
+      }),
+    );
+    const att = initiated.attempts[0]!;
+    await h.settlementService.verifyOrInquireAttempt({
+      attemptId: att.id,
+      mode: 'VERIFY',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      providerTransactionIdHint: att.providerTransactionId,
+    });
+
+    const requested = await h.requestRefundHandler.execute(
+      new RequestRefundCommand({
+        actorUserId: 'staff-1',
+        organizationId: 'org-1',
+        paymentId: initiated.id,
+        amountInToman: 120_000,
+        idempotencyKey: 'rfd-p6-app-1',
+      }),
+    );
+
+    const spyPersist = vi
+      .spyOn(h.refundExecService, 'persistRefundOutcome')
+      .mockRejectedValueOnce(new Error('SIMULATED_CRASH_BEFORE_PHASE3'));
+    await expect(
+      h.approveRefundHandler.execute(
+        new ApproveRefundCommand({
+          actorUserId: 'mgr-1',
+          organizationId: 'org-1',
+          refundId: requested.id,
+        }),
+      ),
+    ).rejects.toThrow('SIMULATED_CRASH_BEFORE_PHASE3');
+    spyPersist.mockRestore();
+
+    const spyRefundCall = vi.spyOn(h.fakeGateway, 'refundPayment');
+    h.fakeGateway.setCapabilities({ supportsInquiry: false });
+
+    const clockFuture = vi
+      .spyOn(clock, 'now')
+      .mockReturnValue(new Date(NOW.getTime() + 300_000));
+    try {
+      const esc = await h.refundExecService.recoverStaleProcessingRefund(
+        requested.id,
+        new Date(NOW.getTime() + 180_000),
+      );
+      expect(esc.escalated).toBe(true);
+      expect(esc.refund.status).toBe(REFUND_STATUS.UNKNOWN);
+
+      const resolved = await h.refundExecService.reconcileUnknownRefund(
+        requested.id,
+        { respectSchedule: true },
+      );
+      expect(resolved.status).toBe(REFUND_STATUS.MANUAL_ACTION_REQUIRED);
+      expect(resolved.reservesCapacity()).toBe(true);
+      expect(spyRefundCall).not.toHaveBeenCalled();
+    } finally {
+      spyRefundCall.mockRestore();
+      clockFuture.mockRestore();
+      h.fakeGateway.resetScenarios();
+    }
+  });
+
+  it('Phase 8 (PAY-HIGH-07): targets historical attemptId & original merchantAccountId in verify/reconcile and handles CANCELLED/EXPIRED non-success outcomes idempotently', async () => {
+    const h = setupHarness();
+
+    // 1. Start Attempt 1 on acct-1 -> fails definitively (Payment -> PENDING).
+    h.fakeGateway.setScenario('acct-1', {
+      initiateOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'ERR_1',
+        failureMessage: 'Temp down',
+      },
+    });
+    const first = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        selectedMerchantAccountId: 'acct-1',
+        idempotencyKey: 'idem-p8-1',
+      }),
+    );
+    const att1 = first.attempts[0]!;
+    expect(att1.merchantAccountId).toBe('acct-1');
+
+    // Start Attempt 2 on acct-2 while Attempt 1 exists, and deactivate acct-1.
+    h.fakeGateway.resetScenarios();
+    const second = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        selectedMerchantAccountId: 'acct-2',
+        idempotencyKey: 'idem-p8-2',
+      }),
+    );
+    expect(second.attempts).toHaveLength(2);
+    h.acc1.deactivate(NOW);
+
+    // Explicitly target Attempt 1 on ReconcilePaymentHandler: must inquire acct-1 / att1, NOT acct-2 / att2!
+    const spyInquire = vi.spyOn(h.fakeGateway, 'inquirePayment');
+    h.fakeGateway.setScenario(att1.id, {
+      inquireOutcome: {
+        outcome: 'SUCCEEDED',
+        providerTransactionId: 'late-tx-p8-1',
+        providerReference: 'late-ref-p8-1',
+        verifiedAmountInToman: 300_000,
+        verifiedCurrency: 'TOMAN',
+        verifiedAt: NOW,
+      },
+    });
+    const reconciled = await h.reconcilePaymentHandler.execute(
+      new ReconcilePaymentCommand({
+        actorUserId: 'mgr-1',
+        organizationId: 'org-1',
+        paymentId: first.id,
+        attemptId: att1.id,
+      }),
+    );
+    expect(spyInquire).toHaveBeenCalledTimes(1);
+    expect(spyInquire.mock.calls[0]![0]).toMatchObject({
+      attemptId: att1.id,
+      merchantAccountId: 'acct-1',
+    });
+    expect(reconciled.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    expect(reconciled.succeededAttemptId).toBe(att1.id);
+    spyInquire.mockRestore();
+
+    // 2. CANCELLED and EXPIRED non-success callback/verification outcomes must be handled idempotently (no 422!).
+    const hClosed = setupHarness();
+    const initClosed = await hClosed.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        selectedMerchantAccountId: 'acct-1',
+        idempotencyKey: 'idem-p8-closed',
+      }),
+    );
+    const closedAtt = initClosed.attempts[0]!;
+    const loadedPayment = (await hClosed.paymentRepo.findById(initClosed.id))!;
+
+    // Simulate EXPIRED attempt + EXPIRED payment (e.g. inquiry confirmed unpaid after expiry).
+    loadedPayment.recordAttemptUnknown({
+      attemptId: closedAtt.id,
+      reasonCode: 'TIMEOUT',
+      nextReconcileAt: NOW,
+      actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+      now: NOW,
+    });
+    loadedPayment.recordAttemptExpiredAfterInquiry({
+      attemptId: closedAtt.id,
+      now: new Date(NOW.getTime() + 1_200_000),
+    });
+
+    for (const outcome of [
+      {
+        outcome: 'FAILED_DEFINITIVE' as const,
+        failureCode: 'CANCELLED_AT_GW',
+        failureMessage: 'Cancelled by user',
+      },
+      {
+        outcome: 'PENDING' as const,
+        statusCode: 'PENDING',
+      },
+      {
+        outcome: 'UNKNOWN' as const,
+        reasonCode: 'LATE_TIMEOUT',
+        reasonMessage: 'Timeout',
+      },
+    ]) {
+      hClosed.fakeGateway.setScenario(closedAtt.id, {
+        verifyOutcome: outcome,
+        inquireOutcome: outcome,
+      });
+      const res = await hClosed.settlementService.verifyOrInquireAttempt({
+        attemptId: closedAtt.id,
+        mode: 'VERIFY',
+        actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+        callbackInboxRef: {
+          provider: 'FAKE',
+          merchantAccountId: 'acct-1',
+          deduplicationKey: `closed-${outcome.outcome}`,
+        },
+      });
+      expect(res.status).toBe(PAYMENT_STATUS.EXPIRED);
+      expect(res.requireAttempt(closedAtt.id).status).toBe(
+        PAYMENT_ATTEMPT_STATUS.EXPIRED,
+      );
+    }
+
+    // Also test VerifyPaymentHandler explicitly targeting CANCELLED attempt returns cleanly without 422.
+    const hCancel = setupHarness();
+    const cancelPayInit = await hCancel.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        selectedMerchantAccountId: 'acct-1',
+        idempotencyKey: 'idem-p8-cancel',
+      }),
+    );
+    const cPay = (await hCancel.paymentRepo.findById(cancelPayInit.id))!;
+    // Mark first FAILED, start unsent CREATED Attempt 2, then cancel Payment -> att2 is CANCELLED!
+    cPay.recordAttemptFailed({
+      attemptId: cancelPayInit.attempts[0]!.id,
+      failureCode: 'DECLINED',
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      now: NOW,
+    });
+    const attCancelled = cPay.startAttempt({
+      merchantAccountId: 'acct-1',
+      provider: GatewayProviderCode.FAKE,
+      routingDecisionMode: cPay.attempts[0]!.routingDecisionMode,
+      callbackTokenHash: 'tok-p8-c2',
+      now: NOW,
+    });
+    cPay.cancel({
+      actorType: PAYMENT_ACTOR_TYPE.CUSTOMER,
+      actorUserId: 'cust-1',
+      reason: 'Aborted',
+      now: NOW,
+    });
+
+    hCancel.fakeGateway.setScenario(attCancelled.id, {
+      verifyOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'NOT_FOUND',
+        failureMessage: 'Never submitted',
+      },
+    });
+    const afterCancelledVerify = await hCancel.verifyPaymentHandler.execute(
+      new VerifyPaymentCommand({
+        actorUserId: 'cust-1',
+        paymentId: cPay.id,
+        attemptId: attCancelled.id,
+      }),
+    );
+    expect(afterCancelledVerify.status).toBe(PAYMENT_STATUS.CANCELLED);
+    expect(
+      afterCancelledVerify.attempts.find((a) => a.id === attCancelled.id)
+        ?.status,
+    ).toBe(PAYMENT_ATTEMPT_STATUS.CANCELLED);
+  });
+
+  it('Phase 9: bounds repeated UNKNOWN inquiries for Payment & Refund, escalates to manual review with persisted audit trail, and supports late recovery', async () => {
+    const h = setupHarness();
+    h.fakeGateway.setScenario('acct-1', {
+      initiateOutcome: {
+        outcome: 'UNKNOWN',
+        reasonCode: 'BANK_TIMEOUT',
+        reasonMessage: 'Init timeout',
+      },
+      inquireOutcome: {
+        outcome: 'UNKNOWN',
+        reasonCode: 'BANK_STILL_UNKNOWN',
+        reasonMessage: 'No response yet',
+      },
+    });
+    const init = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        selectedMerchantAccountId: 'acct-1',
+        idempotencyKey: 'idem-p9-bounded',
+      }),
+    );
+    const attId = init.attempts[0]!.id;
+    expect(init.attempts[0]!.status).toBe(PAYMENT_ATTEMPT_STATUS.UNKNOWN);
+    expect(init.attempts[0]!.reconcileAttempts).toBe(0);
+
+    // 7 retries stay UNKNOWN with growing backoff; 8th escalates to MANUAL_REVIEW_REQUIRED (never FAILED!).
+    for (let i = 1; i <= 7; i += 1) {
+      const res = await h.settlementService.verifyOrInquireAttempt({
+        attemptId: attId,
+        mode: 'INQUIRE',
+        actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+      });
+      const att = res.requireAttempt(attId);
+      expect(att.status).toBe(PAYMENT_ATTEMPT_STATUS.UNKNOWN);
+      expect(att.reconcileAttempts).toBe(i);
+      expect(att.nextReconcileAt).not.toBeNull();
+    }
+
+    const escalated = await h.settlementService.verifyOrInquireAttempt({
+      attemptId: attId,
+      mode: 'INQUIRE',
+      actorType: PAYMENT_ACTOR_TYPE.SYSTEM,
+    });
+    const escAtt = escalated.requireAttempt(attId);
+    expect(escAtt.status).toBe(PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED);
+    expect(escAtt.reconcileAttempts).toBe(8);
+    expect(escAtt.nextReconcileAt).toBeNull();
+    expect(escAtt.manualReviewRequiredAt).not.toBeNull();
+    expect(escAtt.escalationReason).toBe('BANK_STILL_UNKNOWN');
+    expect(escalated.status).toBe(PAYMENT_STATUS.REQUIRES_RECONCILIATION);
+
+    // Late verified settlement succeeds cleanly even after escalation!
+    h.fakeGateway.setScenario(attId, {
+      inquireOutcome: {
+        outcome: 'SUCCEEDED',
+        providerTransactionId: 'tx-p9-late-win',
+        providerReference: 'ref-p9-late-win',
+        verifiedAmountInToman: 300_000,
+        verifiedCurrency: 'TOMAN',
+        verifiedAt: NOW,
+      },
+    });
+    const recovered = await h.reconcilePaymentHandler.execute(
+      new ReconcilePaymentCommand({
+        actorUserId: 'mgr-1',
+        organizationId: 'org-1',
+        paymentId: init.id,
+        attemptId: attId,
+      }),
+    );
+    expect(recovered.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+    expect(recovered.attempts[0]!.status).toBe(PAYMENT_ATTEMPT_STATUS.SUCCEEDED);
+
+    // Now verify Refund bounded retries -> MANUAL_ACTION_REQUIRED -> late SUCCEEDED!
+    h.fakeGateway.resetScenarios();
+    h.fakeGateway.setScenario('acct-1', {
+      refundOutcome: {
+        outcome: 'UNKNOWN',
+        reasonCode: 'REFUND_TIMEOUT',
+        reasonMessage: 'Refund timeout',
+      },
+      inquireRefundOutcome: {
+        outcome: 'UNKNOWN',
+        reasonCode: 'REFUND_STILL_UNKNOWN',
+        reasonMessage: 'Pending at bank',
+      },
+    });
+    const reqRefund = await h.requestRefundHandler.execute(
+      new RequestRefundCommand({
+        actorUserId: 'staff-1',
+        organizationId: 'org-1',
+        paymentId: init.id,
+        amountInToman: 100_000,
+        idempotencyKey: 'rfd-p9-1',
+      }),
+    );
+    const approvedUnknown = await h.approveRefundHandler.execute(
+      new ApproveRefundCommand({
+        actorUserId: 'mgr-1',
+        organizationId: 'org-1',
+        refundId: reqRefund.id,
+      }),
+    );
+    expect(approvedUnknown.status).toBe(REFUND_STATUS.UNKNOWN);
+
+    for (let i = 1; i <= 7; i += 1) {
+      const r = await h.refundExecService.reconcileUnknownRefund(reqRefund.id);
+      expect(r.status).toBe(REFUND_STATUS.UNKNOWN);
+      expect(r.reconcileAttempts).toBe(i);
+    }
+
+    const rEsc = await h.refundExecService.reconcileUnknownRefund(reqRefund.id);
+    expect(rEsc.status).toBe(REFUND_STATUS.MANUAL_ACTION_REQUIRED);
+    expect(rEsc.reconcileAttempts).toBe(8);
+    expect(rEsc.nextReconcileAt).toBeNull();
+    expect(rEsc.reservesCapacity()).toBe(true);
+
+    const lateRefund = await h.refundExecService.persistRefundOutcome({
+      refundId: reqRefund.id,
+      result: {
+        outcome: 'SUCCEEDED',
+        providerRefundReference: 'rfd-p9-late-win',
+        completedAt: NOW,
+      },
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      actorUserId: null,
+    });
+    expect(lateRefund.status).toBe(REFUND_STATUS.SUCCEEDED);
+  });
+
+  it('Phase 10 (PAY-HIGH-06): rotates MerchantAccount credential versions safely and fails closed when next version lacks provisioned secret', async () => {
+    const accounts = new Map<string, MerchantAccount>();
+    let txExists = false;
+    const orgRepo = {
+      findById: async (id: string) => accounts.get(id) ?? null,
+      findByIdForUpdate: async (id: string) => accounts.get(id) ?? null,
+      findByIds: async (orgId: string, ids: readonly string[]) =>
+        [...accounts.values()].filter(
+          (a) => a.organizationId === orgId && ids.includes(a.id),
+        ),
+      findByOrganization: async (orgId: string) =>
+        [...accounts.values()].filter((a) => a.organizationId === orgId),
+      findByCredentialSecretRef: async (ref: string) =>
+        [...accounts.values()].find(
+          (a) => a.credentialSecretRef.value === ref,
+        ) ?? null,
+      hasTransactions: async () => txExists,
+      save: async (account: MerchantAccount) => {
+        accounts.set(account.id, account);
+      },
+      update: async (account: MerchantAccount) => {
+        accounts.set(account.id, account);
+      },
+    };
+    const rotRef = 'ORG_ROTATE_UNIT_REF';
+    const prevV1 = process.env[`PAYMENT_CREDENTIAL_ORG_ORG_ROT__${rotRef}__V1`];
+    const prevV2 = process.env[`PAYMENT_CREDENTIAL_ORG_ORG_ROT__${rotRef}__V2`];
+    process.env[`PAYMENT_CREDENTIAL_ORG_ORG_ROT__${rotRef}__V1`] =
+      JSON.stringify({
+        merchantKey: 'unit-key-v1',
+        callbackSigningSecret: 'unit-cb-v1',
+      });
+    delete process.env[`PAYMENT_CREDENTIAL_ORG_ORG_ROT__${rotRef}__V2`];
+
+    try {
+      const resolver = new EnvPaymentSecretResolver(undefined, {
+        requireExplicitTenantBinding: true,
+      });
+      const fakeGateway = new FakePaymentGatewayAdapter();
+      const registry = new DefaultPaymentGatewayRegistry();
+      registry.register(fakeGateway);
+      const authPort = {
+        canReadOrganizationPayments: async () => true,
+        canManageOrganizationPayments: async () => true,
+        canReadBranchPayments: async () => true,
+        canManageBranchRouting: async () => true,
+        canRequestRefund: async () => true,
+        canApproveRefund: async () => true,
+      };
+      const orgBranchPort = {
+        findOrganizationById: async (id: string) => ({
+          id,
+          status: 'ACTIVE',
+        }),
+        findBranchById: async () => null,
+        findBranchesByOrganizationAndIds: async () => [],
+      };
+      const txRunner = {
+        execute: async <T>(work: (tx: unknown) => Promise<T>) =>
+          work({} as never),
+      } as never;
+
+      const createHandler = new CreateMerchantAccountHandler(
+        orgRepo,
+        authPort,
+        orgBranchPort,
+        registry,
+        resolver,
+        clock,
+      );
+      const updateHandler = new UpdateMerchantAccountHandler(
+        orgRepo,
+        authPort,
+        orgBranchPort,
+        resolver,
+        txRunner,
+        clock,
+      );
+
+      const created = await createHandler.execute(
+        new CreateMerchantAccountCommand({
+          actorUserId: 'admin-1',
+          organizationId: 'org-rot',
+          provider: 'FAKE',
+          displayName: 'Rotatable Fake',
+          environment: MERCHANT_ACCOUNT_ENVIRONMENT.SANDBOX,
+          credentialSecretRef: rotRef,
+        }),
+      );
+      expect(created.activeCredentialVersion).toBe(1);
+
+      // Rotating without provisioning __V2 fails closed.
+      await expect(
+        updateHandler.execute(
+          new UpdateMerchantAccountCommand({
+            actorUserId: 'admin-1',
+            organizationId: 'org-rot',
+            merchantAccountId: created.id,
+            rotateCredentialVersion: true,
+          }),
+        ),
+      ).rejects.toThrow(MerchantAccountCredentialRefUnavailableError);
+
+      // Once transactions exist, credentialSecretRef cannot be reassigned,
+      // yet rotating version (once __V2 is provisioned) succeeds cleanly!
+      txExists = true;
+      await expect(
+        updateHandler.execute(
+          new UpdateMerchantAccountCommand({
+            actorUserId: 'admin-1',
+            organizationId: 'org-rot',
+            merchantAccountId: created.id,
+            credentialSecretRef: 'OTHER_REF',
+          }),
+        ),
+      ).rejects.toThrow();
+
+      process.env[`PAYMENT_CREDENTIAL_ORG_ORG_ROT__${rotRef}__V2`] =
+        JSON.stringify({
+          merchantKey: 'unit-key-v2',
+          callbackSigningSecret: 'unit-cb-v2',
+        });
+
+      const rotated = await updateHandler.execute(
+        new UpdateMerchantAccountCommand({
+          actorUserId: 'admin-1',
+          organizationId: 'org-rot',
+          merchantAccountId: created.id,
+          rotateCredentialVersion: true,
+        }),
+      );
+      expect(rotated.activeCredentialVersion).toBe(2);
+      expect(rotated.credentialConfigured).toBe(true);
+    } finally {
+      if (prevV1 === undefined) {
+        delete process.env[`PAYMENT_CREDENTIAL_ORG_ORG_ROT__${rotRef}__V1`];
+      } else {
+        process.env[`PAYMENT_CREDENTIAL_ORG_ORG_ROT__${rotRef}__V1`] = prevV1;
+      }
+      if (prevV2 === undefined) {
+        delete process.env[`PAYMENT_CREDENTIAL_ORG_ORG_ROT__${rotRef}__V2`];
+      } else {
+        process.env[`PAYMENT_CREDENTIAL_ORG_ORG_ROT__${rotRef}__V2`] = prevV2;
+      }
+    }
   });
 });

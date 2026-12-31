@@ -137,6 +137,7 @@ export interface PaymentRepository {
   findStaleInFlightAttemptCandidates(
     staleBefore: Date,
     limit: number,
+    awaitingCustomerExpiresBefore?: Date,
   ): Promise<
     readonly { readonly paymentId: string; readonly attemptId: string }[]
   >;

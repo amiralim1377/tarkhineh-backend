@@ -220,6 +220,8 @@ export class RequestRefundHandler implements ICommandHandler<
           paymentAttemptId: targetAttempt.id,
           provider: targetAttempt.provider,
           merchantAccountId: targetAttempt.merchantAccountId,
+          credentialSecretRef: targetAttempt.credentialSecretRef,
+          credentialVersion: targetAttempt.credentialVersion,
           providerTransactionId: targetAttempt.providerTransactionId,
           sourceType: isExcessRefund
             ? REFUND_SOURCE_TYPE.EXCESS_PAYMENT

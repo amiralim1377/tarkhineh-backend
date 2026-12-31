@@ -3,6 +3,7 @@ import { Campaign } from '../entities/campaign.js';
 import { Coupon } from '../entities/coupon.js';
 import { Promotion } from '../entities/promotion.js';
 import { PROMOTION_ACTIVATION_MODE } from '../types/activation-mode.type.js';
+import { CAMPAIGN_STATUS } from '../types/campaign-status.type.js';
 import { DISCOUNT_EFFECT_TYPE } from '../types/discount-effect-type.type.js';
 import { DISCOUNT_TARGET_REFERENCE_TYPE } from '../types/discount-target-reference-type.type.js';
 import { DISCOUNT_TARGET_TYPE } from '../types/discount-target-type.type.js';
@@ -126,16 +127,22 @@ describe('Promotion Eligibility, Coupon Validation & Stacking Domain Services', 
   });
 
   it('evaluates category targets accurately, ignores non-orderable items, pauses under paused campaign, and deduplicates AUTOMATIC_AND_COUPON without consuming coupon quota', () => {
-    const campaign = Campaign.create({
+    const campaign = Campaign.reconstitute({
       id: 'camp-1',
       organizationId: 'org-1',
       ownerType: PROMOTION_OWNER_TYPE.ORGANIZATION,
+      ownerBranchId: null,
       name: 'Summer Pizza',
+      description: null,
       scopeType: EXECUTION_SCOPE_TYPE.ALL_ORGANIZATION_BRANCHES,
+      selectedBranchIds: [],
       startsAt: start,
       endsAt: end,
-      status: 'ENABLED',
-      now: start,
+      status: CAMPAIGN_STATUS.ENABLED,
+      version: 1,
+      createdByUserId: null,
+      createdAt: start,
+      updatedAt: start,
     });
 
     const dualPromo = Promotion.create({

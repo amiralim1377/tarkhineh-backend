@@ -42,6 +42,17 @@ export class MerchantAccountDuplicateError extends ApplicationError {
   }
 }
 
+export class MerchantAccountCredentialRefUnavailableError extends ApplicationError {
+  override readonly code = 'PAYMENT.MERCHANT_ACCOUNT_CREDENTIAL_UNAVAILABLE';
+  override readonly category: ErrorCategory = ERROR_CATEGORY.BUSINESS_RULE;
+
+  constructor() {
+    super(
+      'The requested credential reference is unavailable or not configured for this organization.',
+    );
+  }
+}
+
 export class PaymentRoutingPolicyNotFoundError extends ApplicationError {
   override readonly code = 'PAYMENT.ROUTING_POLICY_NOT_FOUND';
   override readonly category: ErrorCategory = ERROR_CATEGORY.NOT_FOUND;

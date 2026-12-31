@@ -55,6 +55,16 @@ export interface PaymentRequiresReconciliationEvent extends BasePaymentDomainEve
   readonly reasonCode: string | null;
 }
 
+export interface PaymentAttemptManualReviewRequiredEvent extends BasePaymentDomainEvent {
+  readonly eventType: 'payment.attempt_manual_review_required';
+  readonly aggregateType: 'Payment';
+  readonly attemptId: string;
+  readonly provider: string;
+  readonly merchantAccountId: string;
+  readonly reconcileAttempts: number;
+  readonly escalationReason: string | null;
+}
+
 export interface PaymentSucceededEvent extends BasePaymentDomainEvent {
   readonly eventType: 'payment.succeeded';
   readonly aggregateType: 'Payment';
@@ -180,6 +190,7 @@ export type PaymentDomainEvent =
   | PaymentAttemptCreatedEvent
   | PaymentAttemptFailedEvent
   | PaymentRequiresReconciliationEvent
+  | PaymentAttemptManualReviewRequiredEvent
   | PaymentSucceededEvent
   | PaymentFailedEvent
   | PaymentCancelledEvent

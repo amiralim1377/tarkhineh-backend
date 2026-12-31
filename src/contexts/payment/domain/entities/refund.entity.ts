@@ -38,6 +38,8 @@ export interface RequestRefundInput {
   readonly paymentAttemptId: string;
   readonly provider: GatewayProviderCode;
   readonly merchantAccountId: string;
+  readonly credentialSecretRef?: string | null;
+  readonly credentialVersion?: number;
   readonly providerTransactionId: string;
   readonly sourceType: RefundSourceType;
   readonly sourceReferenceId?: string | null;
@@ -59,6 +61,8 @@ export interface ReconstituteRefundInput {
   readonly paymentAttemptId: string;
   readonly provider: GatewayProviderCode;
   readonly merchantAccountId: string;
+  readonly credentialSecretRef?: string | null;
+  readonly credentialVersion?: number;
   readonly providerTransactionId: string;
   readonly providerRefundReference: string | null;
   readonly sourceType: RefundSourceType;
@@ -98,6 +102,8 @@ export class Refund extends Entity<UniqueId> {
   private readonly _paymentAttemptId: string;
   private readonly _provider: GatewayProviderCode;
   private readonly _merchantAccountId: string;
+  private readonly _credentialSecretRef: string | null;
+  private readonly _credentialVersion: number;
   private readonly _providerTransactionId: string;
   private _providerRefundReference: string | null;
   private readonly _sourceType: RefundSourceType;
@@ -138,6 +144,8 @@ export class Refund extends Entity<UniqueId> {
     this._paymentAttemptId = props.paymentAttemptId;
     this._provider = props.provider;
     this._merchantAccountId = props.merchantAccountId;
+    this._credentialSecretRef = props.credentialSecretRef ?? null;
+    this._credentialVersion = props.credentialVersion ?? 1;
     this._providerTransactionId = props.providerTransactionId;
     this._providerRefundReference = props.providerRefundReference;
     this._sourceType = props.sourceType;
@@ -219,6 +227,15 @@ export class Refund extends Entity<UniqueId> {
         'merchantAccountId',
         128,
       ),
+      credentialSecretRef: normalizeOptionalPaymentText(
+        input.credentialSecretRef,
+        'credentialSecretRef',
+        128,
+      ),
+      credentialVersion:
+        input.credentialVersion === undefined
+          ? 1
+          : assertPositiveVersion(input.credentialVersion),
       providerTransactionId: normalizeRequiredPaymentText(
         input.providerTransactionId,
         'providerTransactionId',
@@ -456,7 +473,7 @@ export class Refund extends Entity<UniqueId> {
     });
   }
 
-  startExecution(nowInput: Date): void {
+  startExecution(nowInput: Date, staleLeaseSeconds = 120): void {
     if (!this._approvedByUserId || !this._approvedAt) {
       throw new RefundApprovalRequiredError(this.id);
     }
@@ -468,10 +485,13 @@ export class Refund extends Entity<UniqueId> {
     }
 
     const now = assertValidPaymentTimestamp(nowInput, 'now');
+    const boundedLeaseSeconds = Math.max(1, Math.trunc(staleLeaseSeconds));
     this._executionAttempts += 1;
     this._failureCode = null;
     this._failureMessage = null;
-    this._nextReconcileAt = null;
+    this._nextReconcileAt = new Date(
+      now.getTime() + boundedLeaseSeconds * 1000,
+    );
 
     this.transition(
       REFUND_STATUS.PROCESSING,
@@ -480,6 +500,36 @@ export class Refund extends Entity<UniqueId> {
       'EXECUTION_STARTED',
       now,
     );
+  }
+
+  isStaleProcessing(nowInput: Date, staleBeforeInput: Date): boolean {
+    if (this._status !== REFUND_STATUS.PROCESSING) {
+      return false;
+    }
+    const now = assertValidPaymentTimestamp(nowInput, 'now');
+    const staleBefore = assertValidPaymentTimestamp(
+      staleBeforeInput,
+      'staleBefore',
+    );
+    if (this._nextReconcileAt) {
+      return this._nextReconcileAt.getTime() <= now.getTime();
+    }
+    return this._updatedAt.getTime() <= staleBefore.getTime();
+  }
+
+  claimInquiryLease(leaseUntilInput: Date, nowInput: Date): void {
+    if (this._status !== REFUND_STATUS.UNKNOWN) {
+      throw new RefundStateTransitionNotAllowedError(
+        this._status,
+        REFUND_STATUS.UNKNOWN,
+        'Only an UNKNOWN refund can claim a reconciliation inquiry lease.',
+      );
+    }
+    this._nextReconcileAt = assertValidPaymentTimestamp(
+      leaseUntilInput,
+      'leaseUntil',
+    );
+    this._updatedAt = assertValidPaymentTimestamp(nowInput, 'now');
   }
 
   requireManualHandling(input: {
@@ -544,7 +594,8 @@ export class Refund extends Entity<UniqueId> {
     }
     if (
       this._status !== REFUND_STATUS.PROCESSING &&
-      this._status !== REFUND_STATUS.UNKNOWN
+      this._status !== REFUND_STATUS.UNKNOWN &&
+      this._status !== REFUND_STATUS.MANUAL_ACTION_REQUIRED
     ) {
       throw new RefundStateTransitionNotAllowedError(
         this._status,
@@ -753,6 +804,59 @@ export class Refund extends Entity<UniqueId> {
     });
   }
 
+  /**
+   * Escalates an exhausted UNKNOWN refund explicitly to MANUAL_ACTION_REQUIRED
+   * after max reconciliation retries, preserving capacity and audit trail without
+   * falsely treating an unresolved payout as FAILED.
+   */
+  escalateUnknownToManualHandling(input: {
+    readonly reasonCode?: string | null;
+    readonly reasonMessage?: string | null;
+    readonly now: Date;
+  }): void {
+    if (this._status === REFUND_STATUS.MANUAL_ACTION_REQUIRED) {
+      return;
+    }
+    if (this._status !== REFUND_STATUS.UNKNOWN) {
+      throw new RefundStateTransitionNotAllowedError(
+        this._status,
+        REFUND_STATUS.MANUAL_ACTION_REQUIRED,
+      );
+    }
+    const now = assertValidPaymentTimestamp(input.now, 'now');
+    this._reconcileAttempts += 1;
+    this._failureCode =
+      sanitizeProviderText(input.reasonCode, 100) ?? this._failureCode;
+    const reasonText =
+      sanitizeProviderText(input.reasonMessage, 500) ??
+      'MAX_RECONCILE_ATTEMPTS_EXHAUSTED';
+    this._failureMessage = reasonText;
+    this._nextReconcileAt = null;
+
+    this.transition(
+      REFUND_STATUS.MANUAL_ACTION_REQUIRED,
+      PAYMENT_ACTOR_TYPE.SYSTEM,
+      null,
+      reasonText,
+      now,
+    );
+
+    this._domainEvents.push({
+      eventType: 'refund.manual_action_required',
+      schemaVersion: 1,
+      occurredAt: now,
+      organizationId: this._organizationId,
+      branchId: this._branchId,
+      orderId: this._orderId,
+      paymentId: this._paymentId,
+      aggregateType: 'Refund',
+      aggregateId: this.id,
+      refundId: this.id,
+      provider: this._provider.value,
+      reason: reasonText,
+    });
+  }
+
   reopenForRetry(input: {
     readonly managerUserId: string;
     readonly now: Date;
@@ -840,6 +944,14 @@ export class Refund extends Entity<UniqueId> {
 
   get merchantAccountId(): string {
     return this._merchantAccountId;
+  }
+
+  get credentialSecretRef(): string | null {
+    return this._credentialSecretRef;
+  }
+
+  get credentialVersion(): number {
+    return this._credentialVersion;
   }
 
   get providerTransactionId(): string {

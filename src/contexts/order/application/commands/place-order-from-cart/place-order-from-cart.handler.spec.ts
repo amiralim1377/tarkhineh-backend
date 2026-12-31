@@ -138,6 +138,7 @@ function createSut() {
   const savedOrders: unknown[] = [];
   const orderRepository: OrderRepository = {
     findById: vi.fn().mockResolvedValue(null),
+    findByIdForUpdate: vi.fn().mockResolvedValue(null),
     findByOrderNumber: vi.fn().mockResolvedValue(null),
     findByIdempotencyKey: vi.fn().mockResolvedValue(null),
     findBySourceCartId: vi.fn().mockResolvedValue(null),

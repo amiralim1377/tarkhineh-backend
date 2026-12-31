@@ -57,6 +57,35 @@ export class PrismaMerchantAccountRepository implements MerchantAccountRepositor
     }
   }
 
+  async findByIdForUpdate(
+    merchantAccountId: string,
+    transactionContext: TransactionContext,
+  ): Promise<MerchantAccount | null> {
+    try {
+      if (!(transactionContext instanceof PrismaTransactionContext)) {
+        throw new TypeError('Expected PrismaTransactionContext.');
+      }
+      const tx = transactionContext.getClient();
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id"
+        FROM "merchant_accounts"
+        WHERE "id" = ${merchantAccountId}
+        FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        return null;
+      }
+      const record = await tx.merchantAccount.findUnique({
+        where: { id: merchantAccountId },
+      });
+      return record
+        ? PrismaPaymentMapper.merchantAccountToDomain(record)
+        : null;
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
   async findByIds(
     organizationId: string,
     ids: readonly string[],
@@ -91,6 +120,25 @@ export class PrismaMerchantAccountRepository implements MerchantAccountRepositor
         orderBy: { createdAt: 'asc' },
       });
       return records.map((r) => PrismaPaymentMapper.merchantAccountToDomain(r));
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
+  async findByCredentialSecretRef(
+    credentialSecretRef: string,
+    transactionContext?: TransactionContext,
+  ): Promise<MerchantAccount | null> {
+    try {
+      const record = await resolveClient(
+        this.prisma,
+        transactionContext,
+      ).merchantAccount.findUnique({
+        where: { credentialSecretRef },
+      });
+      return record
+        ? PrismaPaymentMapper.merchantAccountToDomain(record)
+        : null;
     } catch (error) {
       throw normalizePrismaError(error);
     }
@@ -136,6 +184,7 @@ export class PrismaMerchantAccountRepository implements MerchantAccountRepositor
           displayName: account.displayName,
           environment: account.environment,
           credentialSecretRef: account.credentialSecretRef.value,
+          activeCredentialVersion: account.activeCredentialVersion,
           branchEligibilityMode: account.branchEligibilityMode,
           allowedBranchIds: [...account.allowedBranchIds],
           status: account.status,
@@ -162,10 +211,15 @@ export class PrismaMerchantAccountRepository implements MerchantAccountRepositor
         this.prisma,
         transactionContext,
       ).merchantAccount.updateMany({
-        where: { id: account.id, version: expectedVersion },
+        where: {
+          id: account.id,
+          organizationId: account.organizationId,
+          version: expectedVersion,
+        },
         data: {
           displayName: account.displayName,
           credentialSecretRef: account.credentialSecretRef.value,
+          activeCredentialVersion: account.activeCredentialVersion,
           branchEligibilityMode: account.branchEligibilityMode,
           allowedBranchIds: [...account.allowedBranchIds],
           status: account.status,

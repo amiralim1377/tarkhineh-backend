@@ -5,6 +5,7 @@ import { Campaign } from '../../domain/entities/campaign.js';
 import { Coupon } from '../../domain/entities/coupon.js';
 import { Promotion } from '../../domain/entities/promotion.js';
 import { CampaignPromotionIncompatibilityError } from '../../domain/errors/campaign-promotion-incompatibility.error.js';
+import { CAMPAIGN_STATUS } from '../../domain/types/campaign-status.type.js';
 import { PROMOTION_ACTIVATION_MODE } from '../../domain/types/activation-mode.type.js';
 import { DISCOUNT_EFFECT_TYPE } from '../../domain/types/discount-effect-type.type.js';
 import { DISCOUNT_TARGET_TYPE } from '../../domain/types/discount-target-type.type.js';
@@ -20,8 +21,8 @@ import type { PromotionAuthorizationPort } from '../ports/promotion-authorizatio
 import type { PromotionMenuReadPort } from '../ports/promotion-menu-read.port.js';
 import type { PromotionOrganizationReadPort } from '../ports/promotion-organization-read.port.js';
 import type {
-  PromotionMutationTransaction,
-  PromotionTransactionRunner,
+  PromotionUnitOfWork,
+  PromotionUnitOfWorkContext,
 } from '../ports/promotion-unit-of-work.port.js';
 import type { PromotionRepository } from '../ports/promotion.repository.port.js';
 import { PromotionScopeAndTargetValidatorService } from '../services/promotion-scope-and-target-validator.service.js';
@@ -117,28 +118,33 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
       findMenuCategoriesByIds: vi.fn().mockResolvedValue(new Map()),
       findBranchMenuCategoriesByIds: vi.fn().mockResolvedValue(new Map()),
     };
-    const tx: PromotionMutationTransaction = {
-      findAndLockCampaign: (orgId, id) => campaignRepo.findById(orgId, id),
-      findAndLockPromotion: (orgId, id) => promotionRepo.findById(orgId, id),
-      findAndLockAttachedPromotions: (orgId, campId) =>
-        promotionRepo.findAttachedToCampaign(orgId, campId),
-      findAndLockCouponsByPromotionId: (orgId, promoId) =>
-        couponRepo.findByPromotionId(orgId, promoId),
-      findAndLockCoupon: (orgId, id) => couponRepo.findById(orgId, id),
-      reconcilePromotionCountersFromLedger: (orgId, id) =>
-        promotionRepo.findById(orgId, id),
-      reconcileCouponCountersFromLedger: (orgId, id) =>
-        couponRepo.findById(orgId, id),
-      savePromotion: (promo) => promotionRepo.save(promo),
-      updatePromotion: (promo) => promotionRepo.update(promo),
-      updateCampaign: (camp) => campaignRepo.update(camp),
-      saveCoupon: (coupon) => couponRepo.save(coupon),
-      updateCoupon: (coupon) => couponRepo.update(coupon),
+    const uowContext: PromotionUnitOfWorkContext = {
+      campaignRepository: {
+        findAndLockCampaign: (orgId, id) => campaignRepo.findById(orgId, id),
+        updateCampaign: (camp) => campaignRepo.update(camp),
+      },
+      promotionRepository: {
+        findAndLockPromotion: (orgId, id) => promotionRepo.findById(orgId, id),
+        findAndLockAttachedPromotions: (orgId, campId) =>
+          promotionRepo.findAttachedToCampaign(orgId, campId),
+        reconcilePromotionCountersFromLedger: (orgId, id) =>
+          promotionRepo.findById(orgId, id),
+        savePromotion: (promo) => promotionRepo.save(promo),
+        updatePromotion: (promo) => promotionRepo.update(promo),
+      },
+      couponRepository: {
+        findAndLockCouponsByPromotionId: (orgId, promoId) =>
+          couponRepo.findByPromotionId(orgId, promoId),
+        findAndLockCoupon: (orgId, id) => couponRepo.findById(orgId, id),
+        reconcileCouponCountersFromLedger: (orgId, id) =>
+          couponRepo.findById(orgId, id),
+        saveCoupon: (coupon) => couponRepo.save(coupon),
+        updateCoupon: (coupon) => couponRepo.update(coupon),
+      },
     };
-    const transactionRunner: PromotionTransactionRunner = {
-      run: async <T>(
-        work: (runnerTx: PromotionMutationTransaction) => Promise<T>,
-      ) => work(tx),
+    const unitOfWork: PromotionUnitOfWork = {
+      execute: async <T>(work: (ctx: PromotionUnitOfWorkContext) => Promise<T>) =>
+        work(uowContext),
     };
     const validator = new PromotionScopeAndTargetValidatorService(
       orgReadPort,
@@ -150,22 +156,29 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
       campaignRepo,
       promotionRepo,
       couponRepo,
-      transactionRunner,
+      unitOfWork,
       validator,
     };
   }
 
   it('prevents UpdateCampaignHandler from shrinking campaign schedule when an attached promotion exceeds the new window', async () => {
     const deps = createDeps();
-    const campaign = Campaign.create({
+    const campaign = Campaign.reconstitute({
       id: 'camp-1',
       organizationId: 'org-1',
       ownerType: PROMOTION_OWNER_TYPE.ORGANIZATION,
+      ownerBranchId: null,
       name: 'July',
+      description: null,
       scopeType: EXECUTION_SCOPE_TYPE.ALL_ORGANIZATION_BRANCHES,
+      selectedBranchIds: [],
       startsAt: start,
       endsAt: end,
-      now: start,
+      status: CAMPAIGN_STATUS.DRAFT,
+      version: 1,
+      createdByUserId: null,
+      createdAt: start,
+      updatedAt: start,
     });
     const promo = Promotion.create({
       id: 'promo-1',
@@ -192,7 +205,7 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
     const handler = new UpdateCampaignHandler(
       deps.authPort,
       deps.campaignRepo,
-      deps.transactionRunner,
+      deps.unitOfWork,
       deps.validator,
       clock,
       logger,
@@ -213,15 +226,22 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
 
   it('forbids AttachPromotionToCampaign when promotion is already attached to another campaign or actor lacks permission on target', async () => {
     const deps = createDeps();
-    const campaign = Campaign.create({
+    const campaign = Campaign.reconstitute({
       id: 'camp-2',
       organizationId: 'org-1',
       ownerType: PROMOTION_OWNER_TYPE.ORGANIZATION,
+      ownerBranchId: null,
       name: 'Target Campaign',
+      description: null,
       scopeType: EXECUTION_SCOPE_TYPE.ALL_ORGANIZATION_BRANCHES,
+      selectedBranchIds: [],
       startsAt: start,
       endsAt: end,
-      now: start,
+      status: CAMPAIGN_STATUS.DRAFT,
+      version: 1,
+      createdByUserId: null,
+      createdAt: start,
+      updatedAt: start,
     });
     const promo = Promotion.create({
       id: 'promo-1',
@@ -247,7 +267,7 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
       deps.authPort,
       deps.campaignRepo,
       deps.promotionRepo,
-      deps.transactionRunner,
+      deps.unitOfWork,
       clock,
       logger,
     );
@@ -308,7 +328,7 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
     const handler = new UpdatePromotionHandler(
       deps.authPort,
       deps.promotionRepo,
-      deps.transactionRunner,
+      deps.unitOfWork,
       deps.validator,
       clock,
       logger,
@@ -353,7 +373,7 @@ describe('Promotion Command Handlers Invariants & Authorization', () => {
     const handler = new CreateCouponHandler(
       deps.authPort,
       deps.promotionRepo,
-      deps.transactionRunner,
+      deps.unitOfWork,
       deps.validator,
       clock,
       logger,

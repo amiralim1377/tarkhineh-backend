@@ -100,6 +100,7 @@ describe('PrismaBranchMenuItemRepository', () => {
       // Act
       const result = await repository.findById(
         'organization-1',
+        'branch-1',
         'branch-menu-item-1',
       );
 
@@ -115,6 +116,7 @@ describe('PrismaBranchMenuItemRepository', () => {
         where: {
           id: 'branch-menu-item-1',
           organizationId: 'organization-1',
+          branchId: 'branch-1',
         },
       });
     });
@@ -126,6 +128,7 @@ describe('PrismaBranchMenuItemRepository', () => {
       // Act
       const result = await repository.findById(
         'organization-1',
+        'branch-1',
         'unknown-branch-menu-item',
       );
 
@@ -141,7 +144,7 @@ describe('PrismaBranchMenuItemRepository', () => {
 
       // Act & Assert
       await expect(
-        repository.findById('organization-1', 'branch-menu-item-1'),
+        repository.findById('organization-1', 'branch-1', 'branch-menu-item-1'),
       ).rejects.toBe(error);
 
       expect(normalizePrismaError).not.toHaveBeenCalled();
@@ -155,7 +158,7 @@ describe('PrismaBranchMenuItemRepository', () => {
 
       // Act & Assert
       await expect(
-        repository.findById('organization-1', 'branch-menu-item-1'),
+        repository.findById('organization-1', 'branch-1', 'branch-menu-item-1'),
       ).rejects.toThrow('Normalized Prisma error.');
 
       expect(normalizePrismaError).toHaveBeenCalledWith(error);

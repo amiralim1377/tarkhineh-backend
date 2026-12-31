@@ -173,6 +173,8 @@ export class PaymentBranchRejectionService implements PaymentBranchRejectionCont
         paymentAttemptId: winningAttempt.id,
         provider: winningAttempt.provider,
         merchantAccountId: winningAttempt.merchantAccountId,
+        credentialSecretRef: winningAttempt.credentialSecretRef,
+        credentialVersion: winningAttempt.credentialVersion,
         providerTransactionId: winningAttempt.providerTransactionId,
         sourceType: decision.sourceType,
         sourceReferenceId: input.orderId,

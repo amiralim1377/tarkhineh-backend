@@ -49,6 +49,7 @@ import type {
 import {
   CancelPaymentRequestDto,
   InitiatePaymentRequestDto,
+  TargetPaymentAttemptRequestDto,
 } from '../dto/payment-request.dto.js';
 import {
   AvailableGatewaysResponseDto,
@@ -211,6 +212,7 @@ export class CustomerPaymentsController {
   async verifyPayment(
     @CurrentUser() principal: AuthenticatedPrincipal,
     @Param('paymentId') paymentId: string,
+    @Body() body: TargetPaymentAttemptRequestDto,
   ): Promise<PaymentResponseDto> {
     const result = await this.commandBus.execute<
       VerifyPaymentCommand,
@@ -219,6 +221,7 @@ export class CustomerPaymentsController {
       new VerifyPaymentCommand({
         actorUserId: principal.userId,
         paymentId,
+        attemptId: body?.attemptId ?? null,
       }),
     );
     return PaymentResponseDto.from(result);

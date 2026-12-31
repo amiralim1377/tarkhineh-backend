@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Clock } from '../../../../../shared/application/ports/clock.port.js';
 import type { LoggerPort } from '../../../../../shared/application/ports/logger.port.js';
 import { Cart } from '../../../domain/entities/cart.js';
+import { CartOwnerType } from '../../../domain/enums/cart-owner-type.enum.js';
 import { CartStatus } from '../../../domain/enums/cart-status.enum.js';
 import { CartBranchConflictResolutionRequiredError } from '../../errors/cart-branch-conflict-resolution-required.error.js';
 import type { CartMenuReadPort } from '../../ports/cart-menu-read.port.js';
@@ -10,6 +11,7 @@ import type { CartUnitOfWork } from '../../ports/cart-unit-of-work.port.js';
 import type { CartRepository } from '../../ports/cart.repository.port.js';
 import type { GuestCartSessionRepository } from '../../ports/guest-cart-session.repository.port.js';
 import { CartReadModelAssembler } from '../../services/cart-read-model.assembler.js';
+import { GuestCartTransferService } from '../../services/guest-cart-transfer.service.js';
 import { ClaimGuestCartCommand } from '../claim-guest-cart/claim-guest-cart.command.js';
 import { ClaimGuestCartHandler } from '../claim-guest-cart/claim-guest-cart.handler.js';
 import { ReplaceCartCommand } from '../replace-cart/replace-cart.command.js';
@@ -31,6 +33,8 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
       findActiveByOwner: vi.fn(),
       save: vi.fn(),
       update: vi.fn().mockResolvedValue(undefined),
+      findCartsEligibleForAbandonment: vi.fn().mockResolvedValue([]),
+      findCartsEligibleForExpiration: vi.fn().mockResolvedValue([]),
     };
     const guestCartSessionRepository: GuestCartSessionRepository = {
       findByTokenHash: vi.fn(),
@@ -94,6 +98,7 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
       }),
     };
     const assembler = new CartReadModelAssembler(menuReadPort, pricingPort);
+    const guestCartTransferService = new GuestCartTransferService();
 
     return {
       cartRepository,
@@ -103,6 +108,7 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
         clock,
         logger,
         assembler,
+        guestCartTransferService,
       ),
       replaceHandler: new ReplaceCartHandler(
         unitOfWork,
@@ -118,7 +124,7 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
       createHarness();
 
     const guestCart = Cart.create({
-      owner: { type: 'GUEST', guestId: 'guest-1' },
+      owner: { type: CartOwnerType.GUEST, guestId: 'guest-1' },
     });
     guestCart.addItem({
       branchId: 'branch-vanak',
@@ -154,7 +160,7 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
       createHarness();
 
     const customerCart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId: 'customer-1' },
+      owner: { type: CartOwnerType.CUSTOMER, customerId: 'customer-1' },
     });
     customerCart.addItem({
       branchId: 'branch-vanak',
@@ -163,7 +169,7 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
     });
 
     const guestCart = Cart.create({
-      owner: { type: 'GUEST', guestId: 'guest-1' },
+      owner: { type: CartOwnerType.GUEST, guestId: 'guest-1' },
     });
     guestCart.addItem({
       branchId: 'branch-vanak',
@@ -208,7 +214,7 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
       createHarness();
 
     const customerCart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId: 'customer-1' },
+      owner: { type: CartOwnerType.CUSTOMER, customerId: 'customer-1' },
     });
     customerCart.addItem({
       branchId: 'branch-vanak',
@@ -217,7 +223,7 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
     });
 
     const guestCart = Cart.create({
-      owner: { type: 'GUEST', guestId: 'guest-1' },
+      owner: { type: CartOwnerType.GUEST, guestId: 'guest-1' },
     });
     guestCart.addItem({
       branchId: 'branch-ekbatan',
@@ -248,7 +254,7 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
       createHarness();
 
     const customerCart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId: 'customer-1' },
+      owner: { type: CartOwnerType.CUSTOMER, customerId: 'customer-1' },
     });
     customerCart.addItem({
       branchId: 'branch-vanak',
@@ -257,7 +263,7 @@ describe('Guest Cart Claim, Merge, and Replace Handlers', () => {
     });
 
     const guestCart = Cart.create({
-      owner: { type: 'GUEST', guestId: 'guest-1' },
+      owner: { type: CartOwnerType.GUEST, guestId: 'guest-1' },
     });
     guestCart.addItem({
       branchId: 'branch-ekbatan',

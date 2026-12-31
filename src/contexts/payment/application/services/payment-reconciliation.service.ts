@@ -78,6 +78,7 @@ export class PaymentReconciliationService {
     readonly escalatedInitiations: number;
     readonly escalatedAttempts: number;
     readonly reconciledAttempts: number;
+    readonly escalatedRefunds: number;
     readonly reconciledRefunds: number;
   }> {
     const now = this.clock.now();
@@ -251,6 +252,7 @@ export class PaymentReconciliationService {
       await this.paymentRepository.findStaleInFlightAttemptCandidates(
         staleBefore,
         RECONCILIATION_BATCH_SIZE,
+        staleBefore,
       );
 
     for (const candidate of staleCandidates) {
@@ -335,9 +337,10 @@ export class PaymentReconciliationService {
     }
 
     let reconciledAttempts = 0;
+    const attemptQueryNow = this.clock.now();
     const unknownCandidates =
       await this.paymentRepository.findUnknownAttemptCandidates(
-        now,
+        attemptQueryNow,
         RECONCILIATION_BATCH_SIZE,
       );
     for (const candidate of unknownCandidates) {
@@ -358,15 +361,44 @@ export class PaymentReconciliationService {
       }
     }
 
+    let escalatedRefunds = 0;
+    const staleProcessingRefundIds =
+      await this.refundRepository.findStaleProcessingRefundIds(
+        now,
+        staleBefore,
+        RECONCILIATION_BATCH_SIZE,
+      );
+    for (const refundId of staleProcessingRefundIds) {
+      try {
+        const res =
+          await this.refundExecutionService.recoverStaleProcessingRefund(
+            refundId,
+            staleBefore,
+          );
+        if (res.escalated) {
+          escalatedRefunds += 1;
+        }
+      } catch (error) {
+        this.logger.error('Failed escalating stale processing refund', {
+          event: 'payment.reconciliation_refund_stale_failed',
+          refundId,
+          errorType: error instanceof Error ? error.name : 'UnknownError',
+        });
+      }
+    }
+
     let reconciledRefunds = 0;
+    const refundQueryNow = this.clock.now();
     const unknownRefundIds =
       await this.refundRepository.findUnknownRefundIdsDueForReconciliation(
-        now,
+        refundQueryNow,
         RECONCILIATION_BATCH_SIZE,
       );
     for (const refundId of unknownRefundIds) {
       try {
-        await this.refundExecutionService.reconcileUnknownRefund(refundId);
+        await this.refundExecutionService.reconcileUnknownRefund(refundId, {
+          respectSchedule: true,
+        });
         reconciledRefunds += 1;
       } catch (error) {
         this.logger.error('Failed reconciling unknown refund', {
@@ -382,6 +414,7 @@ export class PaymentReconciliationService {
       escalatedInitiations,
       escalatedAttempts,
       reconciledAttempts,
+      escalatedRefunds,
       reconciledRefunds,
     };
   }

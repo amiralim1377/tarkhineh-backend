@@ -135,9 +135,12 @@ export class PaymentRoutingService {
         supportsCurrency:
           adapter !== null &&
           adapter.capabilities.supportedCurrencies.includes(input.currency),
-        credentialAvailable: this.secretResolver.hasCredential(
-          account.credentialSecretRef.value,
-        ),
+        credentialAvailable:
+          account.organizationId === input.organizationId &&
+          this.secretResolver.hasCredential(account.credentialSecretRef.value, {
+            organizationId: account.organizationId,
+            credentialVersion: account.activeCredentialVersion,
+          }),
       });
     }
 

@@ -29,6 +29,8 @@ export interface CreatePaymentAttemptInput {
   readonly initiationId?: string | null;
   readonly merchantAccountId: string;
   readonly provider: GatewayProviderCode;
+  readonly credentialSecretRef?: string | null;
+  readonly credentialVersion?: number;
   readonly attemptNumber: number;
   readonly amount: PaymentMoney;
   readonly routingDecisionMode: RoutingDecisionMode;
@@ -42,6 +44,8 @@ export interface ReconstitutePaymentAttemptInput {
   readonly initiationId?: string | null;
   readonly merchantAccountId: string;
   readonly provider: GatewayProviderCode;
+  readonly credentialSecretRef?: string | null;
+  readonly credentialVersion?: number;
   readonly attemptNumber: number;
   readonly status: PaymentAttemptStatus;
   readonly amount: PaymentMoney;
@@ -58,6 +62,8 @@ export interface ReconstitutePaymentAttemptInput {
   readonly lastUnknownAt: Date | null;
   readonly nextReconcileAt: Date | null;
   readonly reconcileAttempts: number;
+  readonly manualReviewRequiredAt?: Date | null;
+  readonly escalationReason?: string | null;
   readonly failureCode: string | null;
   readonly failureMessage: string | null;
   readonly lateSettlement: boolean;
@@ -79,6 +85,8 @@ export class PaymentAttempt extends Entity<UniqueId> {
   private readonly _initiationId: string | null;
   private readonly _merchantAccountId: string;
   private readonly _provider: GatewayProviderCode;
+  private readonly _credentialSecretRef: string | null;
+  private readonly _credentialVersion: number;
   private readonly _attemptNumber: number;
   private _status: PaymentAttemptStatus;
   private readonly _amount: PaymentMoney;
@@ -95,6 +103,8 @@ export class PaymentAttempt extends Entity<UniqueId> {
   private _lastUnknownAt: Date | null;
   private _nextReconcileAt: Date | null;
   private _reconcileAttempts: number;
+  private _manualReviewRequiredAt: Date | null;
+  private _escalationReason: string | null;
   private _failureCode: string | null;
   private _failureMessage: string | null;
   private _lateSettlement: boolean;
@@ -108,6 +118,8 @@ export class PaymentAttempt extends Entity<UniqueId> {
     this._initiationId = props.initiationId ?? null;
     this._merchantAccountId = props.merchantAccountId;
     this._provider = props.provider;
+    this._credentialSecretRef = props.credentialSecretRef ?? null;
+    this._credentialVersion = props.credentialVersion ?? 1;
     this._attemptNumber = props.attemptNumber;
     this._status = props.status;
     this._amount = props.amount;
@@ -125,6 +137,8 @@ export class PaymentAttempt extends Entity<UniqueId> {
     this._lastUnknownAt = props.lastUnknownAt;
     this._nextReconcileAt = props.nextReconcileAt;
     this._reconcileAttempts = props.reconcileAttempts;
+    this._manualReviewRequiredAt = props.manualReviewRequiredAt ?? null;
+    this._escalationReason = props.escalationReason ?? null;
     this._failureCode = props.failureCode;
     this._failureMessage = props.failureMessage;
     this._lateSettlement = props.lateSettlement;
@@ -163,6 +177,8 @@ export class PaymentAttempt extends Entity<UniqueId> {
         128,
       ),
       provider: input.provider,
+      credentialSecretRef: input.credentialSecretRef?.trim() || null,
+      credentialVersion: input.credentialVersion ?? 1,
       attemptNumber: input.attemptNumber,
       status: PAYMENT_ATTEMPT_STATUS.CREATED,
       amount: input.amount,
@@ -183,6 +199,8 @@ export class PaymentAttempt extends Entity<UniqueId> {
       lastUnknownAt: null,
       nextReconcileAt: null,
       reconcileAttempts: 0,
+      manualReviewRequiredAt: null,
+      escalationReason: null,
       failureCode: null,
       failureMessage: null,
       lateSettlement: false,
@@ -237,6 +255,10 @@ export class PaymentAttempt extends Entity<UniqueId> {
 
   isUnknown(): boolean {
     return this._status === PAYMENT_ATTEMPT_STATUS.UNKNOWN;
+  }
+
+  isManualReviewRequired(): boolean {
+    return this._status === PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED;
   }
 
   markInitiationPending(nowInput: Date): void {
@@ -294,7 +316,8 @@ export class PaymentAttempt extends Entity<UniqueId> {
     if (
       this._status !== PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER &&
       this._status !== PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING &&
-      this._status !== PAYMENT_ATTEMPT_STATUS.UNKNOWN
+      this._status !== PAYMENT_ATTEMPT_STATUS.UNKNOWN &&
+      this._status !== PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED
     ) {
       throw new PaymentStateTransitionNotAllowedError(
         this._status,
@@ -339,15 +362,18 @@ export class PaymentAttempt extends Entity<UniqueId> {
           PAYMENT_ATTEMPT_STATUS.EXPIRED,
           PAYMENT_ATTEMPT_STATUS.FAILED,
           PAYMENT_ATTEMPT_STATUS.CANCELLED,
+          PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING,
           PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER,
           PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING,
           PAYMENT_ATTEMPT_STATUS.UNKNOWN,
+          PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED,
         ])
       : new Set([
           PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING,
           PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER,
           PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING,
           PAYMENT_ATTEMPT_STATUS.UNKNOWN,
+          PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED,
         ]);
 
     if (!allowedStatuses.has(this._status)) {
@@ -401,15 +427,18 @@ export class PaymentAttempt extends Entity<UniqueId> {
           PAYMENT_ATTEMPT_STATUS.EXPIRED,
           PAYMENT_ATTEMPT_STATUS.FAILED,
           PAYMENT_ATTEMPT_STATUS.CANCELLED,
+          PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING,
           PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER,
           PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING,
           PAYMENT_ATTEMPT_STATUS.UNKNOWN,
+          PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED,
         ])
       : new Set([
           PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING,
           PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER,
           PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING,
           PAYMENT_ATTEMPT_STATUS.UNKNOWN,
+          PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED,
           PAYMENT_ATTEMPT_STATUS.EXPIRED,
           PAYMENT_ATTEMPT_STATUS.FAILED,
           PAYMENT_ATTEMPT_STATUS.CANCELLED,
@@ -492,6 +521,7 @@ export class PaymentAttempt extends Entity<UniqueId> {
       PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER,
       PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING,
       PAYMENT_ATTEMPT_STATUS.UNKNOWN,
+      PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED,
     ]);
     if (!allowed.has(this._status)) {
       throw new PaymentStateTransitionNotAllowedError(
@@ -568,6 +598,51 @@ export class PaymentAttempt extends Entity<UniqueId> {
     this._updatedAt = now;
   }
 
+  /**
+   * Moves an unresolved UNKNOWN attempt out of automated backoff polling into
+   * explicit MANUAL_REVIEW_REQUIRED after bounded retries exhaust, preserving
+   * failure provenance without treating unresolved uncertainty as FAILED.
+   */
+  escalateToManualReview(input: {
+    readonly reasonCode?: string | null;
+    readonly reasonMessage?: string | null;
+    readonly now: Date;
+  }): void {
+    const now = assertValidPaymentTimestamp(input.now, 'now');
+    if (this._status === PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED) {
+      this._reconcileAttempts += 1;
+      this._lastUnknownAt = now;
+      this._failureCode =
+        sanitizeProviderText(input.reasonCode, 100) ?? this._failureCode;
+      this._failureMessage =
+        sanitizeProviderText(input.reasonMessage, 500) ?? this._failureMessage;
+      this._updatedAt = now;
+      return;
+    }
+    if (this._status !== PAYMENT_ATTEMPT_STATUS.UNKNOWN) {
+      throw new PaymentStateTransitionNotAllowedError(
+        this._status,
+        PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED,
+        `Only an UNKNOWN attempt can escalate to MANUAL_REVIEW_REQUIRED (current "${this._status}").`,
+      );
+    }
+    this._reconcileAttempts += 1;
+    this._status = PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED;
+    this._lastUnknownAt = now;
+    this._nextReconcileAt = null;
+    this._manualReviewRequiredAt = this._manualReviewRequiredAt ?? now;
+    this._escalationReason =
+      sanitizeProviderText(
+        input.reasonCode ?? input.reasonMessage,
+        191,
+      ) ?? 'RECONCILIATION_RETRY_LIMIT_EXHAUSTED';
+    this._failureCode =
+      sanitizeProviderText(input.reasonCode, 100) ?? this._failureCode;
+    this._failureMessage =
+      sanitizeProviderText(input.reasonMessage, 500) ?? this._failureMessage;
+    this._updatedAt = now;
+  }
+
   cancel(reason: string | null, nowInput: Date): void {
     if (this._status !== PAYMENT_ATTEMPT_STATUS.CREATED) {
       throw new PaymentStateTransitionNotAllowedError(
@@ -587,7 +662,8 @@ export class PaymentAttempt extends Entity<UniqueId> {
   expire(nowInput: Date): void {
     if (
       this._status !== PAYMENT_ATTEMPT_STATUS.CREATED &&
-      this._status !== PAYMENT_ATTEMPT_STATUS.UNKNOWN
+      this._status !== PAYMENT_ATTEMPT_STATUS.UNKNOWN &&
+      this._status !== PAYMENT_ATTEMPT_STATUS.MANUAL_REVIEW_REQUIRED
     ) {
       throw new PaymentStateTransitionNotAllowedError(
         this._status,
@@ -656,6 +732,14 @@ export class PaymentAttempt extends Entity<UniqueId> {
     return this._provider;
   }
 
+  get credentialSecretRef(): string | null {
+    return this._credentialSecretRef;
+  }
+
+  get credentialVersion(): number {
+    return this._credentialVersion;
+  }
+
   get attemptNumber(): number {
     return this._attemptNumber;
   }
@@ -722,6 +806,16 @@ export class PaymentAttempt extends Entity<UniqueId> {
 
   get reconcileAttempts(): number {
     return this._reconcileAttempts;
+  }
+
+  get manualReviewRequiredAt(): Date | null {
+    return this._manualReviewRequiredAt
+      ? new Date(this._manualReviewRequiredAt.getTime())
+      : null;
+  }
+
+  get escalationReason(): string | null {
+    return this._escalationReason;
   }
 
   get failureCode(): string | null {

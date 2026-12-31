@@ -30,6 +30,7 @@ export interface CreateMerchantAccountInput {
   readonly displayName: string;
   readonly environment: MerchantAccountEnvironment;
   readonly credentialSecretRef: CredentialSecretRef;
+  readonly activeCredentialVersion?: number;
   readonly branchEligibilityMode?: BranchEligibilityMode;
   readonly allowedBranchIds?: readonly string[];
   readonly status?: MerchantAccountStatus;
@@ -45,6 +46,7 @@ export interface ReconstituteMerchantAccountInput {
   readonly displayName: string;
   readonly environment: MerchantAccountEnvironment;
   readonly credentialSecretRef: CredentialSecretRef;
+  readonly activeCredentialVersion?: number;
   readonly branchEligibilityMode: BranchEligibilityMode;
   readonly allowedBranchIds: readonly string[];
   readonly status: MerchantAccountStatus;
@@ -61,6 +63,7 @@ export class MerchantAccount extends Entity<UniqueId> {
   private _displayName: string;
   private readonly _environment: MerchantAccountEnvironment;
   private _credentialSecretRef: CredentialSecretRef;
+  private _activeCredentialVersion: number;
   private _branchEligibilityMode: BranchEligibilityMode;
   private _allowedBranchIds: readonly string[];
   private _status: MerchantAccountStatus;
@@ -77,6 +80,7 @@ export class MerchantAccount extends Entity<UniqueId> {
     this._displayName = props.displayName;
     this._environment = props.environment;
     this._credentialSecretRef = props.credentialSecretRef;
+    this._activeCredentialVersion = props.activeCredentialVersion ?? 1;
     this._branchEligibilityMode = props.branchEligibilityMode;
     this._allowedBranchIds = Object.freeze([...props.allowedBranchIds]);
     this._status = props.status;
@@ -128,6 +132,7 @@ export class MerchantAccount extends Entity<UniqueId> {
       ),
       environment: input.environment,
       credentialSecretRef: input.credentialSecretRef,
+      activeCredentialVersion: input.activeCredentialVersion ?? 1,
       branchEligibilityMode,
       allowedBranchIds,
       status,
@@ -158,7 +163,22 @@ export class MerchantAccount extends Entity<UniqueId> {
       input.allowedBranchIds,
     );
 
-    return new MerchantAccount({ ...input, allowedBranchIds });
+    const activeCredentialVersion = input.activeCredentialVersion ?? 1;
+    if (
+      !Number.isSafeInteger(activeCredentialVersion) ||
+      activeCredentialVersion < 1
+    ) {
+      throw new InvalidPaymentDataError(
+        PAYMENT_ERROR_CODE.MERCHANT_ACCOUNT_INVALID,
+        'activeCredentialVersion must be a positive safe integer.',
+      );
+    }
+
+    return new MerchantAccount({
+      ...input,
+      activeCredentialVersion,
+      allowedBranchIds,
+    });
   }
 
   update(input: {
@@ -287,6 +307,26 @@ export class MerchantAccount extends Entity<UniqueId> {
     return deduped;
   }
 
+  rotateCredentialVersion(input: {
+    readonly nextVersion?: number;
+    readonly now: Date;
+  }): number {
+    const now = assertValidPaymentTimestamp(input.now, 'now');
+    const nextVersion = input.nextVersion ?? this._activeCredentialVersion + 1;
+    if (
+      !Number.isSafeInteger(nextVersion) ||
+      nextVersion <= this._activeCredentialVersion
+    ) {
+      throw new InvalidPaymentDataError(
+        PAYMENT_ERROR_CODE.MERCHANT_ACCOUNT_INVALID,
+        `Rotated credential version (${nextVersion}) must exceed active version (${this._activeCredentialVersion}).`,
+      );
+    }
+    this._activeCredentialVersion = nextVersion;
+    this._updatedAt = now;
+    return this._activeCredentialVersion;
+  }
+
   get id(): string {
     return this.getId().getValue();
   }
@@ -317,6 +357,10 @@ export class MerchantAccount extends Entity<UniqueId> {
 
   get credentialSecretRef(): CredentialSecretRef {
     return this._credentialSecretRef;
+  }
+
+  get activeCredentialVersion(): number {
+    return this._activeCredentialVersion;
   }
 
   get branchEligibilityMode(): BranchEligibilityMode {

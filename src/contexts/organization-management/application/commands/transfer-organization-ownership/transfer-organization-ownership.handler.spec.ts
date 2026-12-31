@@ -34,14 +34,14 @@ describe('TransferOrganizationOwnershipHandler', () => {
     findByOrganizationAndUser: vi.fn(),
   };
 
-  const assignOwnerRole = vi.fn();
-  const transferOwnerRole = vi.fn();
+  const assignOrganizationOwnerRole = vi.fn();
+  const transferOrganizationOwnerRole = vi.fn();
 
   const uowContext: OrganizationOwnershipUnitOfWorkContext = {
     organizationRepository,
     organizationMembershipRepository,
-    assignOwnerRole,
-    transferOwnerRole,
+    assignOrganizationOwnerRole,
+    transferOrganizationOwnerRole,
   };
 
   const unitOfWork: OrganizationOwnershipUnitOfWork = {
@@ -93,7 +93,7 @@ describe('TransferOrganizationOwnershipHandler', () => {
       },
     );
     organizationRepository.update.mockResolvedValue(undefined);
-    transferOwnerRole.mockResolvedValue(undefined);
+    transferOrganizationOwnerRole.mockResolvedValue(undefined);
     vi.mocked(unitOfWork.execute).mockImplementation(async (operation) =>
       operation(uowContext),
     );
@@ -115,7 +115,7 @@ describe('TransferOrganizationOwnershipHandler', () => {
     expect(result).toEqual({ organizationId: 'org-1', ownerUserId: 'user-2' });
     expect(org.ownerUserId).toBe('user-2');
     expect(organizationRepository.update).toHaveBeenCalledWith(org);
-    expect(transferOwnerRole).toHaveBeenCalledWith({
+    expect(transferOrganizationOwnerRole).toHaveBeenCalledWith({
       organizationId: 'org-1',
       previousOwnerMembershipId: 'mem-old',
       newOwnerMembershipId: 'mem-new',
@@ -133,7 +133,7 @@ describe('TransferOrganizationOwnershipHandler', () => {
       ownerUserId: 'owner-1',
     });
     expect(organizationRepository.update).not.toHaveBeenCalled();
-    expect(transferOwnerRole).not.toHaveBeenCalled();
+    expect(transferOrganizationOwnerRole).not.toHaveBeenCalled();
   });
 
   it('throws OrganizationActorRequiredError when actorUserId is blank', async () => {

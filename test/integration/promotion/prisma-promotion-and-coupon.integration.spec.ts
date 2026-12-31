@@ -23,7 +23,7 @@ import { PrismaCampaignRepository } from '../../../src/contexts/promotion/infras
 import { PrismaCouponUsageRepository } from '../../../src/contexts/promotion/infrastructure/persistence/prisma-coupon-usage.repository.js';
 import { PrismaCouponRepository } from '../../../src/contexts/promotion/infrastructure/persistence/prisma-coupon.repository.js';
 import { PrismaPromotionRepository } from '../../../src/contexts/promotion/infrastructure/persistence/prisma-promotion.repository.js';
-import { PrismaPromotionTransactionRunner } from '../../../src/contexts/promotion/infrastructure/persistence/prisma-promotion-transaction.runner.js';
+import { PrismaPromotionUnitOfWork } from '../../../src/contexts/promotion/infrastructure/persistence/prisma-promotion-transaction.runner.js';
 import { BranchPricingPolicy } from '../../../src/contexts/pricing/domain/entities/branch-pricing-policy.entity.js';
 import { PricingCalculationDomainService } from '../../../src/contexts/pricing/domain/services/pricing-calculation.domain-service.js';
 import { FULFILLMENT_TYPE } from '../../../src/contexts/pricing/domain/types/fulfillment-type.type.js';
@@ -44,7 +44,7 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
   let promotionRepo: PrismaPromotionRepository;
   let couponRepo: PrismaCouponRepository;
   let couponUsageRepo: PrismaCouponUsageRepository;
-  let txRunner: PrismaPromotionTransactionRunner;
+  let unitOfWork: PrismaPromotionUnitOfWork;
   let priceQuoteRepo: PrismaPriceQuoteRepository;
 
   const start = new Date('2026-07-01T00:00:00.000Z');
@@ -58,7 +58,7 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
     promotionRepo = new PrismaPromotionRepository(prismaService);
     couponRepo = new PrismaCouponRepository(prismaService);
     couponUsageRepo = new PrismaCouponUsageRepository(prismaService);
-    txRunner = new PrismaPromotionTransactionRunner(prismaService);
+    unitOfWork = new PrismaPromotionUnitOfWork(prismaService);
     priceQuoteRepo = new PrismaPriceQuoteRepository(prismaService);
   });
 
@@ -532,7 +532,6 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
             {
               promotionId: autoPromo.id,
               activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.AUTOMATIC,
-              couponId: null,
               normalizedCouponCode: null,
               discountAmountInToman: 25_000,
             },
@@ -579,7 +578,6 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
           {
             promotionId: autoPromo.id,
             activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.AUTOMATIC,
-            couponId: null,
             normalizedCouponCode: null,
           },
         ],
@@ -647,7 +645,6 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
         {
           promotionId: promo.id,
           activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON,
-          couponId: coupon.id,
           normalizedCouponCode: coupon.code.value,
           discountAmountInToman: 15_000,
         },
@@ -686,7 +683,6 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
           {
             promotionId: promo.id,
             activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON,
-            couponId: coupon.id,
             normalizedCouponCode: coupon.code.value,
           },
         ],
@@ -707,7 +703,6 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
           {
             promotionId: promo.id,
             activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON,
-            couponId: coupon.id,
             normalizedCouponCode: coupon.code.value,
           },
         ],
@@ -728,7 +723,6 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
           {
             promotionId: promo.id,
             activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON,
-            couponId: coupon.id,
             normalizedCouponCode: coupon.code.value,
           },
         ],
@@ -785,7 +779,6 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
         {
           promotionId: promo.id,
           activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON,
-          couponId: coupon.id,
           normalizedCouponCode: coupon.code.value,
         },
       ],
@@ -901,7 +894,6 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
         {
           promotionId: sharedPromo.id,
           activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON,
-          couponId: couponA.id,
           normalizedCouponCode: couponA.code.value,
         },
       ],
@@ -922,7 +914,6 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
           {
             promotionId: sharedPromo.id,
             activationChannel: PROMOTION_USAGE_ACTIVATION_CHANNEL.COUPON,
-            couponId: couponB.id,
             normalizedCouponCode: couponB.code.value,
           },
         ],
@@ -932,28 +923,37 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
     // Concurrent transaction test: attach promotion (July 1..31) while narrowing campaign to July 1..15 under Campaign->Promotion FOR UPDATE lock
     const midpoint = new Date('2026-07-15T00:00:00.000Z');
     await Promise.allSettled([
-      txRunner.run(async (tx) => {
-        const lockedCamp = await tx.findAndLockCampaign(orgId, camp.id);
-        const lockedPromo = await tx.findAndLockPromotion(
+      unitOfWork.execute(async ({ campaignRepository, promotionRepository }) => {
+        const lockedCamp = await campaignRepository.findAndLockCampaign(
+          orgId,
+          camp.id,
+        );
+        const lockedPromo = await promotionRepository.findAndLockPromotion(
           orgId,
           sharedPromo.id,
         );
         if (!lockedCamp || !lockedPromo) return;
-        if (lockedPromo.endsAt > lockedCamp.endsAt) {
+        if (lockedPromo.schedule.endsAt > lockedCamp.schedule.endsAt) {
           throw new Error('Incompatible');
         }
-        lockedPromo.attachToCampaign(lockedCamp, now);
-        await tx.updatePromotion(lockedPromo);
+        lockedPromo.attachToCampaign(lockedCamp.id, now);
+        await promotionRepository.updatePromotion(lockedPromo);
       }),
-      txRunner.run(async (tx) => {
-        const lockedCamp = await tx.findAndLockCampaign(orgId, camp.id);
-        const attached = await tx.findAndLockAttachedPromotions(orgId, camp.id);
+      unitOfWork.execute(async ({ campaignRepository, promotionRepository }) => {
+        const lockedCamp = await campaignRepository.findAndLockCampaign(
+          orgId,
+          camp.id,
+        );
+        const attached = await promotionRepository.findAndLockAttachedPromotions(
+          orgId,
+          camp.id,
+        );
         if (!lockedCamp) return;
-        if (attached.some((p) => p.endsAt > midpoint)) {
+        if (attached.some((p) => p.schedule.endsAt > midpoint)) {
           throw new Error('Cannot shrink');
         }
-        lockedCamp.updateDetails({ endsAt: midpoint, now });
-        await tx.updateCampaign(lockedCamp);
+        lockedCamp.update({ endsAt: midpoint, now });
+        await campaignRepository.updateCampaign(lockedCamp);
       }),
     ]);
 
@@ -964,11 +964,11 @@ describe('Promotion & Pricing Quote Persistence (PostgreSQL Integration)', () =>
     );
     // Invariant MUST hold in persisted PostgreSQL rows regardless of winner!
     for (const p of finalAttached) {
-      expect(p.startsAt.getTime()).toBeGreaterThanOrEqual(
-        finalCamp!.startsAt.getTime(),
+      expect(p.schedule.startsAt.getTime()).toBeGreaterThanOrEqual(
+        finalCamp!.schedule.startsAt.getTime(),
       );
-      expect(p.endsAt.getTime()).toBeLessThanOrEqual(
-        finalCamp!.endsAt.getTime(),
+      expect(p.schedule.endsAt.getTime()).toBeLessThanOrEqual(
+        finalCamp!.schedule.endsAt.getTime(),
       );
     }
     // Unused CouponReservationConflictError import sanity reference if needed:

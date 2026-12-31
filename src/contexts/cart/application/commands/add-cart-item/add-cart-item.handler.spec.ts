@@ -3,6 +3,7 @@ import type { Clock } from '../../../../../shared/application/ports/clock.port.j
 import type { LoggerPort } from '../../../../../shared/application/ports/logger.port.js';
 import type { SecureTokenFactory } from '../../../../../shared/application/ports/secure-token-factory.port.js';
 import { Cart } from '../../../domain/entities/cart.js';
+import { CartOwnerType } from '../../../domain/enums/cart-owner-type.enum.js';
 import { CartBranchMismatchDomainError } from '../../../domain/errors/cart-branch-mismatch.error.js';
 import { CartMenuItemNotAvailableError } from '../../errors/cart-menu-item-not-available.error.js';
 import type {
@@ -54,6 +55,8 @@ describe('AddCartItemHandler', () => {
       findActiveByOwner: vi.fn().mockResolvedValue(null),
       save: vi.fn().mockResolvedValue(undefined),
       update: vi.fn().mockResolvedValue(undefined),
+      findCartsEligibleForAbandonment: vi.fn().mockResolvedValue([]),
+      findCartsEligibleForExpiration: vi.fn().mockResolvedValue([]),
     };
 
     const guestCartSessionRepository: GuestCartSessionRepository = {
@@ -226,7 +229,7 @@ describe('AddCartItemHandler', () => {
   it('rejects adding an item from a different branch to an existing customer cart', async () => {
     const { handler, cartRepository, menuReadPort } = createHarness();
     const existingCart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId: 'customer-1' },
+      owner: { type: CartOwnerType.CUSTOMER, customerId: 'customer-1' },
     });
     existingCart.addItem({
       branchId: 'branch-1',

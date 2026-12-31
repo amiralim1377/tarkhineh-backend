@@ -22,6 +22,7 @@ export interface PaymentAttemptReadModel {
   readonly initiationId: string | null;
   readonly merchantAccountId: string;
   readonly provider: string;
+  readonly credentialVersion: number;
   readonly attemptNumber: number;
   readonly status: PaymentAttemptStatus;
   readonly amountInToman: number;
@@ -38,6 +39,9 @@ export interface PaymentAttemptReadModel {
   readonly failureMessage: string | null;
   readonly lateSettlement: boolean;
   readonly reconcileAttempts: number;
+  readonly nextReconcileAt: Date | null;
+  readonly manualReviewRequiredAt: Date | null;
+  readonly escalationReason: string | null;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -83,6 +87,7 @@ export interface MerchantAccountReadModel {
   readonly displayName: string;
   readonly environment: MerchantAccountEnvironment;
   readonly credentialConfigured: boolean;
+  readonly activeCredentialVersion: number;
   readonly branchEligibilityMode: BranchEligibilityMode;
   readonly allowedBranchIds: readonly string[];
   readonly status: MerchantAccountStatus;
@@ -141,6 +146,7 @@ export interface RefundReadModel {
   readonly paymentAttemptId: string;
   readonly provider: string;
   readonly merchantAccountId: string;
+  readonly credentialVersion: number;
   readonly providerTransactionId: string;
   readonly providerRefundReference: string | null;
   readonly sourceType: RefundSourceType;
@@ -161,6 +167,7 @@ export interface RefundReadModel {
   readonly manualResolvedByUserId: string | null;
   readonly executionAttempts: number;
   readonly reconcileAttempts: number;
+  readonly nextReconcileAt: Date | null;
   readonly failureCode: string | null;
   readonly failureMessage: string | null;
   readonly requestedAt: Date;

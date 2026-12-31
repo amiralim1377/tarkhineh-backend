@@ -28,14 +28,14 @@ describe('CreateOrganizationHandler', () => {
     findByOrganizationAndUser: vi.fn(),
   };
 
-  const assignOwnerRole = vi.fn();
-  const transferOwnerRole = vi.fn();
+  const assignOrganizationOwnerRole = vi.fn();
+  const transferOrganizationOwnerRole = vi.fn();
 
   const uowContext: OrganizationOwnershipUnitOfWorkContext = {
     organizationRepository,
     organizationMembershipRepository,
-    assignOwnerRole,
-    transferOwnerRole,
+    assignOrganizationOwnerRole,
+    transferOrganizationOwnerRole,
   };
 
   const unitOfWork: OrganizationOwnershipUnitOfWork = {
@@ -54,7 +54,7 @@ describe('CreateOrganizationHandler', () => {
     organizationRepository.existsBySlug.mockResolvedValue(false);
     organizationRepository.save.mockResolvedValue(undefined);
     organizationMembershipRepository.save.mockResolvedValue(undefined);
-    assignOwnerRole.mockResolvedValue(undefined);
+    assignOrganizationOwnerRole.mockResolvedValue(undefined);
     vi.mocked(unitOfWork.execute).mockImplementation(async (operation) =>
       operation(uowContext),
     );
@@ -94,7 +94,7 @@ describe('CreateOrganizationHandler', () => {
     expect(savedMembership.userId).toBe('user-1');
     expect(savedMembership.status).toBe(MEMBERSHIP_STATUS.ACTIVE);
 
-    expect(assignOwnerRole).toHaveBeenCalledWith({
+    expect(assignOrganizationOwnerRole).toHaveBeenCalledWith({
       organizationId: savedOrg.id,
       organizationMembershipId: savedMembership.id,
       assignedByUserId: 'user-1',
@@ -206,6 +206,6 @@ describe('CreateOrganizationHandler', () => {
 
     expect(organizationRepository.save).not.toHaveBeenCalled();
     expect(organizationMembershipRepository.save).not.toHaveBeenCalled();
-    expect(assignOwnerRole).not.toHaveBeenCalled();
+    expect(assignOrganizationOwnerRole).not.toHaveBeenCalled();
   });
 });

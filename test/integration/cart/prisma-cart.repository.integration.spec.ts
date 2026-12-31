@@ -6,6 +6,7 @@ import { PrismaService } from '../../../src/prisma/prisma.service.js';
 import { ActiveCartAlreadyExistsError } from '../../../src/contexts/cart/application/errors/active-cart-already-exists.error.js';
 import { CartConcurrencyConflictError } from '../../../src/contexts/cart/application/errors/cart-concurrency-conflict.error.js';
 import { Cart } from '../../../src/contexts/cart/domain/entities/cart.js';
+import { CartOwnerType } from '../../../src/contexts/cart/domain/enums/cart-owner-type.enum.js';
 import { CartStatus } from '../../../src/contexts/cart/domain/enums/cart-status.enum.js';
 import { PrismaCartRepository } from '../../../src/contexts/cart/infrastructure/persistence/prisma-cart.repository.js';
 import { PrismaCartUnitOfWork } from '../../../src/contexts/cart/infrastructure/persistence/prisma-cart.unit-of-work.js';
@@ -47,7 +48,9 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
 
   it('persists and reconstitutes a Cart with items and updates optimistic version', async () => {
     const customerId = `cust-${randomUUID()}`;
-    const cart = Cart.create({ owner: { type: 'CUSTOMER', customerId } });
+    const cart = Cart.create({
+      owner: { type: CartOwnerType.CUSTOMER, customerId },
+    });
     registerCartCleanup(cart.id);
 
     const added = cart.addItem({
@@ -64,7 +67,7 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
     await cartRepository.save(cart);
 
     const loaded = await cartRepository.findActiveByOwner({
-      type: 'CUSTOMER',
+      type: CartOwnerType.CUSTOMER,
       customerId,
     });
 
@@ -90,10 +93,10 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
   it('enforces at most one ACTIVE cart per customer and per guest via PostgreSQL partial unique indexes', async () => {
     const customerId = `cust-${randomUUID()}`;
     const firstCustomerCart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId },
+      owner: { type: CartOwnerType.CUSTOMER, customerId },
     });
     const secondCustomerCart = Cart.create({
-      owner: { type: 'CUSTOMER', customerId },
+      owner: { type: CartOwnerType.CUSTOMER, customerId },
     });
     registerCartCleanup(firstCustomerCart.id);
     registerCartCleanup(secondCustomerCart.id);
@@ -114,7 +117,7 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
 
     await cartRepository.save(secondCustomerCart);
     const active = await cartRepository.findActiveByOwner({
-      type: 'CUSTOMER',
+      type: CartOwnerType.CUSTOMER,
       customerId,
     });
     expect(active?.id).toBe(secondCustomerCart.id);
@@ -122,10 +125,10 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
     // Same enforcement for GUEST
     const guestId = `guest-${randomUUID()}`;
     const firstGuestCart = Cart.create({
-      owner: { type: 'GUEST', guestId },
+      owner: { type: CartOwnerType.GUEST, guestId },
     });
     const secondGuestCart = Cart.create({
-      owner: { type: 'GUEST', guestId },
+      owner: { type: CartOwnerType.GUEST, guestId },
     });
     registerCartCleanup(firstGuestCart.id);
     registerCartCleanup(secondGuestCart.id);
@@ -148,7 +151,7 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
     ).rejects.toThrow();
 
     const validCart = Cart.create({
-      owner: { type: 'GUEST', guestId: `g-${randomUUID()}` },
+      owner: { type: CartOwnerType.GUEST, guestId: `g-${randomUUID()}` },
     });
     registerCartCleanup(validCart.id);
     await cartRepository.save(validCart);
@@ -165,7 +168,10 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
     const guestId = `guest-${randomUUID()}`;
     const sessionId = randomUUID();
     const tokenHash = `th-${randomUUID()}`;
-    const cartId = randomUUID();
+    const cart = Cart.create({
+      owner: { type: CartOwnerType.GUEST, guestId },
+    });
+    const cartId = cart.id;
     registerGuestSessionCleanup(sessionId);
     registerCartCleanup(cartId);
 
@@ -180,10 +186,6 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
           createdAt: new Date(),
         });
 
-        const cart = Cart.create({
-          id: cartId,
-          owner: { type: 'GUEST', guestId },
-        });
         await ctx.cartRepository.save(cart);
 
         throw new Error('Simulated failure after writes');
@@ -202,7 +204,7 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
     await Promise.all([
       unitOfWork.execute(async (ctx) => {
         const existing = await ctx.cartRepository.findActiveByOwner({
-          type: 'CUSTOMER',
+          type: CartOwnerType.CUSTOMER,
           customerId,
         });
         if (existing) {
@@ -214,7 +216,9 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
           await ctx.cartRepository.update(existing);
           return;
         }
-        const c = Cart.create({ owner: { type: 'CUSTOMER', customerId } });
+        const c = Cart.create({
+          owner: { type: CartOwnerType.CUSTOMER, customerId },
+        });
         createdIds.push(c.id);
         registerCartCleanup(c.id);
         c.addItem({
@@ -226,7 +230,7 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
       }),
       unitOfWork.execute(async (ctx) => {
         const existing = await ctx.cartRepository.findActiveByOwner({
-          type: 'CUSTOMER',
+          type: CartOwnerType.CUSTOMER,
           customerId,
         });
         if (existing) {
@@ -238,7 +242,9 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
           await ctx.cartRepository.update(existing);
           return;
         }
-        const c = Cart.create({ owner: { type: 'CUSTOMER', customerId } });
+        const c = Cart.create({
+          owner: { type: CartOwnerType.CUSTOMER, customerId },
+        });
         createdIds.push(c.id);
         registerCartCleanup(c.id);
         c.addItem({
@@ -251,7 +257,7 @@ describe('Cart Persistence & Menu Lookup (Integration)', () => {
     ]);
 
     const finalCart = await cartRepository.findActiveByOwner({
-      type: 'CUSTOMER',
+      type: CartOwnerType.CUSTOMER,
       customerId,
     });
     expect(finalCart).not.toBeNull();

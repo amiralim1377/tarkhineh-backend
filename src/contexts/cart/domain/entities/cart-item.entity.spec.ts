@@ -7,7 +7,7 @@ import {
   CART_CODE,
   InvalidCartDataError,
 } from '../errors/invalid-cart-data.error.js';
-import { CartItemQuantityDecreaseExceedsCurrentDomainError } from '../errors/cart-item-quantity-decrease-exceeds-current.error.js';
+import { CartItemQuantityWouldBecomeNonPositiveDomainError } from '../errors/cart-item-quantity-would-become-non-positive.error.js';
 
 function createReconstituteInput(
   overrides: Partial<ReconstituteCartItemInput> = {},
@@ -37,23 +37,15 @@ describe('CartItem', () => {
       expect(item.createdAt).toEqual(item.updatedAt);
     });
 
-    it('creates a cart item with an explicit ID', () => {
-      const item = CartItem.create({
-        id: ' item-123 ',
-        branchMenuItemId: 'bmi-1',
-        quantity: 1,
-      });
+    it('trims an explicit ID when reconstituting and rejects empty inputs', () => {
+      const reconstituted = CartItem.reconstitute(
+        createReconstituteInput({ id: ' item-123 ' }),
+      );
 
-      expect(item.id).toBe('item-123');
-    });
+      expect(reconstituted.id).toBe('item-123');
 
-    it('rejects empty explicit ID, empty branchMenuItemId, and non-positive quantity', () => {
       expect(() =>
-        CartItem.create({
-          id: '   ',
-          branchMenuItemId: 'bmi-1',
-          quantity: 1,
-        }),
+        CartItem.reconstitute(createReconstituteInput({ id: '   ' })),
       ).toThrow(InvalidCartDataError);
 
       expect(() =>
@@ -161,10 +153,10 @@ describe('CartItem', () => {
       expect(item.quantity.getValue()).toBe(3);
 
       expect(() => item.decreaseQuantity(3)).toThrow(
-        CartItemQuantityDecreaseExceedsCurrentDomainError,
+        CartItemQuantityWouldBecomeNonPositiveDomainError,
       );
       expect(() => item.decreaseQuantity(5)).toThrow(
-        CartItemQuantityDecreaseExceedsCurrentDomainError,
+        CartItemQuantityWouldBecomeNonPositiveDomainError,
       );
     });
 

@@ -5,6 +5,10 @@ import {
   CLOCK,
   type Clock,
 } from '../../../../shared/application/ports/clock.port.js';
+import {
+  TRANSACTION_RUNNER,
+  type TransactionRunner,
+} from '../../../../shared/application/ports/transaction-runner.port.js';
 import { MerchantAccount } from '../../domain/entities/merchant-account.entity.js';
 import { PaymentRoutingPolicy } from '../../domain/entities/payment-routing-policy.entity.js';
 import { InvalidPaymentDataError } from '../../domain/errors/payment-domain.errors.js';
@@ -21,6 +25,7 @@ import { CredentialSecretRef } from '../../domain/value-objects/credential-secre
 import { GatewayProviderCode } from '../../domain/value-objects/gateway-provider-code.vo.js';
 import { RoutingEntry } from '../../domain/value-objects/routing-entry.vo.js';
 import {
+  MerchantAccountCredentialRefUnavailableError,
   MerchantAccountDuplicateError,
   MerchantAccountNotFoundError,
   PaymentAuthorizationDeniedError,
@@ -113,6 +118,30 @@ export class CreateMerchantAccountHandler implements ICommandHandler<
 
     const provider = GatewayProviderCode.create(command.input.provider);
     this.gatewayRegistry.getAdapter(provider.value);
+    const credentialSecretRef = CredentialSecretRef.create(
+      command.input.credentialSecretRef,
+    );
+
+    const existingByRef =
+      await this.merchantAccountRepository.findByCredentialSecretRef(
+        credentialSecretRef.value,
+      );
+    if (existingByRef) {
+      if (existingByRef.organizationId === command.input.organizationId) {
+        throw new MerchantAccountDuplicateError();
+      }
+      // Do not disclose that another organization registered this credential reference.
+      throw new MerchantAccountCredentialRefUnavailableError();
+    }
+
+    if (
+      !this.secretResolver.hasCredential(credentialSecretRef.value, {
+        organizationId: command.input.organizationId,
+        credentialVersion: 1,
+      })
+    ) {
+      throw new MerchantAccountCredentialRefUnavailableError();
+    }
 
     const branchEligibilityMode =
       command.input.branchEligibilityMode ??
@@ -137,9 +166,7 @@ export class CreateMerchantAccountHandler implements ICommandHandler<
       provider,
       displayName: command.input.displayName,
       environment: command.input.environment,
-      credentialSecretRef: CredentialSecretRef.create(
-        command.input.credentialSecretRef,
-      ),
+      credentialSecretRef,
       branchEligibilityMode,
       allowedBranchIds,
       status: command.input.status,
@@ -150,6 +177,16 @@ export class CreateMerchantAccountHandler implements ICommandHandler<
       await this.merchantAccountRepository.save(account);
     } catch (error) {
       if (error instanceof DuplicateMerchantAccountError) {
+        const concurrent =
+          await this.merchantAccountRepository.findByCredentialSecretRef(
+            credentialSecretRef.value,
+          );
+        if (
+          concurrent &&
+          concurrent.organizationId !== command.input.organizationId
+        ) {
+          throw new MerchantAccountCredentialRefUnavailableError();
+        }
         throw new MerchantAccountDuplicateError();
       }
       throw error;
@@ -157,7 +194,10 @@ export class CreateMerchantAccountHandler implements ICommandHandler<
 
     return PaymentReadModelMapper.toMerchantAccountReadModel(
       account,
-      this.secretResolver.hasCredential(account.credentialSecretRef.value),
+      this.secretResolver.hasCredential(account.credentialSecretRef.value, {
+        organizationId: account.organizationId,
+        credentialVersion: account.activeCredentialVersion,
+      }),
     );
   }
 }
@@ -170,6 +210,7 @@ export class UpdateMerchantAccountCommand {
       readonly merchantAccountId: string;
       readonly displayName?: string;
       readonly credentialSecretRef?: string;
+      readonly rotateCredentialVersion?: boolean;
       readonly branchEligibilityMode?: BranchEligibilityMode;
       readonly allowedBranchIds?: readonly string[];
       readonly status?: MerchantAccountStatus;
@@ -191,6 +232,8 @@ export class UpdateMerchantAccountHandler implements ICommandHandler<
     private readonly orgBranchPort: PaymentOrganizationBranchPort,
     @Inject(PAYMENT_SECRET_RESOLVER_PORT)
     private readonly secretResolver: PaymentSecretResolverPort,
+    @Inject(TRANSACTION_RUNNER)
+    private readonly transactionRunner: TransactionRunner,
     @Inject(CLOCK)
     private readonly clock: Clock,
   ) {}
@@ -204,13 +247,6 @@ export class UpdateMerchantAccountHandler implements ICommandHandler<
     );
     if (!allowed) {
       throw new PaymentAuthorizationDeniedError();
-    }
-
-    const account = await this.merchantAccountRepository.findById(
-      command.input.merchantAccountId,
-    );
-    if (!account || account.organizationId !== command.input.organizationId) {
-      throw new MerchantAccountNotFoundError(command.input.merchantAccountId);
     }
 
     if (
@@ -231,40 +267,124 @@ export class UpdateMerchantAccountHandler implements ICommandHandler<
       }
     }
 
-    const hasTransactions =
-      await this.merchantAccountRepository.hasTransactions(account.id);
-    const expectedVersion = account.version;
-    account.update({
-      displayName: command.input.displayName,
-      credentialSecretRef:
-        command.input.credentialSecretRef !== undefined
-          ? CredentialSecretRef.create(command.input.credentialSecretRef)
-          : undefined,
-      hasExistingTransactions: hasTransactions,
-      branchEligibilityMode: command.input.branchEligibilityMode,
-      allowedBranchIds: command.input.allowedBranchIds,
-      status: command.input.status,
-      now: this.clock.now(),
-    });
+    const nextCredentialRef =
+      command.input.credentialSecretRef !== undefined
+        ? CredentialSecretRef.create(command.input.credentialSecretRef)
+        : undefined;
 
-    try {
-      await this.merchantAccountRepository.update(account, expectedVersion);
-    } catch (error) {
-      if (error instanceof DuplicateMerchantAccountError) {
-        throw new MerchantAccountDuplicateError();
-      }
-      if (error instanceof MerchantAccountConcurrencyConflictError) {
-        throw new PaymentConcurrencyConflictAppError(
-          'MerchantAccount',
-          account.id,
+    const updatedAccount = await this.transactionRunner.execute(async (tx) => {
+      // Acquire row-level lock on MerchantAccount before checking transaction history
+      // so concurrent InitiatePayment cannot pin an about-to-be-mutated credential ref.
+      const account = await this.merchantAccountRepository.findByIdForUpdate(
+        command.input.merchantAccountId,
+        tx,
+      );
+      if (!account || account.organizationId !== command.input.organizationId) {
+        throw new MerchantAccountNotFoundError(
+          command.input.merchantAccountId,
         );
       }
-      throw error;
-    }
+
+      const hasTransactions =
+        await this.merchantAccountRepository.hasTransactions(account.id, tx);
+      const isChangingCredentialRef =
+        nextCredentialRef !== undefined &&
+        nextCredentialRef.value !== account.credentialSecretRef.value;
+
+      const expectedVersion = account.version;
+      const now = this.clock.now();
+      account.update({
+        displayName: command.input.displayName,
+        credentialSecretRef: nextCredentialRef,
+        hasExistingTransactions: hasTransactions,
+        branchEligibilityMode: command.input.branchEligibilityMode,
+        allowedBranchIds: command.input.allowedBranchIds,
+        status: command.input.status,
+        now,
+      });
+
+      if (command.input.rotateCredentialVersion) {
+        const nextCredentialVersion = account.activeCredentialVersion + 1;
+        if (
+          !this.secretResolver.hasCredential(account.credentialSecretRef.value, {
+            organizationId: account.organizationId,
+            credentialVersion: nextCredentialVersion,
+          })
+        ) {
+          throw new MerchantAccountCredentialRefUnavailableError();
+        }
+        account.rotateCredentialVersion({
+          nextVersion: nextCredentialVersion,
+          now,
+        });
+      }
+
+      if (isChangingCredentialRef && nextCredentialRef) {
+        const existingByRef =
+          await this.merchantAccountRepository.findByCredentialSecretRef(
+            nextCredentialRef.value,
+            tx,
+          );
+        if (existingByRef && existingByRef.id !== account.id) {
+          if (existingByRef.organizationId === account.organizationId) {
+            throw new MerchantAccountDuplicateError();
+          }
+          throw new MerchantAccountCredentialRefUnavailableError();
+        }
+        if (
+          !this.secretResolver.hasCredential(nextCredentialRef.value, {
+            organizationId: account.organizationId,
+            credentialVersion: account.activeCredentialVersion,
+          })
+        ) {
+          throw new MerchantAccountCredentialRefUnavailableError();
+        }
+      }
+
+      try {
+        await this.merchantAccountRepository.update(
+          account,
+          expectedVersion,
+          tx,
+        );
+      } catch (error) {
+        if (error instanceof DuplicateMerchantAccountError) {
+          if (isChangingCredentialRef && nextCredentialRef) {
+            const concurrent =
+              await this.merchantAccountRepository.findByCredentialSecretRef(
+                nextCredentialRef.value,
+                tx,
+              );
+            if (
+              concurrent &&
+              concurrent.organizationId !== account.organizationId
+            ) {
+              throw new MerchantAccountCredentialRefUnavailableError();
+            }
+          }
+          throw new MerchantAccountDuplicateError();
+        }
+        if (error instanceof MerchantAccountConcurrencyConflictError) {
+          throw new PaymentConcurrencyConflictAppError(
+            'MerchantAccount',
+            account.id,
+          );
+        }
+        throw error;
+      }
+
+      return account;
+    });
 
     return PaymentReadModelMapper.toMerchantAccountReadModel(
-      account,
-      this.secretResolver.hasCredential(account.credentialSecretRef.value),
+      updatedAccount,
+      this.secretResolver.hasCredential(
+        updatedAccount.credentialSecretRef.value,
+        {
+          organizationId: updatedAccount.organizationId,
+          credentialVersion: updatedAccount.activeCredentialVersion,
+        },
+      ),
     );
   }
 }
@@ -329,7 +449,10 @@ export class DeactivateMerchantAccountHandler implements ICommandHandler<
 
     return PaymentReadModelMapper.toMerchantAccountReadModel(
       account,
-      this.secretResolver.hasCredential(account.credentialSecretRef.value),
+      this.secretResolver.hasCredential(account.credentialSecretRef.value, {
+        organizationId: account.organizationId,
+        credentialVersion: account.activeCredentialVersion,
+      }),
     );
   }
 }

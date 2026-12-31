@@ -54,11 +54,8 @@ describe('RevokeMembershipInvitationHandler', () => {
       status,
       expiresAt,
       inviterUserId: 'inviter-1',
-      acceptedByUserId: status === 'ACCEPTED' ? 'user-2' : null,
       acceptedAt:
         status === 'ACCEPTED' ? new Date('2026-01-02T00:00:00.000Z') : null,
-      revokedAt:
-        status === 'REVOKED' ? new Date('2026-01-02T00:00:00.000Z') : null,
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       updatedAt: new Date('2026-01-02T00:00:00.000Z'),
     });
