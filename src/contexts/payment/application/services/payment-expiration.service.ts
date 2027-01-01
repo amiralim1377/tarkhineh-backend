@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 
 import {
   CLOCK,
@@ -17,7 +17,9 @@ import {
   PAYMENT_STATUS,
 } from '../../domain/types/payment.types.js';
 import {
+  PAYMENT_INITIATION_OPERATION_REPOSITORY_PORT,
   PAYMENT_OUTBOX_REPOSITORY_PORT,
+  type PaymentInitiationOperationRepository,
   type PaymentOutboxRepository,
 } from '../ports/payment-supporting.ports.js';
 import {
@@ -47,6 +49,9 @@ export class PaymentExpirationService {
     private readonly clock: Clock,
     @Inject(LOGGER_PORT)
     private readonly logger: LoggerPort,
+    @Optional()
+    @Inject(PAYMENT_INITIATION_OPERATION_REPOSITORY_PORT)
+    private readonly initiationOperationRepository?: PaymentInitiationOperationRepository,
   ) {}
 
   async expireDuePayments(): Promise<number> {
@@ -105,5 +110,16 @@ export class PaymentExpirationService {
     }
 
     return expiredCount;
+  }
+
+  async pruneExpiredInitiationOperations(): Promise<number> {
+    if (!this.initiationOperationRepository) {
+      return 0;
+    }
+    const cutoff = new Date(this.clock.now().getTime() - 30 * 86_400_000);
+    return this.initiationOperationRepository.pruneExpiredUnreferenced(
+      cutoff,
+      EXPIRATION_BATCH_SIZE,
+    );
   }
 }

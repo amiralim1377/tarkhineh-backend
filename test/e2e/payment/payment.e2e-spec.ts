@@ -2,7 +2,9 @@ import 'dotenv/config';
 
 import { createHmac, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
+import type { Queue } from 'bullmq';
 import { hash } from 'argon2';
 import { Redis } from 'ioredis';
 import request from 'supertest';
@@ -20,7 +22,11 @@ import { synchronizeAccessControlRegistry } from '../../../prisma/seed/access-co
 import { appCreate } from '../../../src/app.create.js';
 import { OUTBOUND_EMAIL_PROVIDER } from '../../../src/contexts/outbound-email/application/ports/outbound-email-provider.port.js';
 import { FakePaymentGatewayAdapter } from '../../../src/contexts/payment/infrastructure/gateways/fake-payment-gateway.adapter.js';
-import { PAYMENT_RECONCILIATION_QUEUE } from '../../../src/contexts/payment/infrastructure/jobs/payment-background.jobs.js';
+import {
+  PAYMENT_EXPIRATION_QUEUE,
+  PAYMENT_OUTBOX_QUEUE,
+  PAYMENT_RECONCILIATION_QUEUE,
+} from '../../../src/contexts/payment/infrastructure/jobs/payment-background.jobs.js';
 import { PaymentReconciliationService } from '../../../src/contexts/payment/application/services/payment-reconciliation.service.js';
 import { OrderNumber } from '../../../src/contexts/order/domain/value-objects/order-number.vo.js';
 import { PrismaService } from '../../../src/prisma/prisma.service.js';
@@ -150,16 +156,25 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
         await prisma.paymentSettlementRecovery.deleteMany({
           where: { orderId: { in: orderIds } },
         });
+        await prisma.refundStatusHistory.deleteMany({
+          where: { refund: { orderId: { in: orderIds } } },
+        });
         await prisma.refund.deleteMany({
+          where: { orderId: { in: orderIds } },
+        });
+        await prisma.paymentAttempt.deleteMany({
+          where: { payment: { orderId: { in: orderIds } } },
+        });
+        await prisma.paymentStatusHistory.deleteMany({
+          where: { payment: { orderId: { in: orderIds } } },
+        });
+        await prisma.paymentInitiationOperation.deleteMany({
           where: { orderId: { in: orderIds } },
         });
         await prisma.paymentOutboxEvent.deleteMany({
           where: { orderId: { in: orderIds } },
         });
         await prisma.payment.deleteMany({
-          where: { orderId: { in: orderIds } },
-        });
-        await prisma.paymentInitiationOperation.deleteMany({
           where: { orderId: { in: orderIds } },
         });
         await prisma.outboundEmailMessage.deleteMany({
@@ -180,6 +195,9 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
             where: { merchantAccountId: { in: accountIds } },
           });
         }
+        await prisma.refundStatusHistory.deleteMany({
+          where: { refund: { organizationId: { in: orgIds } } },
+        });
         await prisma.refund.deleteMany({
           where: { organizationId: { in: orgIds } },
         });
@@ -188,13 +206,19 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
             where: { merchantAccountId: { in: accountIds } },
           });
         }
+        await prisma.paymentAttempt.deleteMany({
+          where: { payment: { organizationId: { in: orgIds } } },
+        });
+        await prisma.paymentStatusHistory.deleteMany({
+          where: { payment: { organizationId: { in: orgIds } } },
+        });
+        await prisma.paymentInitiationOperation.deleteMany({
+          where: { organizationId: { in: orgIds } },
+        });
         await prisma.paymentOutboxEvent.deleteMany({
           where: { organizationId: { in: orgIds } },
         });
         await prisma.payment.deleteMany({
-          where: { organizationId: { in: orgIds } },
-        });
-        await prisma.paymentInitiationOperation.deleteMany({
           where: { organizationId: { in: orgIds } },
         });
         await prisma.paymentRoutingPolicy.deleteMany({
@@ -565,22 +589,59 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
       .send({})
       .expect(422);
 
-    // 7. Public callback triggers server-side verification -> SUCCEEDED & Order PAID!
+    // 7. Public callback returns minimal ack only and triggers server-side verification -> SUCCEEDED & Order PAID!
     const cb1 = await request(app!.getHttpServer())
       .get('/payments/callbacks/fake')
       .query({ attemptId, txId, token: cbToken })
       .expect(200);
-    expect(cb1.body.status).toBe('SUCCEEDED');
+    expect(cb1.body).toEqual({
+      received: true,
+      paymentId,
+      status: 'SUCCEEDED',
+    });
+    expect(cb1.body.organizationId).toBeUndefined();
+    expect(cb1.body.orderId).toBeUndefined();
+    expect(cb1.body.customerId).toBeUndefined();
+    expect(cb1.body.attempts).toBeUndefined();
 
-    // Duplicate callback does not duplicate outbox payment.succeeded events.
-    await request(app!.getHttpServer())
+    // Replaying an already-consumed fake callback token is rejected (400).
+    const replayTokenRes = await request(app!.getHttpServer())
       .get('/payments/callbacks/fake')
       .query({ attemptId, txId, token: cbToken })
+      .expect(400);
+    expect(replayTokenRes.body.code).toBe('PAYMENT.CALLBACK_INVALID');
+
+    // Duplicate signed webhook is idempotent (200) and does not duplicate outbox payment.succeeded events.
+    const whSig = createHmac('sha256', 'e2e-primary-hmac-secret')
+      .update(`${attemptId}:${txId}:evt-dup-1`)
+      .digest('hex');
+    await request(app!.getHttpServer())
+      .post(`/payments/webhooks/fake?attemptId=${attemptId}`)
+      .set('x-fake-signature', whSig)
+      .send({ attemptId, txId, eventId: 'evt-dup-1' })
       .expect(200);
+    await request(app!.getHttpServer())
+      .post(`/payments/webhooks/fake?attemptId=${attemptId}`)
+      .set('x-fake-signature', whSig)
+      .send({ attemptId, txId, eventId: 'evt-dup-1' })
+      .expect(200);
+
     const succeededEvents = await prisma.paymentOutboxEvent.count({
       where: { paymentId, eventType: 'payment.succeeded' },
     });
     expect(succeededEvents).toBe(1);
+
+    // Both individual and list queries redact expired/settled redirectUrl.
+    const singleRead = await request(app!.getHttpServer())
+      .get(`/payments/${paymentId}`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .expect(200);
+    expect(singleRead.body.attempts[0].redirectUrl).toBeNull();
+    const listRead = await request(app!.getHttpServer())
+      .get(`/organizations/${w.orgId}/payments`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .expect(200);
+    expect(listRead.body.items[0].attempts[0].redirectUrl).toBeNull();
 
     const orderAfterPay = await prisma.order.findUniqueOrThrow({
       where: { id: orderId },
@@ -1067,5 +1128,198 @@ describe('Payment Bounded Context End-to-End (HTTP E2E)', () => {
       .expect(200);
     expect(reVerifyRes.body.status).toBe('SUCCEEDED');
     expect(reVerifyRes.body.succeededAttemptId).toBe(att1Id);
+  });
+
+  it('Phase 19: enforces dedicated anti-abuse callback throttling while allowing high-burst PSP webhook traffic', async () => {
+    // 1. Burst >120 (global default) webhook requests up to 130 must NOT be throttled by default customer limit (limit is 600).
+    const webhookStatuses: number[] = [];
+    for (let i = 0; i < 130; i += 1) {
+      const res = await request(app!.getHttpServer())
+        .post('/payments/webhooks/fake')
+        .send({});
+      webhookStatuses.push(res.status);
+    }
+    expect(webhookStatuses.every((s) => s !== 429)).toBe(true);
+
+    // 2. Customer browser callback endpoint enforces stricter per-IP throttling (limit 60 -> 61st returns 429 COMMON.RATE_LIMITED).
+    let throttledRes: request.Response | null = null;
+    for (let i = 0; i < 65; i += 1) {
+      const res = await request(app!.getHttpServer()).get(
+        '/payments/callbacks/fake',
+      );
+      if (res.status === 429) {
+        throttledRes = res;
+        break;
+      }
+    }
+    expect(throttledRes).not.toBeNull();
+    expect(throttledRes?.body.code).toBe('COMMON.RATE_LIMITED');
+  });
+
+  it('Phases 25-27: exposes redacted operational metrics, enforces RBAC on inspection vs recovery, retries verified settlement recoveries & dead outbox events, and verifies BullMQ recurring schedulers in Redis', async () => {
+    const w = await setupWorld();
+
+    // 1. Phase 27: Verify all 3 recurring BullMQ schedulers are registered in Redis on bootstrap.
+    const reconQueue = app!.get<Queue>(
+      getQueueToken(PAYMENT_RECONCILIATION_QUEUE),
+    );
+    const expQueue = app!.get<Queue>(getQueueToken(PAYMENT_EXPIRATION_QUEUE));
+    const outboxQueue = app!.get<Queue>(getQueueToken(PAYMENT_OUTBOX_QUEUE));
+    const [reconScheds, expScheds, outboxScheds] = await Promise.all([
+      reconQueue.getJobSchedulers(),
+      expQueue.getJobSchedulers(),
+      outboxQueue.getJobSchedulers(),
+    ]);
+    expect(
+      reconScheds.some(
+        (s) =>
+          s.key === 'payment-reconciliation-scheduler' &&
+          s.name === 'reconcile-unknown-payments',
+      ),
+    ).toBe(true);
+    expect(
+      expScheds.some(
+        (s) =>
+          s.key === 'payment-expiration-scheduler' &&
+          s.name === 'expire-due-payments',
+      ),
+    ).toBe(true);
+    expect(
+      outboxScheds.some(
+        (s) =>
+          s.key === 'payment-outbox-scheduler' &&
+          s.name === 'dispatch-payment-outbox',
+      ),
+    ).toBe(true);
+
+    // 2. Create a payment with MANUAL_REVIEW_REQUIRED settlement recovery + DEAD outbox event + MANUAL_ACTION_REQUIRED refund
+    const orderId = await createOrder(
+      w.orgId,
+      w.branchId,
+      w.customerId,
+      250_000n,
+    );
+    const initRes = await request(app!.getHttpServer())
+      .post(`/orders/${orderId}/payments`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .set('Idempotency-Key', `ops-init-${randomUUID()}`)
+      .send({ selectedMerchantAccountId: w.acc1Id })
+      .expect(201);
+    const paymentId = initRes.body.id as string;
+    const attemptId = initRes.body.attempts[0].id as string;
+
+    const recoveryId = randomUUID();
+    await prisma.paymentSettlementRecovery.create({
+      data: {
+        id: recoveryId,
+        paymentId,
+        attemptId,
+        orderId,
+        provider: 'FAKE',
+        merchantAccountId: w.acc1Id,
+        providerTransactionId: initRes.body.attempts[0].providerTransactionId,
+        providerReference: 'ops-recovery-ref',
+        verifiedAmountInToman: 250_000n,
+        verifiedCurrency: 'TOMAN',
+        verifiedAt: new Date(),
+        actorType: 'PROVIDER',
+        status: 'MANUAL_REVIEW_REQUIRED',
+        attempts: 8,
+        nextRetryAt: new Date(),
+        failureCode: 'TRANSIENT_ERR',
+      },
+    });
+
+    const deadOutboxId = randomUUID();
+    await prisma.paymentOutboxEvent.create({
+      data: {
+        id: deadOutboxId,
+        eventType: 'payment.test_dead',
+        schemaVersion: 1,
+        aggregateType: 'Payment',
+        aggregateId: paymentId,
+        organizationId: w.orgId,
+        branchId: w.branchId,
+        orderId,
+        paymentId,
+        payload: { paymentId },
+        status: 'DEAD',
+        attempts: 8,
+        lastErrorCode: 'BROKER_DOWN',
+        occurredAt: new Date(),
+      },
+    });
+
+    // 3. RBAC check: customer and branch manager (without org-level payment read/manage) get 403!
+    await request(app!.getHttpServer())
+      .get(`/organizations/${w.orgId}/payment-operations/metrics`)
+      .set('Authorization', `Bearer ${w.customerToken}`)
+      .expect(403);
+    await request(app!.getHttpServer())
+      .get(`/organizations/${w.orgId}/payment-operations/metrics`)
+      .set('Authorization', `Bearer ${w.branchMgrToken}`)
+      .expect(403);
+    await request(app!.getHttpServer())
+      .post(
+        `/organizations/${w.orgId}/payment-operations/settlement-recoveries/${recoveryId}/retry`,
+      )
+      .set('Authorization', `Bearer ${w.branchMgrToken}`)
+      .send({ reason: 'Unauthorized retry' })
+      .expect(403);
+
+    // 4. Organization owner inspects metrics, recoveries, stuck refunds, and delivery backlog (no secrets exposed)
+    const metricsRes = await request(app!.getHttpServer())
+      .get(`/organizations/${w.orgId}/payment-operations/metrics`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .expect(200);
+    expect(metricsRes.body.settlementRecoveries.manualReviewRequired).toBe(1);
+    expect(metricsRes.body.outbox.dead).toBe(1);
+    expect(metricsRes.body.queues.reconciliation).not.toBeNull();
+    expect(metricsRes.body.gateways).toHaveLength(2);
+    expect(JSON.stringify(metricsRes.body)).not.toContain('E2E_PRIMARY');
+    expect(JSON.stringify(metricsRes.body)).not.toContain(
+      'e2e-primary-secret-key',
+    );
+
+    const recList = await request(app!.getHttpServer())
+      .get(`/organizations/${w.orgId}/payment-operations/settlement-recoveries`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .expect(200);
+    expect(recList.body).toHaveLength(1);
+    expect(recList.body[0].id).toBe(recoveryId);
+
+    const backlogRes = await request(app!.getHttpServer())
+      .get(`/organizations/${w.orgId}/payment-operations/delivery-backlog`)
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .expect(200);
+    expect(
+      backlogRes.body.failedOutboxEvents.some(
+        (e: { id: string }) => e.id === deadOutboxId,
+      ),
+    ).toBe(true);
+
+    // 5. Organization owner retries persisted verified settlement recovery & requeues DEAD outbox event
+    const retryRecRes = await request(app!.getHttpServer())
+      .post(
+        `/organizations/${w.orgId}/payment-operations/settlement-recoveries/${recoveryId}/retry`,
+      )
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .send({ reason: 'Confirmed DB recovered, apply verified settlement' })
+      .expect(200);
+    expect(retryRecRes.body.status).toBe('APPLIED');
+
+    const paidPayment = await prisma.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+    });
+    expect(paidPayment.status).toBe('SUCCEEDED');
+
+    const requeueRes = await request(app!.getHttpServer())
+      .post(
+        `/organizations/${w.orgId}/payment-operations/outbox/${deadOutboxId}/requeue`,
+      )
+      .set('Authorization', `Bearer ${w.ownerToken}`)
+      .send({ reason: 'Requeue after outage resolved' })
+      .expect(200);
+    expect(requeueRes.body.status).toBe('PENDING');
   });
 });

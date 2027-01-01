@@ -654,4 +654,127 @@ describe('PricingCalculationDomainService — Promotion Discount Calculations & 
     expect(byId.get('bmi-b')).toBe(2_501);
     expect(byId.get('bmi-a')).toBe(2_500);
   });
+
+  it('produces identical integer Toman breakdowns across CART_PREVIEW and ORDER_CHECKOUT and reconciles line allocations strictly', () => {
+    const policy = makePolicy(900);
+    const instructions: PricingDiscountInstructionInput[] = [
+      {
+        promotionId: 'promo-line-override',
+        promotionName: '15% off Main Dish (capped)',
+        promotionVersion: 1,
+        campaignId: 'camp-1',
+        campaignName: 'Spring',
+        activationSource: 'AUTOMATIC',
+        couponId: null,
+        couponCode: null,
+        targetType: 'CATEGORY',
+        eligibleBranchMenuItemIds: ['bmi-1', 'bmi-2'],
+        effectType: 'PERCENTAGE',
+        percentageBps: 1500,
+        fixedAmountInToman: null,
+        applicationBasis: null,
+        maxDiscountAmountInToman: 55_003,
+        priority: 200,
+        stackingMode: 'COMBINABLE',
+        exclusivityGroup: null,
+      },
+      {
+        promotionId: 'promo-order-coupon',
+        promotionName: '10% off Order',
+        promotionVersion: 1,
+        campaignId: null,
+        campaignName: null,
+        activationSource: 'COUPON',
+        couponId: 'c-10',
+        couponCode: 'SPRING10',
+        targetType: 'ORDER',
+        eligibleBranchMenuItemIds: ['bmi-1', 'bmi-2'],
+        effectType: 'PERCENTAGE',
+        percentageBps: 1000,
+        fixedAmountInToman: null,
+        applicationBasis: null,
+        maxDiscountAmountInToman: null,
+        priority: 100,
+        stackingMode: 'COMBINABLE',
+        exclusivityGroup: null,
+      },
+    ];
+    const lines = [
+      {
+        branchMenuItemId: 'bmi-1',
+        quantity: 3,
+        offering: {
+          branchMenuItemId: 'bmi-1',
+          menuItemId: 'mi-1',
+          organizationId: 'org-1',
+          branchId: 'branch-1',
+          basePriceInToman: 120_000,
+          priceOverrideInToman: 105_005,
+          isOrderable: true,
+          unavailableReason: null,
+        },
+      },
+      {
+        branchMenuItemId: 'bmi-2',
+        quantity: 2,
+        offering: {
+          branchMenuItemId: 'bmi-2',
+          menuItemId: 'mi-2',
+          organizationId: 'org-1',
+          branchId: 'branch-1',
+          basePriceInToman: 87_503,
+          priceOverrideInToman: null,
+          isOrderable: true,
+          unavailableReason: null,
+        },
+      },
+    ];
+
+    const cartPreview = service.calculateQuote({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      purpose: QUOTE_PURPOSE.CART_PREVIEW,
+      fulfillmentType: FULFILLMENT_TYPE.PICKUP,
+      allowNonOrderableItems: true,
+      branchPolicy: policy,
+      discountInstructions: instructions,
+      status: PRICE_QUOTE_STATUS.CALCULATED,
+      now,
+      lines,
+    });
+    const orderCheckout = service.calculateQuote({
+      organizationId: 'org-1',
+      branchId: 'branch-1',
+      purpose: QUOTE_PURPOSE.ORDER_CHECKOUT,
+      fulfillmentType: FULFILLMENT_TYPE.PICKUP,
+      usageReservationKey: 'order:ord-parity',
+      allowNonOrderableItems: false,
+      branchPolicy: policy,
+      discountInstructions: instructions,
+      status: PRICE_QUOTE_STATUS.ISSUED,
+      now,
+      lines,
+    });
+
+    expect(cartPreview.breakdown.itemsSubtotal.amountInToman).toBe(
+      orderCheckout.breakdown.itemsSubtotal.amountInToman,
+    );
+    expect(cartPreview.breakdown.discountsTotal.amountInToman).toBe(
+      orderCheckout.breakdown.discountsTotal.amountInToman,
+    );
+    expect(cartPreview.breakdown.taxSummary.taxAmount.amountInToman).toBe(
+      orderCheckout.breakdown.taxSummary.taxAmount.amountInToman,
+    );
+    expect(cartPreview.breakdown.finalTotal.amountInToman).toBe(
+      orderCheckout.breakdown.finalTotal.amountInToman,
+    );
+
+    for (const promo of orderCheckout.breakdown.appliedPromotions) {
+      const allocSum = promo.lineAllocations.reduce(
+        (acc, alloc) => acc + alloc.allocatedDiscount.amountInToman,
+        0,
+      );
+      expect(allocSum).toBe(promo.discountAmount.amountInToman);
+    }
+  });
 });

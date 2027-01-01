@@ -160,6 +160,15 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
       await prisma.paymentCallbackInbox.deleteMany({
         where: { merchantAccountId: account.id },
       });
+      await prisma.paymentAttempt.deleteMany({
+        where: { payment: { organizationId: orgId } },
+      });
+      await prisma.paymentStatusHistory.deleteMany({
+        where: { payment: { organizationId: orgId } },
+      });
+      await prisma.paymentInitiationOperation.deleteMany({
+        where: { organizationId: orgId },
+      });
       await prisma.payment.deleteMany({ where: { organizationId: orgId } });
       await prisma.merchantAccount.deleteMany({
         where: { organizationId: orgId },
@@ -293,7 +302,16 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
     const now = new Date('2026-12-30T10:00:00.000Z');
     const account = await seedAccount(orgId, 'RECON_TEST');
     infrastructure.cleanup.add(async () => {
+      await prisma.refundStatusHistory.deleteMany({
+        where: { refund: { organizationId: orgId } },
+      });
       await prisma.refund.deleteMany({ where: { organizationId: orgId } });
+      await prisma.paymentAttempt.deleteMany({
+        where: { payment: { organizationId: orgId } },
+      });
+      await prisma.paymentStatusHistory.deleteMany({
+        where: { payment: { organizationId: orgId } },
+      });
       await prisma.paymentOutboxEvent.deleteMany({
         where: { organizationId: orgId },
       });
@@ -441,7 +459,7 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
     });
     expect(updatedOrder?.paymentStatus).toBe('PAID');
 
-    // Outbox dispatcher claims and publishes payment.succeeded event.
+    // Outbox dispatcher claims and logs payment.succeeded locally without falsely marking external PUBLISHED.
     const outboxDispatcher = new PaymentOutboxDispatcherService(
       outboxRepo,
       clock,
@@ -449,6 +467,68 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
     );
     const dispatched = await outboxDispatcher.dispatchDueEvents();
     expect(dispatched).toBeGreaterThanOrEqual(1);
+    const loggedOutboxRows = await prisma.paymentOutboxEvent.findMany({
+      where: { paymentId: settled!.id },
+    });
+    expect(loggedOutboxRows.length).toBeGreaterThanOrEqual(1);
+    for (const row of loggedOutboxRows) {
+      expect(row.status).toBe('LOCAL_LOG_ACKNOWLEDGED');
+      expect(row.deliverySink).toBe('LOCAL_LOG_V1');
+      expect(row.publishedAt).toBeNull();
+    }
+
+    // Verify RETRYABLE_FAILURE -> retry reclaim -> DEAD semantics on outbox event.
+    const failEventId = randomUUID();
+    await prisma.paymentOutboxEvent.create({
+      data: {
+        id: failEventId,
+        eventType: 'payment.test_retry',
+        schemaVersion: 1,
+        aggregateType: 'Payment',
+        aggregateId: settled!.id,
+        organizationId: orgId,
+        branchId,
+        orderId,
+        paymentId: settled!.id,
+        payload: { id: failEventId },
+        status: 'PENDING',
+        attempts: 0,
+        nextAttemptAt: new Date(now.getTime() - 1_000),
+        occurredAt: now,
+      },
+    });
+    const failingDispatcher = new PaymentOutboxDispatcherService(
+      outboxRepo,
+      clock,
+      logger,
+      {
+        deliver: async () => ({
+          kind: 'RETRYABLE_FAILURE',
+          errorCode: 'BROKER_TIMEOUT',
+        }),
+      },
+    );
+    await failingDispatcher.dispatchDueEvents();
+    const afterFirstFail = await prisma.paymentOutboxEvent.findUniqueOrThrow({
+      where: { id: failEventId },
+    });
+    expect(afterFirstFail.status).toBe('RETRYABLE_FAILURE');
+    expect(afterFirstFail.attempts).toBe(1);
+    expect(afterFirstFail.lastErrorCode).toBe('BROKER_TIMEOUT');
+
+    await prisma.paymentOutboxEvent.update({
+      where: { id: failEventId },
+      data: {
+        attempts: 7,
+        nextAttemptAt: new Date(now.getTime() - 1_000),
+      },
+    });
+    await failingDispatcher.dispatchDueEvents();
+    const deadRow = await prisma.paymentOutboxEvent.findUniqueOrThrow({
+      where: { id: failEventId },
+    });
+    expect(deadRow.status).toBe('DEAD');
+    expect(deadRow.attempts).toBe(8);
 
     // Concurrent Branch-rejection refund calls must create EXACTLY ONE REQUESTED refund!
     const branchRejSvc = new PaymentBranchRejectionService(
@@ -551,5 +631,208 @@ describe('Payment Persistence & Financial Concurrency (Integration)', () => {
     const resolved = await accountRepo.findByCredentialSecretRef(sharedRef);
     expect(resolved?.id).toBe(accA.id);
     expect(resolved?.organizationId).toBe(orgA);
+  });
+
+  it('Phases 21-22: enforces SQL financial CHECK invariants and ON DELETE RESTRICT protection on financial history', async () => {
+    const orgId = randomUUID();
+    const branchId = randomUUID();
+    const orderId = randomUUID();
+    const now = new Date('2026-12-30T10:00:00.000Z');
+    const account = await seedAccount(orgId, 'SQL_INV');
+
+    infrastructure.cleanup.add(async () => {
+      await prisma.refundStatusHistory.deleteMany({
+        where: { refund: { organizationId: orgId } },
+      });
+      await prisma.refund.deleteMany({ where: { organizationId: orgId } });
+      await prisma.paymentAttempt.deleteMany({
+        where: { payment: { organizationId: orgId } },
+      });
+      await prisma.paymentStatusHistory.deleteMany({
+        where: { payment: { organizationId: orgId } },
+      });
+      await prisma.paymentInitiationOperation.deleteMany({
+        where: { organizationId: orgId },
+      });
+      await prisma.payment.deleteMany({ where: { organizationId: orgId } });
+      await prisma.merchantAccount.deleteMany({
+        where: { organizationId: orgId },
+      });
+    });
+
+    // 1. Direct DB write violating payments_order_amount_positive_chk / payable_sum_chk fails
+    await expect(
+      prisma.payment.create({
+        data: {
+          id: randomUUID(),
+          organizationId: orgId,
+          branchId,
+          orderId,
+          customerId: 'cust-sql',
+          pricingQuoteId: `q-${orderId}`,
+          orderPayableAmountInToman: 0n,
+          gatewayFeeAmountInToman: 0n,
+          payableAmountInToman: 0n,
+          refundedAmountInToman: 0n,
+          status: 'PENDING',
+          expiresAt: new Date(now.getTime() + 900_000),
+        },
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      prisma.payment.create({
+        data: {
+          id: randomUUID(),
+          organizationId: orgId,
+          branchId,
+          orderId,
+          customerId: 'cust-sql',
+          pricingQuoteId: `q-${orderId}`,
+          orderPayableAmountInToman: 100_000n,
+          gatewayFeeAmountInToman: 0n,
+          payableAmountInToman: 120_000n, // violates sum = order + fee
+          refundedAmountInToman: 0n,
+          status: 'PENDING',
+          expiresAt: new Date(now.getTime() + 900_000),
+        },
+      }),
+    ).rejects.toThrow();
+
+    // 2. Persist valid settled Payment + Attempt + Refund, verify over-refund CHECK rejection
+    const payment = Payment.create({
+      organizationId: orgId,
+      branchId,
+      orderId,
+      customerId: 'cust-sql',
+      pricingQuoteId: `q-${orderId}`,
+      orderPayableAmount: PaymentMoney.fromPositiveToman(100_000),
+      idempotencyKey: IdempotencyKey.create('idem-sql-1'),
+      requestFingerprint: 'fp-sql',
+      expiresAt: new Date(now.getTime() + 900_000),
+      now,
+    });
+    const att = payment.startAttempt({
+      merchantAccountId: account.id,
+      provider: GatewayProviderCode.FAKE,
+      routingDecisionMode: ROUTING_DECISION_MODE.AUTOMATIC,
+      callbackTokenHash: 'hash-sql-1',
+      now,
+    });
+    payment.markAttemptInitiationPending(att.id, now);
+    payment.markAttemptAwaitingCustomer({
+      attemptId: att.id,
+      providerTransactionId: 'tx-sql-1',
+      providerReference: 'ref-sql-1',
+      redirectUrl: 'https://fake.local/pay',
+      now,
+    });
+    payment.recordAttemptSucceeded({
+      attemptId: att.id,
+      evidence: {
+        provider: GatewayProviderCode.FAKE,
+        merchantAccountId: account.id,
+        amount: PaymentMoney.fromPositiveToman(100_000),
+        transactionRef: ProviderTransactionRef.create({
+          providerTransactionId: 'tx-sql-1',
+          providerReference: 'ref-sql-1',
+        }),
+        verifiedAt: now,
+      },
+      actorType: PAYMENT_ACTOR_TYPE.PROVIDER,
+      actorUserId: null,
+    });
+    await paymentRepo.save(payment);
+
+    await expect(
+      prisma.payment.update({
+        where: { id: payment.id },
+        data: { refundedAmountInToman: 100_001n, status: 'PARTIALLY_REFUNDED' },
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      prisma.refund.create({
+        data: {
+          id: randomUUID(),
+          organizationId: orgId,
+          branchId,
+          orderId,
+          paymentId: payment.id,
+          paymentAttemptId: att.id,
+          provider: 'FAKE',
+          merchantAccountId: account.id,
+          providerTransactionId: 'tx-sql-1',
+          sourceType: 'MANUAL_REQUEST',
+          amountInToman: 0n, // violates refunds_amount_positive_chk
+          status: 'REQUESTED',
+          idempotencyKey: 'rfd-sql-zero',
+          requestFingerprint: 'fp',
+          requestedByUserId: 'staff-1',
+          requestedAt: now,
+        },
+      }),
+    ).rejects.toThrow();
+
+    // 3. Phase 22: Parent deletion fails with FK RESTRICT while financial history exists
+    await expect(
+      prisma.payment.delete({ where: { id: payment.id } }),
+    ).rejects.toThrow();
+
+    // 4. Phase 24: Safe pruning of expired PaymentInitiationOperation preserves referenced rows
+    const oldDate = new Date(now.getTime() - 40 * 86_400_000);
+    const orphanOpId = randomUUID();
+    const linkedOpId = randomUUID();
+    await prisma.paymentInitiationOperation.createMany({
+      data: [
+        {
+          id: orphanOpId,
+          organizationId: orgId,
+          orderId,
+          customerId: 'cust-sql',
+          paymentId: payment.id,
+          idempotencyKey: `orphan-${orphanOpId}`,
+          requestFingerprint: 'fp-o',
+          status: 'FAILED',
+          replayExpiresAt: oldDate,
+          createdAt: oldDate,
+          updatedAt: oldDate,
+        },
+        {
+          id: linkedOpId,
+          organizationId: orgId,
+          orderId,
+          customerId: 'cust-sql',
+          paymentId: payment.id,
+          idempotencyKey: `linked-${linkedOpId}`,
+          requestFingerprint: 'fp-l',
+          status: 'COMPLETED',
+          finalAttemptId: att.id,
+          replayExpiresAt: oldDate,
+          createdAt: oldDate,
+          updatedAt: oldDate,
+        },
+      ],
+    });
+    await prisma.paymentAttempt.update({
+      where: { id: att.id },
+      data: { initiationId: linkedOpId },
+    });
+
+    const pruned = await initiationOpRepo.pruneExpiredUnreferenced(
+      new Date(now.getTime() - 30 * 86_400_000),
+      50,
+    );
+    expect(pruned).toBeGreaterThanOrEqual(1);
+    expect(
+      await prisma.paymentInitiationOperation.findUnique({
+        where: { id: orphanOpId },
+      }),
+    ).toBeNull();
+    expect(
+      await prisma.paymentInitiationOperation.findUnique({
+        where: { id: linkedOpId },
+      }),
+    ).not.toBeNull();
   });
 });

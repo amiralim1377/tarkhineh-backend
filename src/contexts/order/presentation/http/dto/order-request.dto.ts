@@ -4,12 +4,14 @@ import {
   ArrayMaxSize,
   IsArray,
   IsEnum,
+  IsInt,
   IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 
@@ -133,6 +135,18 @@ export class PlaceOrderRequestDto {
   @IsNotEmpty({ each: true })
   @MaxLength(64, { each: true })
   readonly couponCodes?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Optional expected final payable total in integer Toman displayed before checkout; returns 409 CONFLICT if server repricing differs.',
+    example: 190750,
+    minimum: 0,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  readonly expectedFinalTotalInToman?: number | null;
 }
 
 import {

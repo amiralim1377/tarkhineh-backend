@@ -117,6 +117,7 @@ export class CustomerOrdersController {
         contactName: body.contactName,
         contactPhone: body.contactPhone,
         couponCodes: body.couponCodes,
+        expectedFinalTotalInToman: body.expectedFinalTotalInToman,
         idempotencyKey,
       }),
     );

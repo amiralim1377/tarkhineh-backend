@@ -57,9 +57,13 @@ export class PaymentReadModelMapper {
       readonly initiationOperation?: PaymentInitiationOperation | null;
       readonly isReplay?: boolean;
       readonly redactExpiredRedirects?: boolean;
+      readonly now?: Date;
     },
   ): PaymentReadModel {
-    const sanitizeRedirects = Boolean(options?.redactExpiredRedirects);
+    const sanitizeRedirects = options?.redactExpiredRedirects ?? true;
+    const referenceNow = options?.now ?? new Date();
+    const isPaymentExpired =
+      payment.expiresAt.getTime() <= referenceNow.getTime();
     return {
       id: payment.id,
       organizationId: payment.organizationId,
@@ -94,7 +98,8 @@ export class PaymentReadModelMapper {
           redactRedirectUrl:
             sanitizeRedirects &&
             (attempt.status !== PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER ||
-              payment.isSettled()),
+              payment.isSettled() ||
+              isPaymentExpired),
         }),
       ),
       version: payment.version,

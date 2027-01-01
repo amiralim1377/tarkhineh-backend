@@ -20,6 +20,7 @@ export interface PlaceOrderFromCartCommandInput {
   readonly contactName?: string | null;
   readonly contactPhone?: string | null;
   readonly couponCodes?: readonly string[];
+  readonly expectedFinalTotalInToman?: number | null;
   readonly idempotencyKey?: string | null;
 }
 

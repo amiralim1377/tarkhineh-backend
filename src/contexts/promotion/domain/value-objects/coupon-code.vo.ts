@@ -20,7 +20,7 @@ export class CouponCode {
       );
     }
 
-    const trimmedCode = rawCode.trim();
+    const trimmedCode = rawCode.trim().toUpperCase();
 
     if (!COUPON_CODE_PATTERN.test(trimmedCode)) {
       throw new InvalidCouponDataError(
@@ -29,7 +29,7 @@ export class CouponCode {
       );
     }
 
-    return trimmedCode.toUpperCase();
+    return trimmedCode;
   }
 
   get value(): string {

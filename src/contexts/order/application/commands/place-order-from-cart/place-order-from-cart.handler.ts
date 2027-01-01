@@ -39,6 +39,7 @@ import { OrderCartEmptyError } from '../../errors/order-cart-empty.error.js';
 import { OrderCartNotActiveError } from '../../errors/order-cart-not-active.error.js';
 import { OrderCartNotFoundError } from '../../errors/order-cart-not-found.error.js';
 import { OrderCartOwnerMismatchError } from '../../errors/order-cart-owner-mismatch.error.js';
+import { OrderCheckoutPriceChangedError } from '../../errors/order-checkout-price-changed.error.js';
 import { OrderConcurrencyConflictAppError } from '../../errors/order-concurrency-conflict.error.js';
 import { OrderCustomerNotActiveError } from '../../errors/order-customer-not-active.error.js';
 import { OrderIdempotencyConflictError } from '../../errors/order-idempotency-conflict.error.js';
@@ -176,6 +177,10 @@ export class PlaceOrderFromCartHandler
             contactName: normalizeNullableText(command.input.contactName),
             contactPhone: normalizeNullableText(command.input.contactPhone),
             couponCodes: normalizedCoupons,
+            expectedFinalTotalInToman:
+              command.input.expectedFinalTotalInToman === undefined
+                ? undefined
+                : command.input.expectedFinalTotalInToman,
           })
         : null;
 
@@ -258,6 +263,24 @@ export class PlaceOrderFromCartHandler
         quantity: item.quantity,
       })),
     });
+
+    if (
+      command.input.expectedFinalTotalInToman !== undefined &&
+      command.input.expectedFinalTotalInToman !== null &&
+      quote.finalTotalInToman !== command.input.expectedFinalTotalInToman
+    ) {
+      await this.compensatePromotionReservation({
+        organizationId: branchSummary.organizationId,
+        customerId: customer.id,
+        usageReservationKey: quote.usageReservationKey,
+        reason: 'CHECKOUT_PRICE_CHANGED',
+      });
+
+      throw new OrderCheckoutPriceChangedError({
+        expectedFinalTotalInToman: command.input.expectedFinalTotalInToman,
+        actualFinalTotalInToman: quote.finalTotalInToman,
+      });
+    }
 
     try {
       const now = this.clock.now();
@@ -709,8 +732,9 @@ export class PlaceOrderFromCartHandler
     readonly contactName: string | null;
     readonly contactPhone: string | null;
     readonly couponCodes: readonly string[];
+    readonly expectedFinalTotalInToman?: number | null;
   }): string {
-    const canonical = {
+    const canonical: Record<string, unknown> = {
       customerId: input.customerId,
       cartId: input.cartId,
       expectedBranchId: input.expectedBranchId,
@@ -732,6 +756,10 @@ export class PlaceOrderFromCartHandler
       contactPhone: input.contactPhone,
       couponCodes: input.couponCodes,
     };
+
+    if (input.expectedFinalTotalInToman !== undefined) {
+      canonical.expectedFinalTotalInToman = input.expectedFinalTotalInToman;
+    }
 
     return createHash('sha256')
       .update(JSON.stringify(canonical))

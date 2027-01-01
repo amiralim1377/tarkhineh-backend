@@ -47,6 +47,7 @@ import {
   PaymentCredentialUnavailableError,
   PaymentIdempotencyConflictError,
   PaymentInitiationInProgressError,
+  PaymentInitiationReplayExpiredError,
   PaymentNotFoundError,
   PaymentOrderNotEligibleError,
   PaymentOrderNotFoundError,
@@ -235,10 +236,17 @@ export class InitiatePaymentHandler implements ICommandHandler<
       if (!replayPayment) {
         throw new PaymentNotFoundError(existingOp.paymentId);
       }
+      this.assertReplayWindowOpenOrSafeState({
+        operation: existingOp,
+        payment: replayPayment,
+        now: replayNow,
+        idempotencyKey: idempotencyKey.value,
+      });
       return PaymentReadModelMapper.toPaymentReadModel(replayPayment, {
         initiationOperation: existingOp,
         isReplay: true,
         redactExpiredRedirects: true,
+        now: replayNow,
       });
     }
 
@@ -453,6 +461,12 @@ export class InitiatePaymentHandler implements ICommandHandler<
                 if (!lockedPaymentReplay) {
                   throw new PaymentNotFoundError(op.paymentId);
                 }
+                this.assertReplayWindowOpenOrSafeState({
+                  operation: op,
+                  payment: lockedPaymentReplay,
+                  now,
+                  idempotencyKey: idempotencyKey.value,
+                });
                 return {
                   kind: 'REPLAY' as const,
                   payment: lockedPaymentReplay,
@@ -726,6 +740,7 @@ export class InitiatePaymentHandler implements ICommandHandler<
                 initiationOperation: winnerOp,
                 isReplay: true,
                 redactExpiredRedirects: true,
+                now: this.clock.now(),
               });
             }
           }
@@ -765,6 +780,7 @@ export class InitiatePaymentHandler implements ICommandHandler<
           initiationOperation: phase1Result.operation,
           isReplay: true,
           redactExpiredRedirects: true,
+          now: this.clock.now(),
         });
       }
 
@@ -1016,7 +1032,11 @@ export class InitiatePaymentHandler implements ICommandHandler<
       if (initResult.outcome !== 'FAILED_DEFINITIVE') {
         return PaymentReadModelMapper.toPaymentReadModel(
           phase3Outcome.payment,
-          { initiationOperation: phase3Outcome.operation },
+          {
+            initiationOperation: phase3Outcome.operation,
+            redactExpiredRedirects: true,
+            now: this.clock.now(),
+          },
         );
       }
 
@@ -1027,7 +1047,11 @@ export class InitiatePaymentHandler implements ICommandHandler<
       ) {
         return PaymentReadModelMapper.toPaymentReadModel(
           phase3Outcome.payment,
-          { initiationOperation: phase3Outcome.operation },
+          {
+            initiationOperation: phase3Outcome.operation,
+            redactExpiredRedirects: true,
+            now: this.clock.now(),
+          },
         );
       }
     }
@@ -1125,6 +1149,31 @@ export class InitiatePaymentHandler implements ICommandHandler<
       });
       return { payment: lockedPayment, operation: updatedOp };
     }, PAYMENT_TX_RETRY_OPTIONS);
+  }
+
+  private assertReplayWindowOpenOrSafeState(input: {
+    readonly operation: PaymentInitiationOperation;
+    readonly payment: Payment;
+    readonly now: Date;
+    readonly idempotencyKey: string;
+  }): void {
+    if (!input.operation.isReplayWindowExpired(input.now)) {
+      return;
+    }
+    if (input.payment.isSettled()) {
+      throw new PaymentAlreadySettledError(input.payment.id);
+    }
+    if (input.payment.status === PAYMENT_STATUS.REQUIRES_RECONCILIATION) {
+      throw new PaymentReconciliationRequiredError(input.payment.id);
+    }
+    const blockingAttempt = input.payment.findActiveOrUnknownAttempt();
+    if (blockingAttempt) {
+      throw new PaymentAttemptBlockedError(
+        input.payment.id,
+        blockingAttempt.status,
+      );
+    }
+    throw new PaymentInitiationReplayExpiredError(input.idempotencyKey);
   }
 
   private async resolveExpiredInProgressOpInTx(input: {
@@ -1325,9 +1374,29 @@ export class ProcessPaymentCallbackHandler implements ICommandHandler<
       );
     }
 
+    const now = this.clock.now();
+    const isBrowserTokenCallback = validation.eventKind === 'CALLBACK';
+    if (
+      isBrowserTokenCallback &&
+      now.getTime() > payment.expiresAt.getTime()
+    ) {
+      throw new PaymentCallbackInvalidError('Callback token has expired.');
+    }
+
     const dedupKey =
       validation.deduplicationKey ??
       `${validation.eventKind}:${attempt.id}:${validation.providerTransactionId ?? 'none'}`;
+
+    if (
+      isBrowserTokenCallback &&
+      attempt.status !== PAYMENT_ATTEMPT_STATUS.AWAITING_CUSTOMER &&
+      attempt.status !== PAYMENT_ATTEMPT_STATUS.VERIFY_PENDING &&
+      attempt.status !== PAYMENT_ATTEMPT_STATUS.INITIATION_PENDING
+    ) {
+      throw new PaymentCallbackInvalidError(
+        'Callback token has already been consumed.',
+      );
+    }
 
     const inbox = await this.callbackInboxRepository.tryRecord({
       provider: adapter.provider,
@@ -1336,13 +1405,24 @@ export class ProcessPaymentCallbackHandler implements ICommandHandler<
       deduplicationKey: dedupKey,
       eventKind: validation.eventKind,
       sanitizedSummary: validation.reasonCode ?? 'RECEIVED',
-      now: this.clock.now(),
+      now,
     });
 
-    // Only short-circuit when this exact callback key was previously PROCESSED and no settlement recovery remains pending.
+    if (
+      isBrowserTokenCallback &&
+      inbox.isDuplicate &&
+      inbox.status === PAYMENT_CALLBACK_INBOX_STATUS.PROCESSED
+    ) {
+      throw new PaymentCallbackInvalidError(
+        'Callback token has already been consumed.',
+      );
+    }
+
+    // Only short-circuit when this exact signed webhook key was previously PROCESSED and no settlement recovery remains pending.
     const pendingRecovery =
       await this.settlementRecoveryRepository.findByAttemptId(attempt.id);
     if (
+      !isBrowserTokenCallback &&
       inbox.isDuplicate &&
       inbox.status === PAYMENT_CALLBACK_INBOX_STATUS.PROCESSED &&
       (attempt.status === PAYMENT_ATTEMPT_STATUS.SUCCEEDED ||
@@ -1351,6 +1431,7 @@ export class ProcessPaymentCallbackHandler implements ICommandHandler<
     ) {
       return PaymentReadModelMapper.toPaymentReadModel(payment, {
         redactExpiredRedirects: true,
+        now,
       });
     }
 
@@ -1380,6 +1461,7 @@ export class ProcessPaymentCallbackHandler implements ICommandHandler<
 
       return PaymentReadModelMapper.toPaymentReadModel(verifiedPayment, {
         redactExpiredRedirects: true,
+        now,
       });
     } catch (error) {
       await this.callbackInboxRepository.markRetryableFailure({

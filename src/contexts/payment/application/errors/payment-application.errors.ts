@@ -201,3 +201,14 @@ export class PaymentInitiationInProgressError extends ApplicationError {
     );
   }
 }
+
+export class PaymentInitiationReplayExpiredError extends ApplicationError {
+  override readonly code = 'PAYMENT.IDEMPOTENCY_REPLAY_EXPIRED';
+  override readonly category: ErrorCategory = ERROR_CATEGORY.CONFLICT;
+
+  constructor(idempotencyKey: string) {
+    super(
+      `Idempotency key "${idempotencyKey}" replay window has expired. Submit a fresh Idempotency-Key to retry an eligible payment.`,
+    );
+  }
+}

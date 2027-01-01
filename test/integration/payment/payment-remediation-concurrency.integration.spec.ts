@@ -470,19 +470,28 @@ describe('Payment Remediation & Multi-Session PG Concurrency (Integration)', () 
       await prisma.paymentSettlementRecovery.deleteMany({
         where: { orderId },
       });
+      await prisma.refundStatusHistory.deleteMany({
+        where: { refund: { organizationId: orgId } },
+      });
       await prisma.refund.deleteMany({ where: { organizationId: orgId } });
       await prisma.paymentCallbackInbox.deleteMany({
         where: {
           merchantAccountId: { in: [acc1.id, acc2.id] },
         },
       });
+      await prisma.paymentAttempt.deleteMany({
+        where: { payment: { organizationId: orgId } },
+      });
+      await prisma.paymentStatusHistory.deleteMany({
+        where: { payment: { organizationId: orgId } },
+      });
+      await prisma.paymentInitiationOperation.deleteMany({
+        where: { organizationId: orgId },
+      });
       await prisma.paymentOutboxEvent.deleteMany({
         where: { organizationId: orgId },
       });
       await prisma.payment.deleteMany({ where: { organizationId: orgId } });
-      await prisma.paymentInitiationOperation.deleteMany({
-        where: { organizationId: orgId },
-      });
       await prisma.paymentRoutingPolicy.deleteMany({
         where: { organizationId: orgId },
       });

@@ -104,6 +104,20 @@ export class PaymentResponseDto {
   }
 }
 
+export class PaymentCallbackAckResponseDto {
+  @ApiProperty() received!: boolean;
+  @ApiProperty() paymentId!: string;
+  @ApiProperty() status!: string;
+
+  static from(m: PaymentReadModel): PaymentCallbackAckResponseDto {
+    return Object.assign(new PaymentCallbackAckResponseDto(), {
+      received: true,
+      paymentId: m.id,
+      status: m.status,
+    });
+  }
+}
+
 export class PaginatedPaymentsResponseDto {
   @ApiProperty({ type: [PaymentResponseDto] }) items!: PaymentResponseDto[];
   @ApiProperty() page!: number;

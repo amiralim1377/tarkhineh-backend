@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -36,12 +36,15 @@ import {
   PaymentCallbackInvalidError,
   PaymentGatewayNotRegisteredError,
   PaymentIdempotencyConflictError,
+  PaymentInitiationReplayExpiredError,
   PaymentOrderNotEligibleError,
   PaymentReconciliationRequiredError,
 } from './errors/payment-application.errors.js';
+import { PaymentOutboxDispatcherService } from './services/payment-outbox-dispatcher.service.js';
 import { PaymentRoutingService } from './services/payment-routing.service.js';
 import { PaymentSettlementService } from './services/payment-settlement.service.js';
 import { PaymentRefundExecutionService } from './services/payment-refund-execution.service.js';
+import { PaymentReadModelMapper } from './mappers/payment-read-model.mapper.js';
 import { MerchantAccount } from '../domain/entities/merchant-account.entity.js';
 import { PaymentRoutingPolicy } from '../domain/entities/payment-routing-policy.entity.js';
 import type { Payment } from '../domain/entities/payment.entity.js';
@@ -550,6 +553,7 @@ describe('Payment Application Workflows (Unit)', () => {
           (o) => o.finalAttemptId === attemptId,
         ) ?? null,
       findStaleInProgressIds: async () => [],
+      pruneExpiredUnreferenced: async () => 0,
       save: async (op: PaymentInitiationOperation) => {
         initiationOps.set(op.id, op);
       },
@@ -619,6 +623,7 @@ describe('Payment Application Workflows (Unit)', () => {
         outboxEvents.push(...events);
       },
       claimDueBatch: async () => [],
+      markLocalLogAcknowledged: async () => {},
       markPublished: async () => {},
       markFailed: async () => {},
     };
@@ -1943,6 +1948,246 @@ describe('Payment Application Workflows (Unit)', () => {
       } else {
         process.env[`PAYMENT_CREDENTIAL_ORG_ORG_ROT__${rotRef}__V2`] = prevV2;
       }
+    }
+  });
+
+  it('Phase 18: rejects expired or already-consumed fake callback tokens and redacts expired redirects by default', async () => {
+    const rawToken = 'p18-valid-cb-token';
+    tokenFactory.create.mockReturnValueOnce({
+      rawToken,
+      tokenHash: createHash('sha256').update(rawToken).digest('hex'),
+    });
+    const h = setupHarness();
+    const init = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        idempotencyKey: 'idem-p18-1',
+      }),
+    );
+    const attempt = init.attempts[0]!;
+    const redirect = new URL(attempt.redirectUrl!);
+    const txId = redirect.searchParams.get('txId')!;
+    const token = redirect.searchParams.get('token')!;
+
+    // Once payment is past expiresAt, PaymentReadModelMapper redacts redirectUrl by default.
+    const storedBefore = await h.paymentRepo.findById(init.id);
+    const activeRead = PaymentReadModelMapper.toPaymentReadModel(storedBefore!, {
+      now: clock.now(),
+    });
+    expect(activeRead.attempts[0]!.redirectUrl).not.toBeNull();
+    const redactedAfterExpiry = PaymentReadModelMapper.toPaymentReadModel(
+      storedBefore!,
+      { now: new Date(storedBefore!.expiresAt.getTime() + 1_000) },
+    );
+    expect(redactedAfterExpiry.attempts[0]!.redirectUrl).toBeNull();
+
+    // Advance clock past payment.expiresAt -> expired fake callback token must be rejected.
+    const clockSpy = vi
+      .spyOn(clock, 'now')
+      .mockReturnValue(new Date(storedBefore!.expiresAt.getTime() + 1_000));
+    try {
+      await expect(
+        h.callbackHandler.execute(
+          new ProcessPaymentCallbackCommand({
+            provider: 'FAKE',
+            attemptId: attempt.id,
+            headers: {},
+            query: { attemptId: attempt.id, txId, token },
+            body: {},
+          }),
+        ),
+      ).rejects.toThrow('Callback token has expired.');
+    } finally {
+      clockSpy.mockRestore();
+    }
+
+    // Valid clock -> first callback consumes token and settles; replay of consumed token is rejected.
+    const settled = await h.callbackHandler.execute(
+      new ProcessPaymentCallbackCommand({
+        provider: 'FAKE',
+        attemptId: attempt.id,
+        headers: {},
+        query: { attemptId: attempt.id, txId, token },
+        body: {},
+      }),
+    );
+    expect(settled.status).toBe(PAYMENT_STATUS.SUCCEEDED);
+
+    await expect(
+      h.callbackHandler.execute(
+        new ProcessPaymentCallbackCommand({
+          provider: 'FAKE',
+          attemptId: attempt.id,
+          headers: {},
+          query: { attemptId: attempt.id, txId, token },
+          body: {},
+        }),
+      ),
+    ).rejects.toThrow('Callback token has already been consumed.');
+  });
+
+  it('Phase 20 (PAY-HIGH-08): distinguishes LOCAL_LOG_ACKNOWLEDGED from external PUBLISHED, RETRYABLE_FAILURE, and DEAD states', async () => {
+    const claimedBase = {
+      id: 'evt-outbox-1',
+      eventType: 'payment.succeeded',
+      schemaVersion: 1,
+      aggregateType: 'Payment',
+      aggregateId: 'pay-1',
+      organizationId: 'org-1',
+      branchId: 'br-1',
+      orderId: 'ord-1',
+      paymentId: 'pay-1',
+      payload: { paymentId: 'pay-1' },
+      attempts: 1,
+      occurredAt: NOW,
+    };
+    const markLocalLogAcknowledged = vi.fn().mockResolvedValue(undefined);
+    const markPublished = vi.fn().mockResolvedValue(undefined);
+    const markFailed = vi.fn().mockResolvedValue(undefined);
+    const repo = {
+      enqueue: vi.fn().mockResolvedValue(undefined),
+      claimDueBatch: vi.fn().mockResolvedValue([claimedBase]),
+      markLocalLogAcknowledged,
+      markPublished,
+      markFailed,
+    };
+
+    // 1. Default local log sink -> marks LOCAL_LOG_ACKNOWLEDGED, never PUBLISHED.
+    const localDispatcher = new PaymentOutboxDispatcherService(
+      repo,
+      clock,
+      logger,
+    );
+    expect(await localDispatcher.dispatchDueEvents()).toBe(1);
+    expect(markLocalLogAcknowledged).toHaveBeenCalledWith(
+      'evt-outbox-1',
+      expect.any(String),
+      'LOCAL_LOG_V1',
+      NOW,
+    );
+    expect(markPublished).not.toHaveBeenCalled();
+
+    // 2. External broker sink -> marks PUBLISHED with sink identifier.
+    const extDispatcher = new PaymentOutboxDispatcherService(
+      repo,
+      clock,
+      logger,
+      {
+        deliver: async () => ({
+          kind: 'PUBLISHED',
+          sinkType: 'TEST_EXTERNAL_BUS',
+        }),
+      },
+    );
+    expect(await extDispatcher.dispatchDueEvents()).toBe(1);
+    expect(markPublished).toHaveBeenCalledWith(
+      'evt-outbox-1',
+      expect.any(String),
+      NOW,
+      'TEST_EXTERNAL_BUS',
+    );
+
+    // 3. Sink failure -> markFailed records retryable failure & backoff (DEAD once exhausted).
+    const failDispatcher = new PaymentOutboxDispatcherService(
+      repo,
+      clock,
+      logger,
+      {
+        deliver: async () => {
+          throw new Error('BROKER_UNREACHABLE');
+        },
+      },
+    );
+    expect(await failDispatcher.dispatchDueEvents()).toBe(0);
+    expect(markFailed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'evt-outbox-1',
+        errorCode: 'Error',
+        maxAttempts: 8,
+      }),
+    );
+  });
+
+  it('Phase 24 (PAY-LOW-01): enforces initiation replay-window expiration and fails safely when uncertain or terminal', async () => {
+    const h = setupHarness();
+    // Force definitive gateway initiation failure -> FAILED attempt, op COMPLETED with replayExpiresAt = NOW + 86_400_000
+    h.fakeGateway.setScenario('acct-1', {
+      initiateOutcome: {
+        outcome: 'FAILED_DEFINITIVE',
+        failureCode: 'GW_DOWN',
+        failureMessage: 'Gateway down',
+      },
+    });
+    const first = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        idempotencyKey: 'idem-p24-1',
+        allowAutomaticFallback: false,
+      }),
+    );
+    expect(first.initiation?.replay).toBe(false);
+
+    // Replay within window returns cached failure state without creating a second attempt.
+    const withinWindow = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-1',
+        idempotencyKey: 'idem-p24-1',
+        allowAutomaticFallback: false,
+      }),
+    );
+    expect(withinWindow.initiation?.replay).toBe(true);
+    expect(withinWindow.attempts).toHaveLength(1);
+
+    // Advance clock past replayExpiresAt (2 days later) -> fails cleanly with PaymentInitiationReplayExpiredError
+    const expiredClock = vi
+      .spyOn(clock, 'now')
+      .mockReturnValue(new Date(NOW.getTime() + 2 * 86_400_000));
+    try {
+      await expect(
+        h.initiateHandler.execute(
+          new InitiatePaymentCommand({
+            customerId: 'cust-1',
+            orderId: 'order-1',
+            idempotencyKey: 'idem-p24-1',
+            allowAutomaticFallback: false,
+          }),
+        ),
+      ).rejects.toThrow(PaymentInitiationReplayExpiredError);
+    } finally {
+      expiredClock.mockRestore();
+    }
+
+    // Uncertain operation (AWAITING_CUSTOMER) past replayExpiresAt still blocks rather than creating duplicate op!
+    h.fakeGateway.resetScenarios();
+    const active = await h.initiateHandler.execute(
+      new InitiatePaymentCommand({
+        customerId: 'cust-1',
+        orderId: 'order-2',
+        idempotencyKey: 'idem-p24-uncertain',
+      }),
+    );
+    expect(active.attempts).toHaveLength(1);
+
+    const uncertainClock = vi
+      .spyOn(clock, 'now')
+      .mockReturnValue(new Date(NOW.getTime() + 2 * 86_400_000));
+    try {
+      await expect(
+        h.initiateHandler.execute(
+          new InitiatePaymentCommand({
+            customerId: 'cust-1',
+            orderId: 'order-2',
+            idempotencyKey: 'idem-p24-uncertain',
+          }),
+        ),
+      ).rejects.toThrow();
+      const storedActive = await h.paymentRepo.findById(active.id);
+      expect(storedActive?.attempts).toHaveLength(1);
+    } finally {
+      uncertainClock.mockRestore();
     }
   });
 });

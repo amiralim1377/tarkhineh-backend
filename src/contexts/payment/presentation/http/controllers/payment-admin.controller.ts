@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   Patch,
   Post,
@@ -51,6 +52,13 @@ import {
   DeactivateMerchantAccountCommand,
   UpdateMerchantAccountCommand,
 } from '../../../application/commands/routing.commands.js';
+import { PaymentOperationsService } from '../../../application/services/payment-operations.service.js';
+import type {
+  PaymentDeliveryBacklogReadModel,
+  PaymentOperationalMetricsReadModel,
+  PaymentSettlementRecoveryInspectionItem,
+  PaymentStuckRefundInspectionItem,
+} from '../../../application/ports/payment-operations.port.js';
 import {
   GetRefundByIdQuery,
   GetRoutingPolicyQuery,
@@ -111,6 +119,8 @@ export class PaymentAdminController {
   constructor(
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
+    @Optional()
+    private readonly operationsService?: PaymentOperationsService,
   ) {}
 
   @Get('payment-accounts')
@@ -657,5 +667,134 @@ export class PaymentAdminController {
       }),
     );
     return RefundResponseDto.from(result);
+  }
+
+  @Get('payment-operations/metrics')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Inspect organization payment operational backlog, gateway health, and worker queue metrics',
+  })
+  async getOperationalMetrics(
+    @CurrentUser() principal: AuthenticatedPrincipal,
+    @Param('organizationId') organizationId: string,
+  ): Promise<PaymentOperationalMetricsReadModel> {
+    if (!this.operationsService) {
+      throw new BadRequestException('Payment operations service unavailable.');
+    }
+    return this.operationsService.getOperationalMetrics({
+      actorUserId: principal.userId,
+      organizationId,
+    });
+  }
+
+  @Get('payment-operations/settlement-recoveries')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Inspect PENDING_APPLY and MANUAL_REVIEW_REQUIRED verified settlement recoveries',
+  })
+  async listSettlementRecoveries(
+    @CurrentUser() principal: AuthenticatedPrincipal,
+    @Param('organizationId') organizationId: string,
+  ): Promise<readonly PaymentSettlementRecoveryInspectionItem[]> {
+    if (!this.operationsService) {
+      throw new BadRequestException('Payment operations service unavailable.');
+    }
+    return this.operationsService.listSettlementRecoveries({
+      actorUserId: principal.userId,
+      organizationId,
+    });
+  }
+
+  @Get('payment-operations/stuck-refunds')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Inspect PROCESSING, UNKNOWN, and MANUAL_ACTION_REQUIRED refunds',
+  })
+  async listStuckRefunds(
+    @CurrentUser() principal: AuthenticatedPrincipal,
+    @Param('organizationId') organizationId: string,
+  ): Promise<readonly PaymentStuckRefundInspectionItem[]> {
+    if (!this.operationsService) {
+      throw new BadRequestException('Payment operations service unavailable.');
+    }
+    return this.operationsService.listStuckRefunds({
+      actorUserId: principal.userId,
+      organizationId,
+    });
+  }
+
+  @Get('payment-operations/delivery-backlog')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Inspect failed/dead callback inbox and outbox events',
+  })
+  async listDeliveryBacklog(
+    @CurrentUser() principal: AuthenticatedPrincipal,
+    @Param('organizationId') organizationId: string,
+  ): Promise<PaymentDeliveryBacklogReadModel> {
+    if (!this.operationsService) {
+      throw new BadRequestException('Payment operations service unavailable.');
+    }
+    return this.operationsService.listDeliveryBacklog({
+      actorUserId: principal.userId,
+      organizationId,
+    });
+  }
+
+  @Post('payment-operations/settlement-recoveries/:recoveryId/retry')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Safely re-apply an already gateway-verified settlement recovery record (manager only)',
+  })
+  async retrySettlementRecovery(
+    @CurrentUser() principal: AuthenticatedPrincipal,
+    @Param('organizationId') organizationId: string,
+    @Param('recoveryId') recoveryId: string,
+    @Body() body: RequiredRefundReasonRequestDto,
+  ): Promise<{
+    readonly recoveryId: string;
+    readonly paymentId: string;
+    readonly attemptId: string;
+    readonly status: string;
+  }> {
+    if (!this.operationsService) {
+      throw new BadRequestException('Payment operations service unavailable.');
+    }
+    return this.operationsService.retrySettlementRecovery({
+      actorUserId: principal.userId,
+      organizationId,
+      recoveryId,
+      reason: body.reason,
+    });
+  }
+
+  @Post('payment-operations/outbox/:outboxId/requeue')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Requeue a DEAD or RETRYABLE_FAILURE outbox event (manager only)',
+  })
+  async requeueFailedOutboxEvent(
+    @CurrentUser() principal: AuthenticatedPrincipal,
+    @Param('organizationId') organizationId: string,
+    @Param('outboxId') outboxId: string,
+    @Body() body: RequiredRefundReasonRequestDto,
+  ): Promise<{
+    readonly id: string;
+    readonly eventType: string;
+    readonly status: string;
+  }> {
+    if (!this.operationsService) {
+      throw new BadRequestException('Payment operations service unavailable.');
+    }
+    return this.operationsService.requeueFailedOutboxEvent({
+      actorUserId: principal.userId,
+      organizationId,
+      outboxId,
+      reason: body.reason,
+    });
   }
 }

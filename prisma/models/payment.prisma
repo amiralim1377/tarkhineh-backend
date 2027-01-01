@@ -130,7 +130,9 @@ enum PaymentActorType {
 enum PaymentOutboxStatus {
   PENDING
   PROCESSING
+  LOCAL_LOG_ACKNOWLEDGED
   PUBLISHED
+  RETRYABLE_FAILURE
   DEAD
 }
 
@@ -273,7 +275,7 @@ model PaymentInitiationOperation {
   updatedAt          DateTime                @updatedAt
   version            Int                     @default(1)
 
-  payment  Payment          @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  payment  Payment          @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   attempts PaymentAttempt[]
 
   @@unique([organizationId, idempotencyKey], map: "payment_init_idem_org_key")
@@ -317,7 +319,7 @@ model PaymentAttempt {
   createdAt              DateTime             @default(now())
   updatedAt              DateTime             @updatedAt
 
-  payment            Payment                     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  payment            Payment                     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   initiation         PaymentInitiationOperation? @relation(fields: [initiationId], references: [id], onDelete: Restrict)
   merchantAccount    MerchantAccount             @relation(fields: [merchantAccountId], references: [id], onDelete: Restrict)
   refunds            Refund[]
@@ -346,7 +348,7 @@ model PaymentStatusHistory {
   reason             String?
   occurredAt         DateTime
 
-  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   @@unique([paymentId, sequence])
   @@index([paymentId, occurredAt])
@@ -420,7 +422,7 @@ model RefundStatusHistory {
   reason             String?
   occurredAt         DateTime
 
-  refund Refund @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Restrict)
 
   @@unique([refundId, sequence])
   @@index([refundId, occurredAt])
@@ -471,7 +473,7 @@ model PaymentSettlementRecovery {
   createdAt             DateTime                        @default(now())
   updatedAt             DateTime                        @updatedAt
 
-  paymentAttempt PaymentAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  paymentAttempt PaymentAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
 
   @@index([status, nextRetryAt, createdAt])
   @@index([paymentId])
@@ -495,6 +497,7 @@ model PaymentOutboxEvent {
   lockedBy       String?
   lockedUntil    DateTime?
   lastErrorCode  String?
+  deliverySink   String?
   occurredAt     DateTime
   publishedAt    DateTime?
   createdAt      DateTime            @default(now())

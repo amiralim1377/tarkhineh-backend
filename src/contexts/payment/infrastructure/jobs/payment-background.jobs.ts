@@ -145,11 +145,14 @@ export class PaymentExpirationProcessor extends WorkerHost {
       throw new Error(`Unsupported payment expiration job: ${job.name}`);
     }
     const expiredCount = await this.expirationService.expireDuePayments();
-    if (expiredCount > 0) {
+    const prunedInitiations =
+      await this.expirationService.pruneExpiredInitiationOperations();
+    if (expiredCount > 0 || prunedInitiations > 0) {
       this.logger.info('Payment expiration batch completed', {
         event: 'payment.expiration_batch_completed',
         jobId: job.id,
         expiredCount,
+        prunedInitiations,
       });
     }
   }

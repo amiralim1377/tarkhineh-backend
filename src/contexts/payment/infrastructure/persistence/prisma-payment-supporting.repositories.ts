@@ -434,6 +434,38 @@ export class PrismaPaymentInitiationOperationRepository implements PaymentInitia
     }
   }
 
+  async pruneExpiredUnreferenced(
+    expiredBefore: Date,
+    limit: number,
+  ): Promise<number> {
+    try {
+      const candidates = await this.prisma.paymentInitiationOperation.findMany({
+        where: {
+          status: { not: PAYMENT_INITIATION_STATUS.IN_PROGRESS },
+          replayExpiresAt: { lte: expiredBefore },
+          attempts: { none: {} },
+        },
+        orderBy: { replayExpiresAt: 'asc' },
+        take: limit,
+        select: { id: true },
+      });
+      if (candidates.length === 0) {
+        return 0;
+      }
+      const deleted = await this.prisma.paymentInitiationOperation.deleteMany({
+        where: {
+          id: { in: candidates.map((c) => c.id) },
+          status: { not: PAYMENT_INITIATION_STATUS.IN_PROGRESS },
+          replayExpiresAt: { lte: expiredBefore },
+          attempts: { none: {} },
+        },
+      });
+      return deleted.count;
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
   async save(
     operation: PaymentInitiationOperation,
     transactionContext?: TransactionContext,
@@ -874,7 +906,7 @@ export class PrismaPaymentOutboxRepository implements PaymentOutboxRepository {
             SELECT "id"
             FROM "payment_outbox_events"
             WHERE (
-              ("status" = 'PENDING' AND "nextAttemptAt" <= ${input.now})
+              ("status" IN ('PENDING', 'RETRYABLE_FAILURE') AND "nextAttemptAt" <= ${input.now})
               OR ("status" = 'PROCESSING' AND "lockedUntil" IS NOT NULL AND "lockedUntil" <= ${input.now})
             )
             ORDER BY "nextAttemptAt" ASC, "createdAt" ASC
@@ -917,12 +949,41 @@ export class PrismaPaymentOutboxRepository implements PaymentOutboxRepository {
     }
   }
 
-  async markPublished(id: string, workerId: string, now: Date): Promise<void> {
+  async markLocalLogAcknowledged(
+    id: string,
+    workerId: string,
+    sinkType: string,
+    now: Date,
+  ): Promise<void> {
+    try {
+      await this.prisma.paymentOutboxEvent.updateMany({
+        where: { id, lockedBy: workerId },
+        data: {
+          status: PAYMENT_OUTBOX_STATUS.LOCAL_LOG_ACKNOWLEDGED,
+          deliverySink: sinkType.slice(0, 64),
+          publishedAt: null,
+          lockedBy: null,
+          lockedUntil: null,
+          updatedAt: now,
+        },
+      });
+    } catch (error) {
+      throw normalizePrismaError(error);
+    }
+  }
+
+  async markPublished(
+    id: string,
+    workerId: string,
+    now: Date,
+    sinkType = 'EXTERNAL_BUS',
+  ): Promise<void> {
     try {
       await this.prisma.paymentOutboxEvent.updateMany({
         where: { id, lockedBy: workerId },
         data: {
           status: PAYMENT_OUTBOX_STATUS.PUBLISHED,
+          deliverySink: sinkType.slice(0, 64),
           publishedAt: now,
           lockedBy: null,
           lockedUntil: null,
@@ -953,7 +1014,7 @@ export class PrismaPaymentOutboxRepository implements PaymentOutboxRepository {
         data: {
           status: exhausted
             ? PAYMENT_OUTBOX_STATUS.DEAD
-            : PAYMENT_OUTBOX_STATUS.PENDING,
+            : PAYMENT_OUTBOX_STATUS.RETRYABLE_FAILURE,
           lastErrorCode: input.errorCode.slice(0, 100),
           nextAttemptAt: input.nextAttemptAt,
           lockedBy: null,

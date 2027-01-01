@@ -19,7 +19,10 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
+
+import { RATE_LIMIT_POLICIES } from '../../../../../config/rate-limit.policies.js';
 
 import {
   ApiProblemBadRequestResponse,
@@ -53,6 +56,7 @@ import {
 } from '../dto/payment-request.dto.js';
 import {
   AvailableGatewaysResponseDto,
+  PaymentCallbackAckResponseDto,
   PaymentResponseDto,
 } from '../dto/payment-response.dto.js';
 
@@ -259,6 +263,7 @@ export class CustomerPaymentsController {
 export class PaymentCallbacksController {
   constructor(private readonly commandBus: CommandBus) {}
 
+  @Throttle({ default: RATE_LIMIT_POLICIES.paymentCallback })
   @Get('callbacks/:provider')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -266,12 +271,12 @@ export class PaymentCallbacksController {
     description:
       'Untrusted trigger only: validates token/signature and executes server-to-server verification before confirming settlement.',
   })
-  @ApiOkResponse({ type: PaymentResponseDto })
+  @ApiOkResponse({ type: PaymentCallbackAckResponseDto })
   async handleGetCallback(
     @Param('provider') provider: string,
     @Query() query: Record<string, string | undefined>,
     @Req() request: Request,
-  ): Promise<PaymentResponseDto> {
+  ): Promise<PaymentCallbackAckResponseDto> {
     const result = await this.commandBus.execute<
       ProcessPaymentCallbackCommand,
       PaymentReadModel
@@ -284,21 +289,22 @@ export class PaymentCallbacksController {
         body: {},
       }),
     );
-    return PaymentResponseDto.from(result);
+    return PaymentCallbackAckResponseDto.from(result);
   }
 
+  @Throttle({ default: RATE_LIMIT_POLICIES.paymentCallback })
   @Post('callbacks/:provider')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Handle provider POST callback',
   })
-  @ApiOkResponse({ type: PaymentResponseDto })
+  @ApiOkResponse({ type: PaymentCallbackAckResponseDto })
   async handlePostCallback(
     @Param('provider') provider: string,
     @Query() query: Record<string, string | undefined>,
     @Body() body: Record<string, unknown>,
     @Req() request: Request,
-  ): Promise<PaymentResponseDto> {
+  ): Promise<PaymentCallbackAckResponseDto> {
     const result = await this.commandBus.execute<
       ProcessPaymentCallbackCommand,
       PaymentReadModel
@@ -311,21 +317,22 @@ export class PaymentCallbacksController {
         body: body ?? {},
       }),
     );
-    return PaymentResponseDto.from(result);
+    return PaymentCallbackAckResponseDto.from(result);
   }
 
+  @Throttle({ default: RATE_LIMIT_POLICIES.paymentWebhook })
   @Post('webhooks/:provider')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Handle provider server-to-server webhook notification',
   })
-  @ApiOkResponse({ type: PaymentResponseDto })
+  @ApiOkResponse({ type: PaymentCallbackAckResponseDto })
   async handleWebhook(
     @Param('provider') provider: string,
     @Query() query: Record<string, string | undefined>,
     @Body() body: Record<string, unknown>,
     @Req() request: Request,
-  ): Promise<PaymentResponseDto> {
+  ): Promise<PaymentCallbackAckResponseDto> {
     const result = await this.commandBus.execute<
       ProcessPaymentCallbackCommand,
       PaymentReadModel
@@ -338,6 +345,6 @@ export class PaymentCallbacksController {
         body: body ?? {},
       }),
     );
-    return PaymentResponseDto.from(result);
+    return PaymentCallbackAckResponseDto.from(result);
   }
 }

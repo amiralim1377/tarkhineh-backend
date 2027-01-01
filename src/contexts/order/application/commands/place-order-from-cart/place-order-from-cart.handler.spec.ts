@@ -26,6 +26,7 @@ import { OrderCartAlreadyConvertedError } from '../../errors/order-cart-already-
 import { OrderCartBranchMismatchError } from '../../errors/order-cart-branch-mismatch.error.js';
 import { OrderCartEmptyError } from '../../errors/order-cart-empty.error.js';
 import { OrderCartOwnerMismatchError } from '../../errors/order-cart-owner-mismatch.error.js';
+import { OrderCheckoutPriceChangedError } from '../../errors/order-checkout-price-changed.error.js';
 import { OrderConcurrencyConflictAppError } from '../../errors/order-concurrency-conflict.error.js';
 import { OrderCustomerNotActiveError } from '../../errors/order-customer-not-active.error.js';
 import { OrderIdempotencyConflictError } from '../../errors/order-idempotency-conflict.error.js';
@@ -475,5 +476,38 @@ describe('PlaceOrderFromCartHandler (Unit)', () => {
       sut.handler.execute(new PlaceOrderFromCartCommand(VALID_INPUT)),
     ).rejects.toThrow(OrderMenuItemUnavailableError);
     expect(sut.pricingPort.issueOrderQuote).not.toHaveBeenCalled();
+  });
+
+  it('rejects checkout with OrderCheckoutPriceChangedError and releases promotion reservation when expectedFinalTotalInToman differs from server quote', async () => {
+    const sut = createSut();
+
+    await expect(
+      sut.handler.execute(
+        new PlaceOrderFromCartCommand({
+          ...VALID_INPUT,
+          expectedFinalTotalInToman: 999_999,
+        }),
+      ),
+    ).rejects.toThrow(OrderCheckoutPriceChangedError);
+
+    expect(sut.savedOrders).toHaveLength(0);
+    expect(sut.cartPort.markCartConverted).not.toHaveBeenCalled();
+    expect(sut.promotionPort.releaseReservations).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: 'org-1',
+        reservationKey: 'order:reserved-key',
+        customerId: 'customer-1',
+        reason: 'CHECKOUT_PRICE_CHANGED',
+      }),
+    );
+
+    const matching = await sut.handler.execute(
+      new PlaceOrderFromCartCommand({
+        ...VALID_INPUT,
+        idempotencyKey: 'checkout-key-matching',
+        expectedFinalTotalInToman: 195_000,
+      }),
+    );
+    expect(matching.pricing.finalTotalInToman).toBe(195_000);
   });
 });

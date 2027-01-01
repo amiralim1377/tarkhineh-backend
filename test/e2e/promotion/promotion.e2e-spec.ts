@@ -1300,4 +1300,341 @@ describe('Promotion Bounded Context & Pricing Integration (E2E)', () => {
     createdQuoteIds.add(recoveredCheckout.body.quoteId as string);
     expect(recoveredCheckout.body.breakdown.discountsTotalInToman).toBe(25_000);
   });
+
+  it('covers Phase 14 coupon and campaign composition matrix: no discount, coupon-only, campaign-only, combinable stacking, exclusive conflicts, invalid/expired/wrong-branch/ineligible coupons, quantity/item changes, and mid-flight mutation', async () => {
+    const s = await setupRestaurantScenario();
+    const startsAt = new Date(Date.now() - 3600_000).toISOString();
+    const endsAt = new Date(Date.now() + 86_400_000).toISOString();
+
+    // 1. No discounts -> exact subtotal + 9% tax (200,000 + 18,000 = 218,000)
+    const noDiscountRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(200);
+    expect(noDiscountRes.body.breakdown.itemsSubtotalInToman).toBe(200_000);
+    expect(noDiscountRes.body.breakdown.discountsTotalInToman).toBe(0);
+    expect(noDiscountRes.body.breakdown.tax.taxAmountInToman).toBe(18_000);
+    expect(noDiscountRes.body.breakdown.finalTotalInToman).toBe(218_000);
+
+    // 2 & 3. Create Branch-2-only campaign + promo to verify campaign branch-scope enforcement,
+    // and Branch-1 automatic campaign + Branch-1 combinable coupon + EXCLUSIVE coupon.
+    const branch2CampRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/campaigns`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        name: 'Karaj Only Campaign',
+        scopeType: 'SELECTED_BRANCHES',
+        selectedBranchIds: [s.branch2Id],
+        startsAt,
+        endsAt,
+        status: 'ENABLED',
+      })
+      .expect(201);
+
+    const branch2PromoRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        campaignId: branch2CampRes.body.id,
+        name: 'Karaj Promo',
+        scopeType: 'SELECTED_BRANCHES',
+        selectedBranchIds: [s.branch2Id],
+        startsAt,
+        endsAt,
+        status: 'ENABLED',
+        activationMode: 'COUPON',
+        targetType: 'ORDER',
+        effectType: 'FIXED_AMOUNT',
+        fixedAmountInToman: 30_000,
+        applicationBasis: 'ONCE_PER_ORDER',
+        stackingMode: 'COMBINABLE',
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/coupons`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        promotionId: branch2PromoRes.body.id,
+        code: 'KARAJ30',
+      })
+      .expect(201);
+
+    // Campaign scoped to branch2 must reject coupon evaluation on branch1
+    const wrongCampBranchVal = await request(app!.getHttpServer())
+      .post('/promotions/coupons/validate')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        code: 'KARAJ30',
+        fulfillmentType: 'DELIVERY',
+      })
+      .expect(200);
+    expect(wrongCampBranchVal.body.isValid).toBe(false);
+    expect(wrongCampBranchVal.body.rejectionReason).toBe(
+      'COUPON_NOT_APPLICABLE',
+    );
+
+    // Valid coupon ONLY (requires qty >= 2 Colas, min subtotal 100,000, Pizza-only target)
+    const pizzaCouponPromo = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        name: 'Pizza 25k Coupon',
+        scopeType: 'ALL_ORGANIZATION_BRANCHES',
+        startsAt,
+        endsAt,
+        status: 'ENABLED',
+        activationMode: 'COUPON',
+        targetType: 'PRODUCT',
+        targetReferences: [
+          { referenceType: 'MENU_ITEM', referenceId: s.pizzaItemId },
+        ],
+        effectType: 'FIXED_AMOUNT',
+        fixedAmountInToman: 25_000,
+        applicationBasis: 'ONCE_PER_ORDER',
+        minOrderSubtotalInToman: 200_000,
+        minEligibleQuantity: 2,
+        priority: 100,
+        stackingMode: 'COMBINABLE',
+      })
+      .expect(201);
+
+    const pizzaCouponRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/coupons`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        promotionId: pizzaCouponPromo.body.id,
+        code: 'PIZZA25K',
+      })
+      .expect(201);
+
+    // Branch-2-only coupon must be rejected on branch 1
+    await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/coupons`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        promotionId: pizzaCouponPromo.body.id,
+        code: 'B2ONLY',
+        branchId: s.branch2Id,
+      })
+      .expect(201);
+
+    // Expired coupon (valid at creation, then expires before checkout)
+    const oldCouponRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/coupons`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        promotionId: pizzaCouponPromo.body.id,
+        code: 'OLDCODE',
+        startsAt,
+        endsAt,
+      })
+      .expect(201);
+    await prisma.coupon.update({
+      where: { id: oldCouponRes.body.id as string },
+      data: { endsAt: new Date(Date.now() - 1_000) },
+    });
+
+    // Coupon only preview with 2 Pizzas (400,000 - 25,000 = 375,000; tax 33,750 => 408,750)
+    const couponOnlyRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['pizza25k'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 2 }],
+      })
+      .expect(200);
+    expect(couponOnlyRes.body.breakdown.discountsTotalInToman).toBe(25_000);
+    expect(couponOnlyRes.body.breakdown.finalTotalInToman).toBe(408_750);
+
+    // Item change: only Colas (no eligible Pizza items) -> rejected with NO_ELIGIBLE_ITEMS
+    const noEligibleItemsRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['PIZZA25K'],
+        items: [{ branchMenuItemId: s.b1ColaId, quantity: 4 }],
+      })
+      .expect(200);
+    expect(noEligibleItemsRes.body.breakdown.discountsTotalInToman).toBe(0);
+    expect(noEligibleItemsRes.body.couponOutcomes[0].applied).toBe(false);
+    expect(noEligibleItemsRes.body.couponOutcomes[0].rejectionReason).toBe(
+      'NO_ELIGIBLE_ITEMS',
+    );
+
+    // Quantity decrease: 1 Pizza -> below minEligibleQuantity (2)
+    const minQtyRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['PIZZA25K'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 1 }],
+      })
+      .expect(200);
+    expect(minQtyRes.body.breakdown.discountsTotalInToman).toBe(0);
+    expect(minQtyRes.body.couponOutcomes[0].rejectionReason).toBe(
+      'MINIMUM_QUANTITY_NOT_MET',
+    );
+
+    // Invalid, expired, and wrong-branch coupons on eligible 2 Pizzas
+    const badCouponsRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['NOPE999', 'OLDCODE', 'B2ONLY'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 2 }],
+      })
+      .expect(200);
+    expect(badCouponsRes.body.breakdown.discountsTotalInToman).toBe(0);
+    for (const outcome of badCouponsRes.body.couponOutcomes) {
+      expect(outcome.applied).toBe(false);
+    }
+
+    // Automatic campaign only (10% off order, priority 200) -> stacks later with combinable PIZZA25K (priority 100)
+    const autoCampRes = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/campaigns`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        name: 'Auto Campaign',
+        scopeType: 'ALL_ORGANIZATION_BRANCHES',
+        startsAt,
+        endsAt,
+        status: 'ENABLED',
+      })
+      .expect(201);
+
+    await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        campaignId: autoCampRes.body.id,
+        name: 'Auto Campaign 10%',
+        scopeType: 'ALL_ORGANIZATION_BRANCHES',
+        startsAt,
+        endsAt,
+        status: 'ENABLED',
+        activationMode: 'AUTOMATIC',
+        targetType: 'ORDER',
+        effectType: 'PERCENTAGE',
+        percentageBps: 1000,
+        priority: 200,
+        stackingMode: 'COMBINABLE',
+      })
+      .expect(201);
+
+    // Auto campaign only on 2 Pizzas: 400,000 - 40,000 = 360,000; tax 32,400 => 392,400
+    const autoOnlyRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        fulfillmentType: 'DELIVERY',
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 2 }],
+      })
+      .expect(200);
+    expect(autoOnlyRes.body.breakdown.discountsTotalInToman).toBe(40_000);
+    expect(autoOnlyRes.body.breakdown.finalTotalInToman).toBe(392_400);
+
+    // Combinable campaign + combinable coupon: 40,000 (10% auto) + 25,000 (coupon) = 65,000 -> 335,000 + 30,150 tax = 365,150
+    const stackedRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['PIZZA25K'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 2 }],
+      })
+      .expect(200);
+    expect(stackedRes.body.breakdown.discountsTotalInToman).toBe(65_000);
+    expect(stackedRes.body.breakdown.finalTotalInToman).toBe(365_150);
+
+    // EXCLUSIVE promotion (priority 500 -> overrides combinable campaign & coupon; lower priority 50 EXCLUSIVE would be excluded)
+    const exclHighPromo = await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        name: 'VIP Exclusive 50%',
+        scopeType: 'ALL_ORGANIZATION_BRANCHES',
+        startsAt,
+        endsAt,
+        status: 'ENABLED',
+        activationMode: 'COUPON',
+        targetType: 'ORDER',
+        effectType: 'PERCENTAGE',
+        percentageBps: 5000,
+        priority: 500,
+        stackingMode: 'EXCLUSIVE',
+      })
+      .expect(201);
+    await request(app!.getHttpServer())
+      .post(`/organizations/${s.orgId}/promotions/coupons`)
+      .set('Authorization', `Bearer ${s.ownerToken}`)
+      .send({
+        promotionId: exclHighPromo.body.id,
+        code: 'VIP50',
+      })
+      .expect(201);
+
+    const exclusiveRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['VIP50', 'PIZZA25K'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 2 }],
+      })
+      .expect(200);
+    expect(exclusiveRes.body.breakdown.discountsTotalInToman).toBe(200_000);
+    expect(exclusiveRes.body.breakdown.appliedPromotions).toHaveLength(1);
+    expect(
+      exclusiveRes.body.couponOutcomes.find(
+        (c: { normalizedCode: string }) => c.normalizedCode === 'VIP50',
+      ).applied,
+    ).toBe(true);
+    expect(
+      exclusiveRes.body.couponOutcomes.find(
+        (c: { normalizedCode: string }) => c.normalizedCode === 'PIZZA25K',
+      ).applied,
+    ).toBe(false);
+
+    // Mid-flight price override between preview and checkout updates issued quote server-authoritatively
+    await prisma.branchMenuItem.update({
+      where: { id: s.b1PizzaId },
+      data: { priceOverride: 250_000n },
+    });
+
+    const updatedQuoteRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        purpose: 'ORDER_CHECKOUT',
+        fulfillmentType: 'DELIVERY',
+        couponCodes: ['PIZZA25K'],
+        items: [{ branchMenuItemId: s.b1PizzaId, quantity: 2 }],
+      })
+      .expect(201);
+    createdQuoteIds.add(updatedQuoteRes.body.quoteId as string);
+    // 2 * 250,000 = 500,000; auto 10% = 50,000; pizza coupon = 25,000 => 425,000 + 38,250 tax = 463,250
+    expect(updatedQuoteRes.body.breakdown.itemsSubtotalInToman).toBe(500_000);
+    expect(updatedQuoteRes.body.breakdown.discountsTotalInToman).toBe(75_000);
+    expect(updatedQuoteRes.body.breakdown.finalTotalInToman).toBe(463_250);
+    expect(pizzaCouponRes.body.id).toBeDefined();
+  });
 });

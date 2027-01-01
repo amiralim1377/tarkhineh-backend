@@ -37,6 +37,7 @@ import {
   PAYMENT_ROUTING_POLICY_REPOSITORY_PORT,
 } from './application/ports/merchant-and-routing.repository.port.js';
 import { PAYMENT_GATEWAY_REGISTRY } from './application/ports/payment-gateway.port.js';
+import { PAYMENT_OPERATIONS_PORT } from './application/ports/payment-operations.port.js';
 import { PAYMENT_SECRET_RESOLVER_PORT } from './application/ports/payment-secret-resolver.port.js';
 import {
   GATEWAY_HEALTH_REPOSITORY_PORT,
@@ -47,6 +48,7 @@ import {
   PAYMENT_ORDER_PORT,
   PAYMENT_ORGANIZATION_BRANCH_PORT,
   PAYMENT_OUTBOX_REPOSITORY_PORT,
+  PAYMENT_OUTBOX_SINK_PORT,
   PAYMENT_SETTLEMENT_RECOVERY_REPOSITORY_PORT,
 } from './application/ports/payment-supporting.ports.js';
 import { PAYMENT_REPOSITORY_PORT } from './application/ports/payment.repository.port.js';
@@ -63,7 +65,11 @@ import {
 } from './application/queries/payment.queries.js';
 import { PaymentBranchRejectionService } from './application/services/payment-branch-rejection.service.js';
 import { PaymentExpirationService } from './application/services/payment-expiration.service.js';
-import { PaymentOutboxDispatcherService } from './application/services/payment-outbox-dispatcher.service.js';
+import {
+  LocalLogPaymentOutboxSink,
+  PaymentOutboxDispatcherService,
+} from './application/services/payment-outbox-dispatcher.service.js';
+import { PaymentOperationsService } from './application/services/payment-operations.service.js';
 import { PaymentReconciliationService } from './application/services/payment-reconciliation.service.js';
 import { PaymentRefundExecutionService } from './application/services/payment-refund-execution.service.js';
 import { PaymentRoutingService } from './application/services/payment-routing.service.js';
@@ -95,6 +101,7 @@ import {
   PrismaPaymentOutboxRepository,
   PrismaPaymentSettlementRecoveryRepository,
 } from './infrastructure/persistence/prisma-payment-supporting.repositories.js';
+import { PrismaPaymentOperationsRepository } from './infrastructure/persistence/prisma-payment-operations.repository.js';
 import { PrismaPaymentRepository } from './infrastructure/persistence/prisma-payment.repository.js';
 import { PrismaRefundRepository } from './infrastructure/persistence/prisma-refund.repository.js';
 import { EnvPaymentSecretResolver } from './infrastructure/secrets/env-payment-secret.resolver.js';
@@ -132,6 +139,8 @@ import { PaymentAdminController } from './presentation/http/controllers/payment-
     PaymentReconciliationService,
     PaymentExpirationService,
     PaymentOutboxDispatcherService,
+    LocalLogPaymentOutboxSink,
+    PaymentOperationsService,
     PaymentBranchRejectionService,
 
     // Background jobs
@@ -222,6 +231,14 @@ import { PaymentAdminController } from './presentation/http/controllers/payment-
     {
       provide: PAYMENT_OUTBOX_REPOSITORY_PORT,
       useClass: PrismaPaymentOutboxRepository,
+    },
+    {
+      provide: PAYMENT_OPERATIONS_PORT,
+      useClass: PrismaPaymentOperationsRepository,
+    },
+    {
+      provide: PAYMENT_OUTBOX_SINK_PORT,
+      useExisting: LocalLogPaymentOutboxSink,
     },
     {
       provide: PAYMENT_SECRET_RESOLVER_PORT,

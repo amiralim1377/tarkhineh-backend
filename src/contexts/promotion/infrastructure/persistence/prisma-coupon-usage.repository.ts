@@ -342,6 +342,7 @@ export class PrismaCouponUsageRepository implements CouponUsageRepository {
           campaignIds.length > 0
             ? await tx.campaign.findMany({
                 where: { organizationId, id: { in: campaignIds } },
+                include: { branchScopes: true },
               })
             : [];
         const campaignById = new Map(campaignRecords.map((c) => [c.id, c]));
@@ -563,9 +564,15 @@ export class PrismaCouponUsageRepository implements CouponUsageRepository {
 
           if (promotion.campaignId !== null) {
             const campaign = campaignById.get(promotion.campaignId);
+            const campaignBranchAllowed =
+              campaign !== undefined &&
+              (campaign.scopeType ===
+                EXECUTION_SCOPE_TYPE.ALL_ORGANIZATION_BRANCHES ||
+                campaign.branchScopes.some((s) => s.branchId === branchId));
             if (
               !campaign ||
               campaign.status !== CAMPAIGN_STATUS.ENABLED ||
+              !campaignBranchAllowed ||
               input.now.getTime() < campaign.startsAt.getTime() ||
               input.now.getTime() >= campaign.endsAt.getTime()
             ) {

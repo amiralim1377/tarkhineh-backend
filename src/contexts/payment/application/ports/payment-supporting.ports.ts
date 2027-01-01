@@ -109,6 +109,11 @@ export interface PaymentInitiationOperationRepository {
     limit: number,
   ): Promise<readonly string[]>;
 
+  pruneExpiredUnreferenced(
+    expiredBefore: Date,
+    limit: number,
+  ): Promise<number>;
+
   save(
     operation: PaymentInitiationOperation,
     transactionContext?: TransactionContext,
@@ -262,7 +267,19 @@ export interface PaymentOutboxRepository {
     readonly now: Date;
   }): Promise<readonly ClaimedOutboxEvent[]>;
 
-  markPublished(id: string, workerId: string, now: Date): Promise<void>;
+  markLocalLogAcknowledged(
+    id: string,
+    workerId: string,
+    sinkType: string,
+    now: Date,
+  ): Promise<void>;
+
+  markPublished(
+    id: string,
+    workerId: string,
+    now: Date,
+    sinkType?: string,
+  ): Promise<void>;
 
   markFailed(input: {
     readonly id: string;
@@ -272,6 +289,26 @@ export interface PaymentOutboxRepository {
     readonly maxAttempts: number;
     readonly now: Date;
   }): Promise<void>;
+}
+
+export type PaymentOutboxDeliveryResult =
+  | {
+      readonly kind: 'LOCAL_LOG_ACKNOWLEDGED';
+      readonly sinkType: string;
+    }
+  | {
+      readonly kind: 'PUBLISHED';
+      readonly sinkType: string;
+    }
+  | {
+      readonly kind: 'RETRYABLE_FAILURE';
+      readonly errorCode: string;
+    };
+
+export const PAYMENT_OUTBOX_SINK_PORT = Symbol('PAYMENT_OUTBOX_SINK_PORT');
+
+export interface PaymentOutboxSinkPort {
+  deliver(event: ClaimedOutboxEvent): Promise<PaymentOutboxDeliveryResult>;
 }
 
 export interface PaymentRuntimeConfig {

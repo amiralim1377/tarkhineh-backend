@@ -893,4 +893,72 @@ describe('Order Bounded Context End-to-End (HTTP E2E)', () => {
       .expect(200);
     expect(staffCancelExpired.body.status).toBe('CANCELLED');
   });
+
+  it('rejects stale expectedFinalTotalInToman on mid-checkout menu price change with 409 CONFLICT, releases coupon quota, and succeeds on updated total', async () => {
+    const s = await setupRestaurantScenario();
+
+    await request(app!.getHttpServer())
+      .post('/cart/items')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({ branchMenuItemId: s.b1KababId, quantity: 1 })
+      .expect(200);
+
+    // Cart preview (PICKUP) with SAVE20K: 180,000 - 20,000 = 160,000; 9% tax = 14,400 -> 174,400
+    const previewRes = await request(app!.getHttpServer())
+      .post('/pricing/quotes/preview')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .send({
+        branchId: s.branch1Id,
+        fulfillmentType: 'PICKUP',
+        couponCodes: ['SAVE20K'],
+        items: [{ branchMenuItemId: s.b1KababId, quantity: 1 }],
+      })
+      .expect(200);
+    const viewedTotal = previewRes.body.breakdown.finalTotalInToman as number;
+    expect(viewedTotal).toBe(174_400);
+
+    // Admin increases item price before customer confirms checkout -> 220,000
+    // 220,000 - 20,000 = 200,000; 9% tax = 18,000 -> 218,000
+    await prisma.branchMenuItem.update({
+      where: { id: s.b1KababId },
+      data: { priceOverride: 220_000n },
+    });
+
+    const driftRes = await request(app!.getHttpServer())
+      .post('/orders')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .set('Idempotency-Key', 'drift-attempt-1')
+      .send({
+        fulfillmentType: 'PICKUP',
+        couponCodes: ['SAVE20K'],
+        expectedFinalTotalInToman: viewedTotal,
+      })
+      .expect(409);
+    expect(driftRes.body.code).toBe('ORDER.CHECKOUT_PRICE_CHANGED');
+
+    // Coupon reservation was compensated (still 0 active reservations) and cart remains ACTIVE
+    const activeCart = await prisma.cart.findFirst({
+      where: { customerId: s.customer.id, status: 'ACTIVE' },
+    });
+    expect(activeCart).not.toBeNull();
+    const couponAfterDrift = await prisma.coupon.findUniqueOrThrow({
+      where: { id: s.couponId },
+    });
+    expect(couponAfterDrift.reservedCount).toBe(0);
+
+    // Customer retries with the updated server total -> 218,000 order succeeds
+    const acceptedRes = await request(app!.getHttpServer())
+      .post('/orders')
+      .set('Authorization', `Bearer ${s.customerToken}`)
+      .set('Idempotency-Key', 'drift-attempt-2')
+      .send({
+        fulfillmentType: 'PICKUP',
+        couponCodes: ['SAVE20K'],
+        expectedFinalTotalInToman: 218_000,
+      })
+      .expect(201);
+    createdOrderIds.add(acceptedRes.body.id as string);
+    createdQuoteIds.add(acceptedRes.body.pricing.pricingQuoteId as string);
+    expect(acceptedRes.body.pricing.finalTotalInToman).toBe(218_000);
+  });
 });

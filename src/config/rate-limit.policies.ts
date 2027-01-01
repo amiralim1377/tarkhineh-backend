@@ -44,4 +44,14 @@ export const RATE_LIMIT_POLICIES = {
     ttl: 15 * 60_000,
     blockDuration: 15 * 60_000,
   },
+  paymentCallback: {
+    limit: 60,
+    ttl: 60_000,
+    blockDuration: 60_000,
+  },
+  paymentWebhook: {
+    limit: 600,
+    ttl: 60_000,
+    blockDuration: 30_000,
+  },
 } as const;

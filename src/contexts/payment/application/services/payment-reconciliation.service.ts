@@ -80,7 +80,9 @@ export class PaymentReconciliationService {
     readonly reconciledAttempts: number;
     readonly escalatedRefunds: number;
     readonly reconciledRefunds: number;
+    readonly durationMs: number;
   }> {
+    const startedAtMs = Date.now();
     const now = this.clock.now();
     const config = this.configPort.getConfig();
     const staleBefore = new Date(
@@ -409,6 +411,27 @@ export class PaymentReconciliationService {
       }
     }
 
+    const durationMs = Math.max(0, Date.now() - startedAtMs);
+    if (
+      appliedRecoveries > 0 ||
+      escalatedInitiations > 0 ||
+      escalatedAttempts > 0 ||
+      reconciledAttempts > 0 ||
+      escalatedRefunds > 0 ||
+      reconciledRefunds > 0
+    ) {
+      this.logger.info('Payment reconciliation batch telemetry', {
+        event: 'payment.reconciliation_batch_telemetry',
+        appliedRecoveries,
+        escalatedInitiations,
+        escalatedAttempts,
+        reconciledAttempts,
+        escalatedRefunds,
+        reconciledRefunds,
+        durationMs,
+      });
+    }
+
     return {
       appliedRecoveries,
       escalatedInitiations,
@@ -416,6 +439,7 @@ export class PaymentReconciliationService {
       reconciledAttempts,
       escalatedRefunds,
       reconciledRefunds,
+      durationMs,
     };
   }
 }

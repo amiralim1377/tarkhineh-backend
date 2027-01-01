@@ -681,14 +681,12 @@ export class PricingCalculationDomainService {
       }
 
       let allocatedMap: ReadonlyMap<string, bigint>;
-      let promoTotal = totalRaw;
       if (instruction.maxDiscountAmountInToman !== null) {
         const cap = BigInt(instruction.maxDiscountAmountInToman);
         if (cap <= 0n) {
           continue;
         }
         if (cap < totalRaw) {
-          promoTotal = cap;
           allocatedMap = DiscountAllocationPolicy.allocateProportionally(
             cap,
             rawPerLine.map((entry) => ({
@@ -740,9 +738,9 @@ export class PricingCalculationDomainService {
       }
 
       if (verifiedSum > 0n) {
-        totalLineDiscountBigInt += promoTotal;
+        totalLineDiscountBigInt += verifiedSum;
         appliedPromotions.push(
-          this.buildSnapshot(instruction, promoTotal, lineAllocations),
+          this.buildSnapshot(instruction, verifiedSum, lineAllocations),
         );
       }
     }
